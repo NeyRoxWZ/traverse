@@ -826,7 +826,7 @@ mod tests {
     }
 
     fn peer(id: u64, edge: Edge) -> PeerInfo {
-        PeerInfo { id, name: format!("p{id}"), os: Os::current(), edge: Some(edge), code: None }
+        PeerInfo { id, name: format!("p{id}"), os: Os::current(), edge: Some(edge), code: None, same_code: false }
     }
 
     /// Pousse contre le bord jusqu'au passage (au plus 2 s).
@@ -906,7 +906,7 @@ mod tests {
         let mut e = Engine::new(cfg);
         let mut b = Fake { cur: (500, 400), captured: false };
         let other = if Os::current() == Os::Mac { Os::Windows } else { Os::Mac };
-        e.on_net(&mut b, NetEvent::Peers(vec![PeerInfo { id: 7, name: "x".into(), os: other, edge: Some(Edge::Right), code: None }]));
+        e.on_net(&mut b, NetEvent::Peers(vec![PeerInfo { id: 7, name: "x".into(), os: other, edge: Some(Edge::Right), code: None, same_code: false }]));
         e.mode = Mode::Sending;
         e.target = Some(7);
         let (alt, gui) = (0xE2u16, 0xE3u16);

@@ -736,6 +736,20 @@ pub fn ask_yes_no(message: String, done: impl FnOnce(bool) + Send + 'static) {
     });
 }
 
+/// Notification système (toast Windows 10/11).
+pub fn notify(text: &str) {
+    let t = text.replace('\'', "''").replace(['<', '>', '&'], " ");
+    let script = format!(
+        "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] > $null; \
+         [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] > $null; \
+         $x = New-Object Windows.Data.Xml.Dom.XmlDocument; \
+         $x.LoadXml('<toast><visual><binding template=\"ToastGeneric\"><text>Traverse</text><text>{t}</text></binding></visual></toast>'); \
+         $app = '{{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}}\\WindowsPowerShell\\v1.0\\powershell.exe'; \
+         [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($app).Show([Windows.UI.Notifications.ToastNotification]::new($x))"
+    );
+    std::thread::spawn(move || powershell(&script));
+}
+
 /// Langue de l'interface de Windows ("fr", "en"…).
 pub fn system_language() -> String {
     #[link(name = "kernel32")]

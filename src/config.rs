@@ -48,6 +48,8 @@ pub struct Config {
     pub lang: String,
     /// Configuration du premier lancement terminée (ou passée).
     pub setup_done: bool,
+    /// Version lancée la dernière fois (pour dire "mis à jour").
+    pub last_version: String,
     /// Dossier où arrivent les fichiers glissés depuis un autre ordinateur (vide = Téléchargements).
     pub drop_dir: String,
     /// Glisser un lien/une page vers l'autre ordinateur l'ouvre dans son navigateur.
@@ -141,6 +143,7 @@ impl Config {
             lang: "auto".into(),
             setup_done: false,
             drop_dir: String::new(),
+            last_version: String::new(),
         };
         let mut found = false;
         // Ancien format (un seul appareil) : pair= + edge=.
@@ -195,6 +198,7 @@ impl Config {
                     "lang" if !v.is_empty() => c.lang = v.into(),
                     "setup" => c.setup_done = v == "1",
                     "drop_dir" => c.drop_dir = v.into(),
+                    "last_version" => c.last_version = v.into(),
                     _ => {}
                 }
             }
@@ -216,7 +220,7 @@ impl Config {
     pub fn save(&self) {
         let _ = std::fs::create_dir_all(dir());
         let mut text = format!(
-            "id={}\nname={}\ncode={}\nhold={}\ntheme={}\npanic={}:{}\nenabled={}\nclipboard={}\nlock_sync={}\npeer_ip={}\nexclude={}\nblock_fullscreen={}\ndrop_files={}\ndrop_links={}\nshortcuts={}\nlang={}\nsetup={}\ndrop_dir={}\n",
+            "id={}\nname={}\ncode={}\nhold={}\ntheme={}\npanic={}:{}\nenabled={}\nclipboard={}\nlock_sync={}\npeer_ip={}\nexclude={}\nblock_fullscreen={}\ndrop_files={}\ndrop_links={}\nshortcuts={}\nlang={}\nsetup={}\ndrop_dir={}\nlast_version={}\n",
             self.id,
             self.name,
             self.code,
@@ -236,6 +240,7 @@ impl Config {
             self.lang,
             self.setup_done as u8,
             self.drop_dir.replace('\n', "").trim(),
+            self.last_version,
         );
         for p in &self.peers {
             text.push_str(&format!("peer={}|{}|{}\n", p.edge.name(), p.code, p.name.replace(['|', '\n'], " ")));

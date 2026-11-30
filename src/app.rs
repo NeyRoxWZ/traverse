@@ -38,6 +38,18 @@ pub fn start_control() {
             // Premier lancement : la fenêtre de réglages s'ouvre sur la configuration.
             platform::open_settings();
         }
+        // Mise à jour faite : on le dit.
+        let now = env!("CARGO_PKG_VERSION");
+        if rt.engine.cfg.last_version != now {
+            let before = std::mem::replace(&mut rt.engine.cfg.last_version, now.into());
+            rt.engine.cfg.save();
+            if !before.is_empty() {
+                let msg = crate::i18n::trf("Traverse a été mis à jour (v{}).", &[now]);
+                config::log(&format!("mis à jour {before} → {now}"));
+                ctl::STATUS.lock().unwrap().update = msg.clone();
+                platform::notify(&msg);
+            }
+        }
         if let Some(t) = rt.tray.as_mut() {
             t.set_enabled(on);
         }
@@ -177,6 +189,20 @@ impl<B: Backend> Runtime<B> {
                 return;
             }
             NetEvent::Peers(ref list) => {
+                // Même code que nous (anciennes versions) : on l'ajoute à "Mes ordinateurs",
+                // à la place qu'il a déjà, pour pouvoir la régler.
+                let own = self.engine.cfg.code.clone();
+                let mut added = false;
+                for p in list.iter().filter(|p| p.same_code && p.code.is_none()) {
+                    if self.engine.cfg.peer_by_code(&own).is_none() {
+                        let e = self.engine.cfg.add_peer(&own, &p.name, p.edge);
+                        config::log(&format!("{} (même code) ajouté à mes ordinateurs, à {e:?}", p.name));
+                        added = true;
+                    }
+                }
+                if added {
+                    self.engine.settings_changed();
+                }
                 // Nouvelle connexion : on se présente (sans changer ses réglages s'il nous connaît déjà).
                 let fresh: Vec<(u64, String)> = {
                     let mut done = INTRODUCED.lock().unwrap();
@@ -191,7 +217,8 @@ impl<B: Backend> Runtime<B> {
                 }
             }
             NetEvent::Msg(from, Msg::Introduce { edge, update, code, name }) => {
-                if crate::proto::normalize_code(&code) != crate::proto::normalize_code(&self.engine.cfg.code) {
+                // (Même code que nous : c'est l'ancien appairage, on le traite pareil.)
+                {
                     let known = self.engine.cfg.peer_by_code(&code).cloned();
                     let mine = edge.opposite();
                     let changed = match &known {
@@ -504,6 +531,7 @@ impl<B: Backend> Runtime<B> {
                 cfg.peers = peers;
                 cfg.setup_done = setup;
                 cfg.lang = lang;
+                cfg.last_version = env!("CARGO_PKG_VERSION").into();
                 bulk::set_drop_dir(&cfg.drop_dir);
                 self.engine.cfg = cfg;
                 self.engine.settings_changed();

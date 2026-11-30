@@ -372,6 +372,8 @@ struct Settings {
     /// Configuration du premier lancement : écran en cours (0 langue … 3 place).
     wizard_step: usize,
     lang_seen: String,
+    /// Barre de titre peinte pour ce thème (sombre ?).
+    title_styled: Option<bool>,
     logo: Option<egui::TextureHandle>,
     /// Dossier choisi dans la fenêtre de sélection (rempli par un autre fil).
     picked: Arc<Mutex<Option<String>>>,
@@ -1118,9 +1120,43 @@ fn choice_row(ui: &mut Ui, p: &Pal, text: &str, selected: bool) -> bool {
     }
     ui.painter().text(Pos2::new(r.left() + 14.0, r.center().y), Align2::LEFT_CENTER, text, FontId::proportional(14.0), p.text);
     if selected {
-        ui.painter().text(Pos2::new(r.right() - 14.0, r.center().y), Align2::RIGHT_CENTER, "✓", FontId::proportional(15.0), p.accent);
+        check_mark(ui.painter(), Pos2::new(r.right() - 22.0, r.center().y), p.accent);
     }
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+}
+
+/// Barre de titre Windows aux couleurs de l'appli (Windows 11 ; ignoré ailleurs).
+fn style_title_bar(dark: bool, caption: Color32, text: Color32) -> bool {
+    #[link(name = "dwmapi")]
+    extern "system" {
+        fn DwmSetWindowAttribute(hwnd: *mut std::ffi::c_void, attr: u32, value: *const std::ffi::c_void, size: u32) -> i32;
+    }
+    #[link(name = "user32")]
+    extern "system" {
+        fn FindWindowW(class: *const u16, title: *const u16) -> *mut std::ffi::c_void;
+    }
+    let title: Vec<u16> = WINDOW_TITLE.encode_utf16().chain(Some(0)).collect();
+    let rgb = |c: Color32| (c.r() as u32) | (c.g() as u32) << 8 | (c.b() as u32) << 16;
+    unsafe {
+        let hwnd = FindWindowW(std::ptr::null(), title.as_ptr());
+        if hwnd.is_null() {
+            return false;
+        }
+        let dark_flag: i32 = dark as i32;
+        // 20 : thème sombre des contrôles du cadre ; 35/36/34 : couleurs du titre, du texte, de la bordure.
+        DwmSetWindowAttribute(hwnd, 20, &dark_flag as *const i32 as *const _, 4);
+        for (attr, color) in [(35u32, rgb(caption)), (36, rgb(text)), (34, rgb(caption))] {
+            DwmSetWindowAttribute(hwnd, attr, &color as *const u32 as *const _, 4);
+        }
+    }
+    true
+}
+
+/// Coche dessinée (rond plein + trait blanc) : ne dépend d'aucune police.
+fn check_mark(painter: &egui::Painter, c: Pos2, color: Color32) {
+    painter.circle_filled(c, 9.0, color);
+    let pts = vec![c + Vec2::new(-4.2, 0.2), c + Vec2::new(-1.2, 3.2), c + Vec2::new(4.4, -3.0)];
+    painter.add(egui::Shape::line(pts, Stroke::new(1.8, Color32::WHITE)));
 }
 
 /// Grand bouton principal sur toute la largeur.
@@ -1179,6 +1215,9 @@ impl eframe::App for Settings {
             _ => ctx.system_theme() == Some(egui::Theme::Dark),
         };
         let p = pal(dark);
+        if self.title_styled != Some(dark) && style_title_bar(dark, p.sidebar, p.text) {
+            self.title_styled = Some(dark);
+        }
         if self.last_dark != Some(dark) {
             self.last_dark = Some(dark);
             apply_style(&ctx, &p);
@@ -1226,12 +1265,13 @@ pub fn run() {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title(WINDOW_TITLE)
-            .with_inner_size([780.0, 520.0])
+            .with_inner_size(if cfg.setup_done { [780.0, 520.0] } else { [480.0, 700.0] })
             .with_min_inner_size([460.0, 440.0])
             .with_icon(Arc::new(icon)),
         ..Default::default()
     };
     let st = status.clone();
+    let setup_done = cfg.setup_done;
     let start_page = if std::env::args().any(|a| a == "--devices") { Page::Devices } else { Page::General };
     let r = eframe::run_native(
         "Traverse",
@@ -1251,9 +1291,10 @@ pub fn run() {
                 peer_ip: cfg.peer_ip.clone(),
                 wizard_step: 0,
                 lang_seen: String::new(),
+                title_styled: None,
                 logo: None,
                 picked: Default::default(),
-                narrow: None,
+                narrow: Some(!setup_done),
                 exclude: cfg.exclude.clone(),
                 cfg,
                 page: start_page,

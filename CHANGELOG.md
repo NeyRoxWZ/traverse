@@ -2,6 +2,11 @@
 
 All notable changes to Traverse. Versions follow [semantic versioning](https://semver.org).
 
+## 0.6.3
+- Computers paired with the same code (very first versions) now appear in *My computers*, so their side can be set.
+- A notification tells you when Traverse has been updated.
+- Windows: title bar in the app's colors, setup assistant opens directly in its narrow window, drawn checkmarks.
+
 ## 0.6.2
 - Fixed: clipboard images larger than 1 MB (most screenshots) were not transferred.
 - Choose where dragged files arrive (Downloads, Desktop or any folder).

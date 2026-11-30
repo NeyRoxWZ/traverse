@@ -803,6 +803,13 @@ pub fn ask_yes_no(message: String, done: impl FnOnce(bool) + Send + 'static) {
     });
 }
 
+/// Notification système.
+pub fn notify(text: &str) {
+    let _ = std::process::Command::new("osascript")
+        .args(["-e", "on run argv", "-e", "display notification (item 1 of argv) with title \"Traverse\"", "-e", "end run", text])
+        .spawn();
+}
+
 /// Langue préférée de l'utilisateur ("fr", "en"…).
 pub fn system_language() -> String {
     objc2::rc::autoreleasepool(|_| unsafe {

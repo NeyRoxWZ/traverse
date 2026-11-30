@@ -21,6 +21,8 @@ pub struct PeerInfo {
     pub edge: Option<Edge>,
     /// Son code, si on le connaît (sinon c'est lui qui connaît le nôtre).
     pub code: Option<String>,
+    /// Il a le même code que nous (appairage des toutes premières versions).
+    pub same_code: bool,
 }
 
 /// Un ordinateur avec Traverse vu sur le réseau.
@@ -168,7 +170,8 @@ impl Shared {
         let key = self.link(r).and_then(|(_, k)| k);
         // Inconnu de notre côté : il nous a placé derrière son bord `beacon.edge`.
         let edge = key.map(|k| k.edge).or_else(|| self.paired(r).then(|| r.beacon.edge.opposite()));
-        PeerInfo { id: r.beacon.id, name: r.beacon.name.clone(), os: r.beacon.os, edge, code: key.map(|k| k.code.clone()) }
+        let same_code = r.beacon.tag == self.keys.own_tag;
+        PeerInfo { id: r.beacon.id, name: r.beacon.name.clone(), os: r.beacon.os, edge, code: key.map(|k| k.code.clone()), same_code }
     }
 
     fn peers_info(&self) -> Vec<PeerInfo> {
