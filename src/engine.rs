@@ -33,6 +33,16 @@ pub trait Backend {
     fn at_outer_edge(&self, edge: Edge, p: (i32, i32)) -> bool;
     /// Faux quand une appli (jeu) cache ou enferme le curseur.
     fn input_free(&self) -> bool;
+    /// Noms (minuscules, sans .exe/.app) de l'appli au premier plan.
+    fn foreground_app(&self) -> Vec<String> {
+        Vec::new()
+    }
+    /// Fichiers en cours de glisser-déposer (bouton gauche enfoncé), au moment du passage.
+    fn dragged_files(&mut self) -> Vec<std::path::PathBuf> {
+        Vec::new()
+    }
+    /// Annule le glisser-déposer local (les fichiers partent sur l'autre machine).
+    fn cancel_drag(&mut self) {}
     /// Capture : souris/clavier n'agissent plus ici, curseur caché ; les évènements
     /// remontent via `Engine::on_captured_*`.
     fn set_capture(&mut self, on: bool);
@@ -92,6 +102,8 @@ pub struct Engine {
     mods: u8,
     panic: bool,
     status_dirty: bool,
+    /// Fichiers glissés jusqu'au bord, à envoyer (récupérés par app::Runtime).
+    pending_drop: Vec<std::path::PathBuf>,
 }
 
 pub fn frac_along(edge: Edge, r: &Rect, p: (i32, i32)) -> f32 {
@@ -141,11 +153,16 @@ impl Engine {
             mods: 0,
             panic: false,
             status_dirty: true,
+            pending_drop: Vec::new(),
         }
     }
 
     fn now(&self) -> f32 {
         self.clock.elapsed().as_secs_f32()
+    }
+
+    pub fn take_drop(&mut self) -> Vec<std::path::PathBuf> {
+        std::mem::take(&mut self.pending_drop)
     }
 
     pub fn mode(&self) -> Mode {
@@ -192,7 +209,7 @@ impl Engine {
         }
     }
 
-    fn send(&self, m: Msg) {
+    pub fn send(&self, m: Msg) {
         if let Some(n) = &self.net {
             n.send(m);
         }
@@ -211,6 +228,15 @@ impl Engine {
         self.tick_on(b);
     }
 
+    /// Pas de passage si un jeu bloque la souris ou si une appli exclue est au premier plan.
+    fn passage_allowed(&self, b: &dyn Backend) -> bool {
+        if !b.input_free() {
+            return false;
+        }
+        let excluded = self.cfg.excluded_apps();
+        excluded.is_empty() || !b.foreground_app().iter().any(|a| excluded.contains(a))
+    }
+
     // ------------------------------------------------------------ entrées locales
 
     /// Mouvement brut de la souris physique, hors capture.
@@ -221,7 +247,7 @@ impl Engine {
             return;
         }
         let pt = b.cursor();
-        if !b.at_outer_edge(edge, pt) || !b.input_free() {
+        if !b.at_outer_edge(edge, pt) || !self.passage_allowed(b) {
             return;
         }
         let now = self.now();
@@ -309,7 +335,7 @@ impl Engine {
             Mode::Idle => {
                 let edge = self.cfg.edge;
                 let pt = b.cursor();
-                let ok = self.connected() && b.at_outer_edge(edge, pt) && b.input_free();
+                let ok = self.connected() && b.at_outer_edge(edge, pt) && self.passage_allowed(b);
                 if ok {
                     self.anchor = pt;
                 }
@@ -358,6 +384,12 @@ impl Engine {
         self.sent_buttons = [false; 5];
         self.mods = 0;
         self.pressure.reset();
+        // Fichiers glissés jusqu'ici : ils partent avec la souris.
+        let files = b.dragged_files();
+        if !files.is_empty() {
+            b.cancel_drag();
+            self.pending_drop = files;
+        }
         self.mode = Mode::Sending;
         b.set_capture(true);
         self.send(Msg::Enter { edge, frac: self.depart_frac });
@@ -513,13 +545,8 @@ impl Engine {
                 self.held_keys[(hid & 0xFF) as usize] = down;
                 b.inject_key(hid, down);
             }
-            // Traité par app::Runtime::on_net (presse-papier du système).
-            Msg::Clipboard(_) => {}
+            // Traités par app::Runtime::on_net.
+            Msg::Clipboard(_) | Msg::Lock | Msg::Sleep => {}
         }
-    }
-
-    /// Envoie un message à l'appareil appairé (s'il y en a un).
-    pub fn send_to_peer(&self, m: Msg) {
-        self.send(m);
     }
 }

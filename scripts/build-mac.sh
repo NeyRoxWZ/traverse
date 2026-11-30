@@ -1,5 +1,5 @@
 #!/bin/bash
-# Compile Traverse sur un Mac Apple Silicon, crée Traverse.app et l'installe.
+# Compile Traverse (universel : Apple Silicon + Intel), crée Traverse.app, le .dmg, et l'installe.
 #   ./scripts/build-mac.sh            → installe dans /Applications
 #   ./scripts/build-mac.sh --publish  → installe + publie la version dans traverse-releases
 set -euo pipefail
@@ -8,18 +8,23 @@ cd "$(dirname "$0")/.."
 VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
 echo "Traverse v$VERSION"
 
-rustup target add aarch64-apple-darwin >/dev/null
+rustup target add aarch64-apple-darwin x86_64-apple-darwin >/dev/null
 cargo build --release --target aarch64-apple-darwin
+cargo build --release --target x86_64-apple-darwin
 
 rm -rf dist && mkdir -p dist
 APP=dist/Traverse.app
 mkdir -p "$APP/Contents/MacOS"
-cp target/aarch64-apple-darwin/release/traverse "$APP/Contents/MacOS/traverse"
+lipo -create target/aarch64-apple-darwin/release/traverse target/x86_64-apple-darwin/release/traverse \
+  -output "$APP/Contents/MacOS/traverse"
 sed "s/__VERSION__/$VERSION/g" packaging/Info.plist > "$APP/Contents/Info.plist"
 
 HELPER="$APP/Contents/Helpers/TraverseSettings.app"
 mkdir -p "$HELPER/Contents/MacOS"
-swiftc -O -parse-as-library -target arm64-apple-macos13.0 mac-settings/Settings.swift -o "$HELPER/Contents/MacOS/TraverseSettings"
+mkdir -p build
+swiftc -O -parse-as-library -target arm64-apple-macos13.0 mac-settings/Settings.swift -o build/Settings-arm64
+swiftc -O -parse-as-library -target x86_64-apple-macos13.0 mac-settings/Settings.swift -o build/Settings-x86_64
+lipo -create build/Settings-arm64 build/Settings-x86_64 -output "$HELPER/Contents/MacOS/TraverseSettings"
 sed "s/__VERSION__/$VERSION/g" packaging/Settings-Info.plist > "$HELPER/Contents/Info.plist"
 
 ICONSET=build/Traverse.iconset; mkdir -p "$ICONSET" "$APP/Contents/Resources" "$HELPER/Contents/Resources"
@@ -34,8 +39,14 @@ cp build/Traverse.icns "$APP/Contents/Resources/"; cp build/Traverse.icns "$HELP
 ID=$(security find-identity -p codesigning 2>/dev/null | awk '/Traverse Self-Signed/ {print $2; exit}')
 codesign --force --deep -s "${ID:--}" -i app.traverse.Traverse "$APP"
 
+# Le zip garde son nom "arm64" : c'est celui que cherche la mise à jour auto (il est universel).
 (cd dist && ditto -c -k --keepParent Traverse.app Traverse-macos-arm64.zip \
   && shasum -a 256 Traverse-macos-arm64.zip > Traverse-macos-arm64.zip.sha256)
+
+# Image disque pour une première installation : glisser Traverse dans Applications.
+DMG_SRC=build/dmg; rm -rf "$DMG_SRC"; mkdir -p "$DMG_SRC"
+cp -R "$APP" "$DMG_SRC/"; ln -s /Applications "$DMG_SRC/Applications"
+hdiutil create -quiet -volname "Traverse" -srcfolder "$DMG_SRC" -ov -format UDZO dist/Traverse-macos.dmg
 
 pkill -x traverse 2>/dev/null || true
 rm -rf /Applications/Traverse.app
@@ -47,6 +58,6 @@ if [ "${1:-}" = "--publish" ]; then
   TAG="v$VERSION"
   gh release view "$TAG" -R NeyRoxWZ/traverse-releases >/dev/null 2>&1 \
     || gh release create "$TAG" -R NeyRoxWZ/traverse-releases --title "Traverse $TAG" --notes "Traverse $TAG"
-  gh release upload "$TAG" dist/Traverse-macos-arm64.zip dist/Traverse-macos-arm64.zip.sha256 -R NeyRoxWZ/traverse-releases --clobber
+  gh release upload "$TAG" dist/Traverse-macos-arm64.zip dist/Traverse-macos-arm64.zip.sha256 dist/Traverse-macos.dmg -R NeyRoxWZ/traverse-releases --clobber
   echo "Publié : $TAG"
 fi

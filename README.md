@@ -13,6 +13,11 @@ On pousse la souris contre un bord → animation → elle passe sur l'autre mach
 - Messages chiffrés ChaCha20-Poly1305 (clé dérivée du code), anti-rejeu.
 - Touches transmises en position physique (HID) : la disposition de la machine cible s'applique. Ctrl ↔ Cmd entre Windows et Mac.
 - Retour : pousser le bord opposé sur l'autre machine. Touche panique : Ctrl+Alt+Échap.
+- Presse-papier partagé : texte, images et fichiers copiés sur une machine se collent sur l'autre (canal TCP chiffré, même port 24842). Désactivable.
+- Glisser-déposer : glisser des fichiers jusqu'au bord et passer → ils arrivent dans Téléchargements sur l'autre machine.
+- Verrouillage et veille synchronisés (seulement quand c'est l'utilisateur qui verrouille, pas l'inactivité). Désactivable.
+- Icône : pastille verte = tu pilotes l'autre machine, orange = cette machine est pilotée.
+- Applis exclues (aucun passage quand elles sont au premier plan) et adresse IP manuelle si la découverte ne marche pas.
 - Mise à jour auto : vérifie les releases publiques 20 s après le lancement puis toutes les 6 h, vérifie le SHA-256, remplace l'appli et relance (jamais pendant un pilotage).
 
 ## Développer

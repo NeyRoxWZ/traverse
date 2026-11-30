@@ -103,9 +103,16 @@ struct Shared {
     peer: Option<Peer>,
     salt: [u8; 4],
     counter: u64,
+    /// IP de l'autre appareil saisie dans les réglages (annonces envoyées en direct).
+    manual: Option<SocketAddr>,
 }
 
 impl Shared {
+    /// Déchiffre une trame TCP avec notre code ou celui de l'appareil appairé.
+    fn open_bulk(&self, buf: &[u8]) -> Option<(u64, Vec<u8>)> {
+        proto::decode_bulk(buf, &self.keys.own).or_else(|| self.keys.pair.as_ref().and_then(|(c, _)| proto::decode_bulk(buf, c)))
+    }
+
     fn paired(&self, b: &Beacon) -> bool {
         self.keys.knows(&b.tag)
     }
@@ -142,6 +149,7 @@ impl Net {
             peer: None,
             salt: config::random_bytes::<4>(),
             counter: 0,
+            manual: cfg.peer_addr(),
         }));
         let rx_sock = sock.try_clone()?;
         let sh = shared.clone();
@@ -155,10 +163,28 @@ impl Net {
         let code_changed = new.own_tag != s.keys.own_tag || new.pair.as_ref().map(|p| p.1) != s.keys.pair.as_ref().map(|p| p.1);
         s.me = beacon_for(cfg);
         s.keys = new;
+        s.manual = cfg.peer_addr();
         if code_changed {
             if let Some(p) = s.peer.as_mut() {
                 p.last_rx = None;
             }
+        }
+    }
+
+    /// Pour un gros transfert : adresse TCP de l'appareil appairé, chiffrement à utiliser, notre id.
+    pub fn bulk_target(&self) -> Option<(SocketAddr, Cipher, u64)> {
+        let s = self.shared.lock().unwrap();
+        let p = s.peer.as_ref().filter(|p| s.paired(&p.beacon))?;
+        Some((SocketAddr::new(p.addr.ip(), PORT), s.keys.cipher_for(&p.beacon.tag).clone(), s.me.id))
+    }
+
+    /// Pour le serveur TCP : déchiffre une trame si elle vient de l'appareil appairé.
+    pub fn bulk_opener(&self) -> impl Fn(&[u8]) -> Option<Vec<u8>> + Send + Clone + 'static {
+        let shared = self.shared.clone();
+        move |buf: &[u8]| {
+            let s = shared.lock().unwrap();
+            let (id, plain) = s.open_bulk(buf)?;
+            (id != s.me.id).then_some(plain)
         }
     }
 
@@ -184,6 +210,17 @@ impl Net {
     }
 }
 
+/// Adresse IP locale de cet ordinateur (celle utilisée pour sortir sur le réseau).
+pub fn local_ip() -> Option<Ipv4Addr> {
+    // "connect" en UDP n'envoie rien : il choisit juste l'interface de sortie.
+    let s = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
+    s.connect((Ipv4Addr::new(192, 168, 255, 255), 9)).or_else(|_| s.connect((Ipv4Addr::new(8, 8, 8, 8), 9))).ok()?;
+    match s.local_addr().ok()?.ip() {
+        std::net::IpAddr::V4(ip) if !ip.is_unspecified() => Some(ip),
+        _ => None,
+    }
+}
+
 fn broadcast_targets() -> Vec<SocketAddr> {
     vec![SocketAddr::from((Ipv4Addr::BROADCAST, PORT))]
 }
@@ -199,7 +236,9 @@ fn run(sock: UdpSocket, shared: Arc<Mutex<Shared>>, notify: impl Fn(NetEvent)) {
             last_beacon = Instant::now();
             let (pkt, direct) = {
                 let s = shared.lock().unwrap();
-                (proto::encode_beacon(&s.me), s.peer.as_ref().map(|p| p.addr))
+                let mut direct: Vec<SocketAddr> = s.peer.as_ref().map(|p| p.addr).into_iter().collect();
+                direct.extend(s.manual.filter(|m| !direct.contains(m)));
+                (proto::encode_beacon(&s.me), direct)
             };
             // Broadcast + envoi direct au pair connu : marche même si le broadcast ne passe que dans un sens.
             for t in broadcast_targets().into_iter().chain(direct) {

@@ -56,6 +56,11 @@ final class Model: ObservableObject {
     @Published var recording = false
     @Published var panicError = ""
     @Published var page: Page? = .general
+    @Published var clipboard = true
+    @Published var lockSync = true
+    @Published var peerIP = ""
+    @Published var exclude = ""
+    @Published var localIP = ""
     private var monitor: Any?
 
     private var values: [String: String] = [:]
@@ -84,6 +89,10 @@ final class Model: ObservableObject {
         theme = values["theme"] ?? "system"
         let panic = (values["panic"] ?? "3:41").split(separator: ":").compactMap { Int($0) }
         if panic.count == 2 { panicMods = panic[0]; panicKey = panic[1] }
+        clipboard = (values["clipboard"] ?? "1") != "0"
+        lockSync = (values["lock_sync"] ?? "1") != "0"
+        peerIP = values["peer_ip"] ?? ""
+        exclude = values["exclude"] ?? ""
     }
 
     func save(_ message: String) {
@@ -94,8 +103,14 @@ final class Model: ObservableObject {
         values["hold"] = String(hold)
         values["theme"] = theme
         values["panic"] = "\(panicMods):\(panicKey)"
-        let order = ["id", "name", "code", "pair", "edge", "hold", "theme", "panic"]
-        let text = order.compactMap { k in values[k].map { "\(k)=\($0)" } }.joined(separator: "\n") + "\n"
+        values["clipboard"] = clipboard ? "1" : "0"
+        values["lock_sync"] = lockSync ? "1" : "0"
+        values["peer_ip"] = peerIP.trimmingCharacters(in: .whitespaces)
+        values["exclude"] = exclude.trimmingCharacters(in: .whitespacesAndNewlines)
+        let order = ["id", "name", "code", "pair", "edge", "hold", "theme", "panic", "clipboard", "lock_sync", "peer_ip", "exclude"]
+        // Clés connues dans l'ordre, puis celles ajoutées par une version plus récente.
+        let keys = order + values.keys.filter { !order.contains($0) }.sorted()
+        let text = keys.compactMap { k in values[k].map { "\(k)=\($0)" } }.joined(separator: "\n") + "\n"
         try? FileManager.default.createDirectory(at: configURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? text.write(to: configURL, atomically: true, encoding: .utf8)
         _ = control("reload")
@@ -117,8 +132,20 @@ final class Model: ObservableObject {
             case "update": updateText = parts[1]
             case "autostart": autostart = parts[1] == "1"
             case "screen": screenAllowed = parts[1] == "1"
+            case "ip": localIP = parts[1]
             default: break
             }
+        }
+    }
+
+    func savePeerIP() {
+        let ip = peerIP.trimmingCharacters(in: .whitespaces)
+        let parts = ip.split(separator: ".").compactMap { Int($0) }
+        if ip.isEmpty || (parts.count == 4 && parts.allSatisfy { (0...255).contains($0) } && ip.split(separator: ".").count == 4) {
+            peerIP = ip
+            save("Adresse enregistrée")
+        } else {
+            show("Adresse invalide (ex. 192.168.1.20)")
         }
     }
 
@@ -383,6 +410,16 @@ struct ContentView: View {
             } footer: {
                 Text("Affiché sur l'autre ordinateur.")
             }
+            Section {
+                Toggle(isOn: Binding(get: { m.clipboard }, set: { m.clipboard = $0; m.save($0 ? "Presse-papier partagé activé" : "Presse-papier partagé désactivé") })) {
+                    Text("Presse-papier partagé")
+                    Text("Texte, images et fichiers copiés sur un ordinateur se collent sur l'autre.")
+                }
+                Toggle(isOn: Binding(get: { m.lockSync }, set: { m.lockSync = $0; m.save($0 ? "Synchronisation activée" : "Synchronisation désactivée") })) {
+                    Text("Verrouillage et veille synchronisés")
+                    Text("Verrouiller ou mettre en veille un ordinateur fait pareil sur l'autre.")
+                }
+            }
         }
     }
 
@@ -444,6 +481,17 @@ struct ContentView: View {
                         Text("Oublier l'autre appareil")
                         Text("Il faudra retaper son code pour le reconnecter.")
                     }
+                }
+            }
+            Section {
+                LabeledContent {
+                    TextField("", text: $m.peerIP, prompt: Text("192.168.1.20"))
+                        .font(.system(.body, design: .monospaced))
+                        .frame(width: 150)
+                        .onSubmit { m.savePeerIP() }
+                } label: {
+                    Text("Adresse IP de l'autre appareil")
+                    Text(m.localIP.isEmpty ? "Facultatif, si les ordinateurs ne se trouvent pas tout seuls." : "Facultatif, si les ordinateurs ne se trouvent pas tout seuls. Ce Mac : \(m.localIP)")
                 }
             }
         }
@@ -514,6 +562,16 @@ struct ContentView: View {
                 } label: {
                     Text("Jeux")
                     Text("Désactivé quand une appli cache la souris.")
+                }
+            }
+            Section {
+                LabeledContent {
+                    TextField("", text: $m.exclude, prompt: Text("valorant, photoshop"))
+                        .frame(width: 220)
+                        .onSubmit { m.save("Applis exclues enregistrées") }
+                } label: {
+                    Text("Applis exclues")
+                    Text("Jamais de passage quand l'une d'elles est au premier plan. Noms séparés par des virgules.")
                 }
             }
         }

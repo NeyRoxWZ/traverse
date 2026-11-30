@@ -219,6 +219,216 @@ mod clip {
         }
     }
 
+    /// Contenu brut d'un format du presse-papier (presse-papier déjà ouvert).
+    unsafe fn bytes(format: u32) -> Option<Vec<u8>> {
+        let h: HANDLE = GetClipboardData(format);
+        if h.is_null() {
+            return None;
+        }
+        let p = GlobalLock(h as HGLOBAL) as *const u8;
+        if p.is_null() {
+            return None;
+        }
+        let v = std::slice::from_raw_parts(p, GlobalSize(h as HGLOBAL)).to_vec();
+        GlobalUnlock(h as HGLOBAL);
+        Some(v)
+    }
+
+    unsafe fn alloc(bytes: &[u8]) -> Option<HGLOBAL> {
+        let mem = GlobalAlloc(GMEM_MOVEABLE, bytes.len().max(1));
+        if mem.is_null() {
+            return None;
+        }
+        let p = GlobalLock(mem) as *mut u8;
+        if p.is_null() {
+            GlobalFree(mem);
+            return None;
+        }
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), p, bytes.len());
+        GlobalUnlock(mem);
+        Some(mem)
+    }
+
+    unsafe fn put(format: u32, bytes: &[u8]) {
+        if let Some(mem) = alloc(bytes) {
+            if SetClipboardData(format, mem as HANDLE).is_null() {
+                GlobalFree(mem);
+            }
+        }
+    }
+
+    fn png_format() -> u32 {
+        let name: Vec<u16> = "PNG".encode_utf16().chain(Some(0)).collect();
+        unsafe { RegisterClipboardFormatW(name.as_ptr()) }
+    }
+
+    const CF_DIB: u32 = 8;
+    const CF_HDROP: u32 = 15;
+
+    /// DIB 24/32 bits (BITMAPINFOHEADER) → PNG.
+    fn dib_to_png(dib: &[u8]) -> Option<Vec<u8>> {
+        let u32_at = |i: usize| dib.get(i..i + 4).map(|b| u32::from_le_bytes(b.try_into().unwrap()));
+        let i32_at = |i: usize| u32_at(i).map(|v| v as i32);
+        let header = u32_at(0)? as usize;
+        let w = i32_at(4)?;
+        let h = i32_at(8)?;
+        let bits = dib.get(14..16).map(|b| u16::from_le_bytes([b[0], b[1]]))?;
+        let compression = u32_at(16)?;
+        let colors = u32_at(32)? as usize;
+        if w <= 0 || h == 0 || !(bits == 24 || bits == 32) || !(compression == 0 || compression == 3) {
+            return None;
+        }
+        let (w, top_down, h) = (w as usize, h < 0, h.unsigned_abs() as usize);
+        // BI_BITFIELDS avec un en-tête de 40 octets : 3 masques à la suite.
+        let masks = if compression == 3 && header == 40 { 12 } else { 0 };
+        let start = header + masks + colors * 4;
+        let stride = (w * bits as usize / 8 + 3) & !3;
+        let px = dib.get(start..start + stride * h)?;
+        let mut rgba = vec![0u8; w * h * 4];
+        let mut any_alpha = false;
+        for y in 0..h {
+            let row = &px[(if top_down { y } else { h - 1 - y }) * stride..];
+            for x in 0..w {
+                let (b, g, r, a) = if bits == 32 {
+                    let p = &row[x * 4..x * 4 + 4];
+                    (p[0], p[1], p[2], p[3])
+                } else {
+                    let p = &row[x * 3..x * 3 + 3];
+                    (p[0], p[1], p[2], 255)
+                };
+                any_alpha |= bits == 32 && a != 0;
+                rgba[(y * w + x) * 4..][..4].copy_from_slice(&[r, g, b, a]);
+            }
+        }
+        if !any_alpha {
+            // 32 bits sans alpha (cas courant) : opaque.
+            rgba.chunks_exact_mut(4).for_each(|p| p[3] = 255);
+        }
+        let mut out = Vec::new();
+        {
+            let mut enc = png::Encoder::new(&mut out, w as u32, h as u32);
+            enc.set_color(png::ColorType::Rgba);
+            enc.set_depth(png::BitDepth::Eight);
+            enc.write_header().ok()?.write_image_data(&rgba).ok()?;
+        }
+        Some(out)
+    }
+
+    /// PNG → DIB 32 bits (de bas en haut), pour les applis qui ne lisent pas le PNG.
+    fn png_to_dib(png_bytes: &[u8]) -> Option<Vec<u8>> {
+        let mut dec = png::Decoder::new(png_bytes);
+        dec.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+        let mut reader = dec.read_info().ok()?;
+        let mut buf = vec![0; reader.output_buffer_size()];
+        let info = reader.next_frame(&mut buf).ok()?;
+        let (w, h) = (info.width as usize, info.height as usize);
+        let ch = info.color_type.samples();
+        let mut dib = Vec::with_capacity(40 + w * h * 4);
+        for v in [40u32, w as u32, h as u32] {
+            dib.extend_from_slice(&v.to_le_bytes());
+        }
+        dib.extend_from_slice(&1u16.to_le_bytes());
+        dib.extend_from_slice(&32u16.to_le_bytes());
+        dib.extend_from_slice(&0u32.to_le_bytes()); // BI_RGB
+        dib.extend_from_slice(&((w * h * 4) as u32).to_le_bytes());
+        dib.extend_from_slice(&[0u8; 16]);
+        for y in (0..h).rev() {
+            for x in 0..w {
+                let p = &buf[(y * w + x) * ch..][..ch];
+                let (r, g, b, a) = match ch {
+                    4 => (p[0], p[1], p[2], p[3]),
+                    3 => (p[0], p[1], p[2], 255),
+                    2 => (p[0], p[0], p[0], p[1]),
+                    _ => (p[0], p[0], p[0], 255),
+                };
+                dib.extend_from_slice(&[b, g, r, a]);
+            }
+        }
+        Some(dib)
+    }
+
+    pub fn read() -> Option<crate::bulk::Clip> {
+        use crate::bulk::Clip;
+        use windows_sys::Win32::UI::Shell::{DragQueryFileW, HDROP};
+        unsafe {
+            if IsClipboardFormatAvailable(CF_HDROP) != 0 && open() {
+                let mut files = Vec::new();
+                let h = GetClipboardData(CF_HDROP);
+                if !h.is_null() {
+                    let n = DragQueryFileW(h as HDROP, u32::MAX, std::ptr::null_mut(), 0);
+                    for i in 0..n {
+                        let len = DragQueryFileW(h as HDROP, i, std::ptr::null_mut(), 0);
+                        let mut buf = vec![0u16; len as usize + 1];
+                        DragQueryFileW(h as HDROP, i, buf.as_mut_ptr(), buf.len() as u32);
+                        files.push(std::path::PathBuf::from(String::from_utf16_lossy(&buf[..len as usize])));
+                    }
+                }
+                CloseClipboard();
+                if !files.is_empty() {
+                    return Some(Clip::Files(files));
+                }
+            }
+        }
+        if let Some(t) = text().filter(|t| !t.is_empty()) {
+            return Some(Clip::Text(t));
+        }
+        unsafe {
+            let png = png_format();
+            let has_png = IsClipboardFormatAvailable(png) != 0;
+            if !has_png && IsClipboardFormatAvailable(CF_DIB) == 0 {
+                return None;
+            }
+            if !open() {
+                return None;
+            }
+            let out = if has_png { bytes(png) } else { bytes(CF_DIB).and_then(|d| dib_to_png(&d)) };
+            CloseClipboard();
+            out.map(Clip::Image)
+        }
+    }
+
+    pub fn write(clip: &crate::bulk::Clip) {
+        use crate::bulk::Clip;
+        match clip {
+            Clip::Text(t) => set_text(t),
+            Clip::Image(png_bytes) => unsafe {
+                let dib = png_to_dib(png_bytes);
+                if !open() {
+                    return;
+                }
+                EmptyClipboard();
+                put(png_format(), png_bytes);
+                if let Some(d) = dib {
+                    put(CF_DIB, &d);
+                }
+                CloseClipboard();
+            },
+            Clip::Files(paths) => unsafe {
+                // DROPFILES (20 octets) puis les chemins UTF-16, chacun terminé par 0, puis un 0 final.
+                let mut data = Vec::new();
+                data.extend_from_slice(&20u32.to_le_bytes()); // pFiles
+                data.extend_from_slice(&[0u8; 8]); // pt
+                data.extend_from_slice(&0u32.to_le_bytes()); // fNC
+                data.extend_from_slice(&1u32.to_le_bytes()); // fWide
+                for p in paths {
+                    for c in p.to_string_lossy().encode_utf16().chain(Some(0)) {
+                        data.extend_from_slice(&c.to_le_bytes());
+                    }
+                }
+                data.extend_from_slice(&[0, 0]);
+                if !open() {
+                    return;
+                }
+                EmptyClipboard();
+                put(CF_HDROP, &data);
+                // "Copier" (pas "couper") quand on colle dans l'Explorateur.
+                let name: Vec<u16> = "Preferred DropEffect".encode_utf16().chain(Some(0)).collect();
+                put(RegisterClipboardFormatW(name.as_ptr()), &1u32.to_le_bytes());
+                CloseClipboard();
+            },
+        }
+    }
+
     pub fn set_text(text: &str) {
         let wide: Vec<u16> = text.encode_utf16().chain(Some(0)).collect();
         unsafe {
@@ -252,13 +462,100 @@ pub fn clipboard_change_count() -> u64 {
     clip::change_count()
 }
 
-/// Texte actuellement dans le presse-papier, s'il y en a.
-pub fn clipboard_text() -> Option<String> {
-    clip::text()
+
+pub fn clipboard_read() -> Option<crate::bulk::Clip> {
+    clip::read()
 }
 
-pub fn set_clipboard_text(text: &str) {
-    clip::set_text(text)
+pub fn clipboard_write(c: &crate::bulk::Clip) {
+    clip::write(c)
+}
+
+// ---------------------------------------------------------------- verrouillage / veille
+
+#[link(name = "wtsapi32")]
+extern "system" {
+    fn WTSRegisterSessionNotification(hwnd: HWND, flags: u32) -> i32;
+}
+
+#[link(name = "powrprof")]
+extern "system" {
+    fn SetSuspendState(hibernate: u8, force: u8, wakeup_events_disabled: u8) -> u8;
+}
+
+#[link(name = "user32")]
+extern "system" {
+    fn LockWorkStation() -> i32;
+    fn RegisterSuspendResumeNotification(recipient: HANDLE, flags: u32) -> *mut core::ffi::c_void;
+}
+
+const WM_WTSSESSION_CHANGE: u32 = 0x02B1;
+const WTS_SESSION_LOCK: usize = 7;
+const PBT_APMSUSPEND: usize = 4;
+
+/// Sur Windows, le verrouillage arrive par message (WM_WTSSESSION_CHANGE) : pas de sondage.
+pub fn screen_locked() -> Option<bool> {
+    None
+}
+
+/// Secondes depuis la dernière action de l'utilisateur (clavier, souris).
+pub fn idle_secs() -> f64 {
+    unsafe {
+        let mut li = LASTINPUTINFO { cbSize: size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
+        if GetLastInputInfo(&mut li) == 0 {
+            return 0.0;
+        }
+        windows_sys::Win32::System::SystemInformation::GetTickCount().wrapping_sub(li.dwTime) as f64 / 1000.0
+    }
+}
+
+pub fn lock_screen() {
+    unsafe {
+        LockWorkStation();
+    }
+}
+
+pub fn sleep_now() {
+    use windows_sys::Win32::Security::{
+        AdjustTokenPrivileges, LookupPrivilegeValueW, LUID_AND_ATTRIBUTES, SE_PRIVILEGE_ENABLED, TOKEN_ADJUST_PRIVILEGES,
+        TOKEN_PRIVILEGES, TOKEN_QUERY,
+    };
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+    unsafe {
+        // La mise en veille demande le privilège "arrêt du système", présent mais désactivé.
+        let mut token: HANDLE = null_mut();
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &mut token) != 0 {
+            let mut tp: TOKEN_PRIVILEGES = zeroed();
+            let name = wide("SeShutdownPrivilege");
+            if LookupPrivilegeValueW(null(), name.as_ptr(), &mut tp.Privileges[0].Luid) != 0 {
+                tp.PrivilegeCount = 1;
+                tp.Privileges[0] = LUID_AND_ATTRIBUTES { Luid: tp.Privileges[0].Luid, Attributes: SE_PRIVILEGE_ENABLED };
+                AdjustTokenPrivileges(token, 0, &tp, 0, null_mut(), null_mut());
+            }
+            CloseHandle(token);
+        }
+        if SetSuspendState(0, 0, 0) == 0 {
+            config::log("mise en veille refusée par Windows");
+        }
+    }
+}
+
+/// Messages de verrouillage et de veille envoyés à `hwnd`.
+fn watch_power(hwnd: HWND) {
+    unsafe {
+        if WTSRegisterSessionNotification(hwnd, 0) == 0 {
+            config::log("verrouillage : surveillance impossible");
+        }
+        // Veille moderne (portables) : sinon PBT_APMSUSPEND n'arrive pas toujours.
+        RegisterSuspendResumeNotification(hwnd as HANDLE, 0);
+    }
+}
+
+/// Montre un fichier dans l'Explorateur.
+pub fn reveal(path: &Path) {
+    let mut arg = std::ffi::OsString::from("/select,");
+    arg.push(path.as_os_str());
+    let _ = std::process::Command::new("explorer").arg(arg).spawn();
 }
 
 /// Ouvre la fenêtre de réglages (processus séparé), ou la ramène devant si déjà ouverte.
@@ -346,6 +643,46 @@ pub struct Win {
     /// L'overlay est exclu des captures (Windows 10 2004+) : on peut capturer à chaque image.
     live_capture: bool,
     last_pos: (i32, i32),
+    /// Bande "cible de dépôt" au bord (glisser-déposer), et si elle est affichée.
+    drop_strip: HWND,
+    strip_visible: bool,
+}
+
+impl Win {
+    /// Montre la bande de dépôt sous le curseur, au bord, pendant un glisser.
+    fn update_strip(&mut self, at: Option<(Edge, (i32, i32))>) {
+        let Some((edge, at)) = at.filter(|_| !self.drop_strip.is_null() && left_button_down()) else {
+            if self.strip_visible {
+                unsafe { ShowWindow(self.drop_strip, SW_HIDE) };
+                self.strip_visible = false;
+            }
+            return;
+        };
+        let m = monitor_rect(at);
+        let (x, y, w, h) = match edge {
+            Edge::Right => (m.right - DROP_STRIP, at.1 - DROP_LEN / 2, DROP_STRIP, DROP_LEN),
+            Edge::Left => (m.left, at.1 - DROP_LEN / 2, DROP_STRIP, DROP_LEN),
+            Edge::Bottom => (at.0 - DROP_LEN / 2, m.bottom - DROP_STRIP, DROP_LEN, DROP_STRIP),
+            Edge::Top => (at.0 - DROP_LEN / 2, m.top, DROP_LEN, DROP_STRIP),
+        };
+        unsafe {
+            SetWindowPos(self.drop_strip, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+            if !self.strip_visible {
+                self.strip_visible = true;
+                // Petit mouvement du curseur : le glisser en cours "voit" la bande tout de suite.
+                let mut p: POINT = zeroed();
+                GetCursorPos(&mut p);
+                let (dx, dy) = match edge {
+                    Edge::Right => (-1, 0),
+                    Edge::Left => (1, 0),
+                    Edge::Bottom => (0, -1),
+                    Edge::Top => (0, 1),
+                };
+                SetCursorPos(p.x + dx, p.y + dy);
+                SetCursorPos(p.x, p.y);
+            }
+        }
+    }
 }
 
 impl Win {
@@ -437,6 +774,46 @@ impl Backend for Win {
             let v = virtual_rect();
             clip.left <= v.left && clip.top <= v.top && clip.right >= v.right && clip.bottom >= v.bottom
         }
+    }
+
+    fn foreground_app(&self) -> Vec<String> {
+        use windows_sys::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION};
+        unsafe {
+            let hwnd = GetForegroundWindow();
+            if hwnd.is_null() {
+                return Vec::new();
+            }
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(hwnd, &mut pid);
+            let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if h.is_null() {
+                return Vec::new();
+            }
+            let mut buf = [0u16; 512];
+            let mut len = buf.len() as u32;
+            let ok = QueryFullProcessImageNameW(h, 0, buf.as_mut_ptr(), &mut len) != 0;
+            CloseHandle(h);
+            if !ok {
+                return Vec::new();
+            }
+            let path = String::from_utf16_lossy(&buf[..len as usize]);
+            let file = path.rsplit(['\\', '/']).next().unwrap_or("").to_lowercase();
+            vec![file.strip_suffix(".exe").unwrap_or(&file).to_string()]
+        }
+    }
+
+    fn dragged_files(&mut self) -> Vec<PathBuf> {
+        if !left_button_down() {
+            return Vec::new();
+        }
+        dnd::take_recent()
+    }
+
+    fn cancel_drag(&mut self) {
+        self.update_strip(None);
+        // Échap annule le glisser de l'Explorateur.
+        self.inject_key(0x29, true);
+        self.inject_key(0x29, false);
     }
 
     fn set_capture(&mut self, on: bool) {
@@ -535,6 +912,10 @@ impl Backend for Win {
     }
 
     fn show_fx(&mut self, fx: Option<(Fx, Edge, (i32, i32))>) {
+        self.update_strip(match fx {
+            Some((Fx::Push(_), edge, at)) => Some((edge, at)),
+            _ => None,
+        });
         let Some((fx, edge, at)) = fx else {
             if self.overlay_visible {
                 unsafe { ShowWindow(self.overlay, SW_HIDE) };
@@ -712,6 +1093,18 @@ unsafe extern "system" fn main_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
             with_rt(|rt| rt.on_tick());
             0
         }
+        WM_WTSSESSION_CHANGE => {
+            if wp == WTS_SESSION_LOCK {
+                with_rt(|rt| rt.on_local_lock());
+            }
+            0
+        }
+        WM_POWERBROADCAST => {
+            if wp == PBT_APMSUSPEND {
+                with_rt(|rt| rt.on_local_sleep());
+            }
+            1
+        }
         WM_HOTKEY => {
             with_rt(|rt| {
                 rt.engine.local_panic(&mut rt.backend);
@@ -744,6 +1137,208 @@ unsafe extern "system" fn blank_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARA
         return 1;
     }
     DefWindowProcW(hwnd, msg, wp, lp)
+}
+
+
+// ---------------------------------------------------------------- glisser-déposer (ce PC → l'autre)
+//
+// Une bande quasi invisible apparaît au bord quand on y pousse avec le bouton gauche enfoncé.
+// Elle est "cible de dépôt" OLE : quand un glisser de l'Explorateur passe dessus, on note la
+// liste des fichiers ; au passage sur l'autre machine, ils partent avec la souris.
+
+mod dnd {
+    use core::ffi::c_void;
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+    use windows_sys::core::{GUID, HRESULT};
+    use windows_sys::Win32::Foundation::HWND;
+    use windows_sys::Win32::UI::Shell::{DragQueryFileW, HDROP};
+
+    #[link(name = "ole32")]
+    extern "system" {
+        fn OleInitialize(reserved: *mut c_void) -> HRESULT;
+        fn RegisterDragDrop(hwnd: HWND, target: *mut c_void) -> HRESULT;
+        fn ReleaseStgMedium(m: *mut StgMedium);
+    }
+
+    #[repr(C)]
+    struct FormatEtc {
+        cf: u16,
+        ptd: *mut c_void,
+        aspect: u32,
+        lindex: i32,
+        tymed: u32,
+    }
+
+    #[repr(C)]
+    struct StgMedium {
+        tymed: u32,
+        data: *mut c_void,
+        release: *mut c_void,
+    }
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct Pt {
+        x: i32,
+        y: i32,
+    }
+
+    #[repr(C)]
+    struct DataObjectVtbl {
+        qi: usize,
+        add_ref: usize,
+        release: usize,
+        get_data: unsafe extern "system" fn(*mut c_void, *const FormatEtc, *mut StgMedium) -> HRESULT,
+    }
+
+    #[repr(C)]
+    struct Target {
+        vtbl: *const TargetVtbl,
+        refs: AtomicU32,
+    }
+
+    #[repr(C)]
+    struct TargetVtbl {
+        qi: unsafe extern "system" fn(*mut Target, *const GUID, *mut *mut c_void) -> HRESULT,
+        add_ref: unsafe extern "system" fn(*mut Target) -> u32,
+        release: unsafe extern "system" fn(*mut Target) -> u32,
+        drag_enter: unsafe extern "system" fn(*mut Target, *mut c_void, u32, Pt, *mut u32) -> HRESULT,
+        drag_over: unsafe extern "system" fn(*mut Target, u32, Pt, *mut u32) -> HRESULT,
+        drag_leave: unsafe extern "system" fn(*mut Target) -> HRESULT,
+        drop: unsafe extern "system" fn(*mut Target, *mut c_void, u32, Pt, *mut u32) -> HRESULT,
+    }
+
+    static VTBL: TargetVtbl = TargetVtbl { qi, add_ref, release, drag_enter, drag_over, drag_leave, drop };
+
+    const S_OK: HRESULT = 0;
+    const E_NOINTERFACE: HRESULT = 0x8000_4002u32 as i32;
+    const DROPEFFECT_NONE: u32 = 0;
+    const DROPEFFECT_COPY: u32 = 1;
+    const CF_HDROP: u16 = 15;
+
+    /// Derniers fichiers vus en glisser au-dessus de la bande (et quand).
+    static FILES: Mutex<Option<(Instant, Vec<PathBuf>)>> = Mutex::new(None);
+
+    /// IUnknown {00000000-…-C000-000000000046} ou IDropTarget {00000122-…}.
+    fn is_ours(g: &GUID) -> bool {
+        (g.data1 == 0 || g.data1 == 0x122) && g.data2 == 0 && g.data3 == 0 && g.data4 == [0xC0, 0, 0, 0, 0, 0, 0, 0x46]
+    }
+
+    unsafe extern "system" fn qi(this: *mut Target, riid: *const GUID, out: *mut *mut c_void) -> HRESULT {
+        if out.is_null() {
+            return E_NOINTERFACE;
+        }
+        if !riid.is_null() && is_ours(&*riid) {
+            add_ref(this);
+            *out = this as *mut c_void;
+            S_OK
+        } else {
+            *out = std::ptr::null_mut();
+            E_NOINTERFACE
+        }
+    }
+
+    unsafe extern "system" fn add_ref(this: *mut Target) -> u32 {
+        (*this).refs.fetch_add(1, Ordering::Relaxed) + 1
+    }
+
+    unsafe extern "system" fn release(this: *mut Target) -> u32 {
+        // Objet unique qui vit autant que l'appli : jamais libéré.
+        (*this).refs.fetch_sub(1, Ordering::Relaxed).saturating_sub(1).max(1)
+    }
+
+    unsafe fn files_of(data: *mut c_void) -> Vec<PathBuf> {
+        let mut out = Vec::new();
+        if data.is_null() {
+            return out;
+        }
+        let vtbl = *(data as *const *const DataObjectVtbl);
+        let fmt = FormatEtc { cf: CF_HDROP, ptd: std::ptr::null_mut(), aspect: 1, lindex: -1, tymed: 1 };
+        let mut med = StgMedium { tymed: 0, data: std::ptr::null_mut(), release: std::ptr::null_mut() };
+        if ((*vtbl).get_data)(data, &fmt, &mut med) != S_OK {
+            return out;
+        }
+        if med.tymed == 1 && !med.data.is_null() {
+            let h = med.data as HDROP;
+            let n = DragQueryFileW(h, u32::MAX, std::ptr::null_mut(), 0);
+            for i in 0..n {
+                let len = DragQueryFileW(h, i, std::ptr::null_mut(), 0);
+                let mut buf = vec![0u16; len as usize + 1];
+                DragQueryFileW(h, i, buf.as_mut_ptr(), buf.len() as u32);
+                out.push(PathBuf::from(String::from_utf16_lossy(&buf[..len as usize])));
+            }
+        }
+        ReleaseStgMedium(&mut med);
+        out
+    }
+
+    unsafe fn set_effect(effect: *mut u32, has_files: bool) {
+        if !effect.is_null() {
+            *effect = if has_files && *effect & DROPEFFECT_COPY != 0 { DROPEFFECT_COPY } else { DROPEFFECT_NONE };
+        }
+    }
+
+    unsafe extern "system" fn drag_enter(_this: *mut Target, data: *mut c_void, _keys: u32, _pt: Pt, effect: *mut u32) -> HRESULT {
+        let files = files_of(data);
+        let has = !files.is_empty();
+        *FILES.lock().unwrap() = has.then(|| (Instant::now(), files));
+        set_effect(effect, has);
+        S_OK
+    }
+
+    unsafe extern "system" fn drag_over(_this: *mut Target, _keys: u32, _pt: Pt, effect: *mut u32) -> HRESULT {
+        let mut f = FILES.lock().unwrap();
+        if let Some((t, _)) = f.as_mut() {
+            *t = Instant::now();
+        }
+        set_effect(effect, f.is_some());
+        S_OK
+    }
+
+    unsafe extern "system" fn drag_leave(_this: *mut Target) -> HRESULT {
+        S_OK
+    }
+
+    unsafe extern "system" fn drop(_this: *mut Target, _data: *mut c_void, _keys: u32, _pt: Pt, effect: *mut u32) -> HRESULT {
+        // Lâché sur la bande sans passer : rien.
+        set_effect(effect, false);
+        S_OK
+    }
+
+    /// À appeler une fois sur le thread principal. Faux si OLE est indisponible.
+    pub fn register(strip: HWND) -> bool {
+        unsafe {
+            let r = OleInitialize(std::ptr::null_mut());
+            if r < 0 {
+                crate::config::log(&format!("glisser-déposer indisponible (OLE {r:#x})"));
+                return false;
+            }
+            let target = Box::into_raw(Box::new(Target { vtbl: &VTBL, refs: AtomicU32::new(1) }));
+            let r = RegisterDragDrop(strip, target as *mut c_void);
+            if r < 0 {
+                crate::config::log(&format!("glisser-déposer indisponible (RegisterDragDrop {r:#x})"));
+            }
+            r >= 0
+        }
+    }
+
+    /// Fichiers glissés au-dessus de la bande dans les 3 dernières secondes.
+    pub fn take_recent() -> Vec<PathBuf> {
+        match FILES.lock().unwrap().take() {
+            Some((t, files)) if t.elapsed() < Duration::from_secs(3) => files,
+            _ => Vec::new(),
+        }
+    }
+}
+
+const DROP_STRIP: i32 = 6;
+const DROP_LEN: i32 = 400;
+
+fn left_button_down() -> bool {
+    unsafe { GetAsyncKeyState(VK_LBUTTON as i32) as u16 & 0x8000 != 0 }
 }
 
 // ---------------------------------------------------------------- démarrage
@@ -830,10 +1425,36 @@ pub fn main() {
             null(),
         );
         SetLayeredWindowAttributes(blank, 0, 1, LWA_ALPHA);
+        let drop_class = wide("TraverseDrop");
+        wc.lpfnWndProc = Some(DefWindowProcW);
+        wc.lpszClassName = drop_class.as_ptr();
+        RegisterClassW(&wc);
+        let mut drop_strip = CreateWindowExW(
+            WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+            drop_class.as_ptr(),
+            title.as_ptr(),
+            WS_POPUP,
+            0,
+            0,
+            DROP_STRIP,
+            DROP_LEN,
+            null_mut(),
+            null_mut(),
+            hinst,
+            null(),
+        );
+        if !drop_strip.is_null() {
+            SetLayeredWindowAttributes(drop_strip, 0, 1, LWA_ALPHA);
+            if !dnd::register(drop_strip) {
+                DestroyWindow(drop_strip);
+                drop_strip = null_mut();
+            }
+        }
         // WDA_EXCLUDEFROMCAPTURE : l'overlay n'apparaît pas dans ses propres captures.
         let live_capture = SetWindowDisplayAffinity(overlay, 0x11) != 0;
         config::log(&format!("capture en direct de l'écran : {live_capture}"));
         MAIN_HWND.store(overlay, Ordering::Relaxed);
+        watch_power(overlay);
 
         // Mouvements bruts de la souris, même sans le focus.
         let rid = RAWINPUTDEVICE { usUsagePage: 0x01, usUsage: 0x02, dwFlags: RIDEV_INPUTSINK, hwndTarget: overlay };
@@ -876,6 +1497,8 @@ pub fn main() {
             cap_bits: null_mut(),
             live_capture,
             last_pos: (i32::MIN, 0),
+            drop_strip,
+            strip_visible: false,
         };
         RT.with(|r| *r.borrow_mut() = Some(Runtime { engine, backend, tray }));
         with_rt(|rt| rt.after());

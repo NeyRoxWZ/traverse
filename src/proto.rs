@@ -77,9 +77,6 @@ pub struct Beacon {
     pub name: String,
 }
 
-/// Taille max du texte de presse-papier envoyé (un seul datagramme UDP, < 64 Ko).
-pub const CLIPBOARD_MAX: usize = 60_000;
-
 #[derive(Clone, Debug, PartialEq)]
 pub enum Msg {
     /// Le curseur arrive chez toi. `edge` = bord de l'expéditeur par lequel il est sorti.
@@ -96,6 +93,10 @@ pub enum Msg {
     Key { hid: u16, down: bool },
     /// Texte du presse-papier de l'expéditeur (copié chez lui).
     Clipboard(String),
+    /// L'expéditeur vient d'être verrouillé.
+    Lock,
+    /// L'expéditeur se met en veille.
+    Sleep,
 }
 
 impl Msg {
@@ -140,6 +141,8 @@ impl Msg {
                 out.push(8);
                 out.extend_from_slice(text.as_bytes());
             }
+            Msg::Lock => out.push(9),
+            Msg::Sleep => out.push(10),
         }
     }
 
@@ -156,6 +159,8 @@ impl Msg {
             6 => Msg::Wheel { dx: i16_at(0)?, dy: i16_at(2)? },
             7 => Msg::Key { hid: i16_at(0)? as u16, down: *r.get(2)? != 0 },
             8 => Msg::Clipboard(String::from_utf8(r.to_vec()).ok()?),
+            9 => Msg::Lock,
+            10 => Msg::Sleep,
             _ => return None,
         })
     }
@@ -178,6 +183,7 @@ pub fn code_tag(code: &str) -> [u8; 8] {
     hash("traverse/v1/tag/", code)[..8].try_into().unwrap()
 }
 
+#[derive(Clone)]
 pub struct Cipher {
     aead: ChaCha20Poly1305,
 }
@@ -218,6 +224,31 @@ pub fn encode_data(c: &Cipher, id: u64, salt: [u8; 4], counter: u64, msg: &Msg) 
     let ct = c.aead.encrypt(&Nonce::from(nonce), Payload { msg: &plain, aad: &aad }).expect("chiffrement");
     out.extend_from_slice(&ct);
     out
+}
+
+/// Trame du canal TCP (gros transferts) : "TRV1" | 2 | id u64 | nonce aléatoire [12] | chiffré.
+pub fn encode_bulk(c: &Cipher, id: u64, plain: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(plain.len() + 48);
+    out.extend_from_slice(MAGIC);
+    out.push(2);
+    out.extend_from_slice(&id.to_le_bytes());
+    let nonce = crate::config::random_bytes::<12>();
+    out.extend_from_slice(&nonce);
+    let aad = out[..HEADER].to_vec();
+    let ct = c.aead.encrypt(&Nonce::from(nonce), Payload { msg: plain, aad: &aad }).expect("chiffrement");
+    out.extend_from_slice(&ct);
+    out
+}
+
+/// Déchiffre une trame TCP. Renvoie (id expéditeur, contenu).
+pub fn decode_bulk(buf: &[u8], c: &Cipher) -> Option<(u64, Vec<u8>)> {
+    if buf.len() < HEADER + 12 + 16 || &buf[..4] != MAGIC || buf[4] != 2 {
+        return None;
+    }
+    let id = u64::from_le_bytes(buf[5..13].try_into().unwrap());
+    let nonce: [u8; 12] = buf[HEADER..HEADER + 12].try_into().unwrap();
+    let plain = c.aead.decrypt(&Nonce::from(nonce), Payload { msg: &buf[HEADER + 12..], aad: &buf[..HEADER] }).ok()?;
+    Some((id, plain))
 }
 
 pub enum Packet {
@@ -282,6 +313,8 @@ mod tests {
             Msg::Wheel { dx: 0, dy: -120 },
             Msg::Key { hid: 0xE3, down: false },
             Msg::Clipboard("copié → collé ✓".into()),
+            Msg::Lock,
+            Msg::Sleep,
         ];
         for (i, m) in msgs.iter().enumerate() {
             let p = encode_data(&c, 42, [1, 2, 3, 4], i as u64, m);

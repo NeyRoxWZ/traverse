@@ -1,12 +1,13 @@
 //! Colle entre le moteur, le système, le menu, les réglages et la mise à jour.
 
+use crate::bulk::{self, Clip, Incoming};
 use crate::config::{self, Config};
 use crate::ctl;
 use crate::engine::{Backend, Engine, Mode};
 use crate::net::NetEvent;
 use crate::platform;
-use crate::proto::{Msg, CLIPBOARD_MAX};
-use crate::ui::{Action, Tray};
+use crate::proto::Msg;
+use crate::ui::{Action, Light, Tray};
 use crate::update;
 use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -42,20 +43,44 @@ pub fn start_control() {
 static CLIP_SEQ: AtomicU64 = AtomicU64::new(u64::MAX);
 static CLIP_LAST: Mutex<Option<u64>> = Mutex::new(None);
 
-fn text_hash(t: &str) -> u64 {
+/// Verrouillage/veille demandés par l'autre appareil : on ne lui renvoie pas l'ordre.
+static REMOTE_POWER: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+static WAS_LOCKED: AtomicBool = AtomicBool::new(false);
+
+/// Un verrouillage/une veille n'est transmis que s'il vient de l'utilisateur (activité très
+/// récente) : pas ceux déclenchés par l'inactivité, sinon le Mac qui s'éteint tout seul
+/// verrouillerait le PC pendant qu'on s'en sert.
+const USER_ACTION_SECS: f64 = 15.0;
+
+fn remote_power_recent() -> bool {
+    REMOTE_POWER.lock().unwrap().is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(15))
+}
+
+fn clip_hash(c: &Clip) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    t.hash(&mut h);
+    c.hash(&mut h);
     h.finish()
 }
 
-/// Surveille le presse-papier (le travail se fait sur le thread principal).
+/// Surveille le presse-papier (le travail se fait sur le thread principal) et écoute
+/// les transferts de l'autre appareil.
 pub fn start_clipboard_sync() {
+    if let Some(Some(opener)) = platform::with_rt(|rt| rt.engine.net.as_ref().map(|n| n.bulk_opener())) {
+        bulk::serve(opener, |inc| {
+            platform::run_on_main(move || {
+                platform::with_rt(|rt| rt.on_incoming(inc));
+            })
+        });
+    }
     std::thread::Builder::new()
         .name("clipboard".into())
         .spawn(|| loop {
             std::thread::sleep(std::time::Duration::from_millis(400));
             platform::run_on_main(|| {
-                platform::with_rt(|rt| rt.on_clipboard_poll());
+                platform::with_rt(|rt| {
+                    rt.on_clipboard_poll();
+                    rt.poll_lock();
+                });
             });
         })
         .ok();
@@ -76,12 +101,22 @@ impl<B: Backend> Runtime<B> {
     /// À appeler après chaque évènement : répercute l'état dans le menu et les réglages.
     pub fn after(&mut self) {
         BUSY.store(self.engine.mode() != Mode::Idle, Ordering::Relaxed);
+        let dropped = self.engine.take_drop();
+        if !dropped.is_empty() {
+            self.send_dropped(dropped);
+        }
         if let Some((mut text, connected)) = self.engine.take_status() {
             if !platform::input_allowed() {
                 text = "Autorise Traverse : Réglages › Confidentialité › Accessibilité".into();
             }
+            let light = match (connected, self.engine.mode()) {
+                (false, _) => Light::Off,
+                (true, Mode::Idle) => Light::Connected,
+                (true, Mode::Sending) => Light::Sending,
+                (true, Mode::Receiving) => Light::Receiving,
+            };
             if let Some(t) = self.tray.as_mut() {
-                t.set_status(&text, connected);
+                t.set_status(&text, light);
             }
             let mut s = ctl::STATUS.lock().unwrap();
             s.text = text;
@@ -90,26 +125,117 @@ impl<B: Backend> Runtime<B> {
     }
 
     pub fn on_net(&mut self, ev: NetEvent) {
-        if let NetEvent::Msg(Msg::Clipboard(text)) = &ev {
-            *CLIP_LAST.lock().unwrap() = Some(text_hash(text));
-            platform::set_clipboard_text(text);
-            CLIP_SEQ.store(platform::clipboard_change_count(), Ordering::Relaxed);
-            config::log(&format!("presse-papier reçu ({} caractères)", text.chars().count()));
-            return;
+        match ev {
+            NetEvent::Msg(Msg::Clipboard(text)) => {
+                // Ancien format (v0.3.5) : texte par UDP.
+                self.on_incoming(Incoming::Clip(Clip::Text(text)));
+                return;
+            }
+            NetEvent::Msg(m @ (Msg::Lock | Msg::Sleep)) => {
+                if self.engine.cfg.lock_sync {
+                    *REMOTE_POWER.lock().unwrap() = Some(std::time::Instant::now());
+                    self.engine.local_panic(&mut self.backend);
+                    if m == Msg::Lock {
+                        config::log("verrouillé par l'autre appareil");
+                        platform::lock_screen();
+                    } else {
+                        config::log("mis en veille par l'autre appareil");
+                        platform::sleep_now();
+                    }
+                }
+                self.after();
+                return;
+            }
+            _ => {}
         }
         self.engine.on_net(&mut self.backend, ev);
         self.after();
     }
 
-    /// Copie faite sur cette machine → envoi du texte à l'autre.
+    /// Cet ordinateur vient d'être verrouillé.
+    pub fn on_local_lock(&mut self) {
+        // Le clavier/la souris reviennent chacun chez soi.
+        self.engine.local_panic(&mut self.backend);
+        let idle = platform::idle_secs();
+        if self.engine.cfg.lock_sync && !remote_power_recent() {
+            if idle < USER_ACTION_SECS {
+                config::log("verrouillage → l'autre appareil aussi");
+                self.engine.send(Msg::Lock);
+            } else {
+                config::log(&format!("verrouillage automatique (inactif depuis {idle:.0} s) : non transmis"));
+            }
+        }
+        self.after();
+    }
+
+    /// Cet ordinateur se met en veille.
+    pub fn on_local_sleep(&mut self) {
+        self.engine.local_panic(&mut self.backend);
+        let idle = platform::idle_secs();
+        if self.engine.cfg.lock_sync && !remote_power_recent() {
+            if idle < USER_ACTION_SECS {
+                config::log("veille → l'autre appareil aussi");
+                self.engine.send(Msg::Sleep);
+            } else {
+                config::log(&format!("veille automatique (inactif depuis {idle:.0} s) : non transmise"));
+            }
+        }
+        self.after();
+    }
+
+    /// Verrouillage détecté par sondage (Mac) : appelé régulièrement.
+    pub fn poll_lock(&mut self) {
+        static STARTED: AtomicBool = AtomicBool::new(false);
+        if let Some(locked) = platform::screen_locked() {
+            if !STARTED.swap(true, Ordering::Relaxed) {
+                // Premier passage : état de départ, rien à transmettre.
+                WAS_LOCKED.store(locked, Ordering::Relaxed);
+                return;
+            }
+            if locked && !WAS_LOCKED.swap(true, Ordering::Relaxed) {
+                self.on_local_lock();
+            } else if !locked {
+                WAS_LOCKED.store(false, Ordering::Relaxed);
+            }
+        }
+    }
+
+    /// Contenu reçu de l'autre appareil.
+    pub fn on_incoming(&mut self, inc: Incoming) {
+        match inc {
+            Incoming::Clip(clip) => {
+                if !self.engine.cfg.clipboard {
+                    return;
+                }
+                let what = match &clip {
+                    Clip::Text(t) => format!("texte, {} caractères", t.chars().count()),
+                    Clip::Image(b) => format!("image, {} Ko", b.len() >> 10),
+                    Clip::Files(f) => format!("{} fichier(s)", f.len()),
+                };
+                *CLIP_LAST.lock().unwrap() = Some(clip_hash(&clip));
+                platform::clipboard_write(&clip);
+                // Ce changement vient de nous : ne pas le renvoyer.
+                CLIP_SEQ.store(platform::clipboard_change_count(), Ordering::Relaxed);
+                config::log(&format!("presse-papier reçu ({what})"));
+            }
+            Incoming::Dropped(paths) => {
+                config::log(&format!("{} élément(s) déposé(s) dans Téléchargements", paths.len()));
+                if let Some(p) = paths.first() {
+                    platform::reveal(p);
+                }
+            }
+        }
+    }
+
+    /// Copie faite sur cette machine → envoi à l'autre.
     pub fn on_clipboard_poll(&mut self) {
         let seq = platform::clipboard_change_count();
         let prev = CLIP_SEQ.swap(seq, Ordering::Relaxed);
-        if seq == prev {
+        if seq == prev || !self.engine.cfg.clipboard {
             return;
         }
-        let Some(text) = platform::clipboard_text() else { return };
-        let h = text_hash(&text);
+        let Some(clip) = platform::clipboard_read() else { return };
+        let h = clip_hash(&clip);
         {
             let mut last = CLIP_LAST.lock().unwrap();
             if prev == u64::MAX {
@@ -117,17 +243,33 @@ impl<B: Backend> Runtime<B> {
                 *last = Some(h);
                 return;
             }
-            if *last == Some(h) || text.is_empty() {
+            if *last == Some(h) {
                 return;
             }
             *last = Some(h);
         }
-        if text.len() > CLIPBOARD_MAX {
-            config::log(&format!("presse-papier trop gros pour être partagé ({} octets)", text.len()));
+        if let Clip::Image(b) = &clip {
+            if b.len() > bulk::CLIP_IMAGE_MAX {
+                config::log("image copiée trop grosse pour être partagée");
+                return;
+            }
+        }
+        let Some(target) = self.engine.net.as_ref().and_then(|n| n.bulk_target()) else { return };
+        bulk::send_clip(target, clip);
+    }
+
+    /// Fichiers glissés jusqu'au bord : envoyés à l'autre appareil.
+    pub fn send_dropped(&mut self, paths: Vec<std::path::PathBuf>) {
+        if paths.is_empty() {
             return;
         }
-        config::log(&format!("presse-papier envoyé ({} caractères)", text.chars().count()));
-        self.engine.send_to_peer(Msg::Clipboard(text));
+        match self.engine.net.as_ref().and_then(|n| n.bulk_target()) {
+            Some(t) => {
+                config::log(&format!("glisser-déposer : {} élément(s)", paths.len()));
+                bulk::send_drop(t, paths);
+            }
+            None => config::log("glisser-déposer : pas d'appareil connecté"),
+        }
     }
 
     pub fn on_tick(&mut self) {

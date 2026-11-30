@@ -366,6 +366,8 @@ struct Settings {
     page: Page,
     other: String,
     name: String,
+    peer_ip: String,
+    exclude: String,
     status: Arc<Mutex<Option<Snapshot>>>,
     flash: Option<(String, Instant)>,
     last_dark: Option<bool>,
@@ -572,6 +574,25 @@ impl Settings {
                         self.save("Nom enregistré");
                     }
                 });
+                card(ui, p, |ui| {
+                    let mut flip_clip = false;
+                    row(ui, p, "Presse-papier partagé", Some("Texte, images et fichiers copiés sur un ordinateur se collent sur l'autre."), |ui| {
+                        flip_clip = toggle(ui, p, self.cfg.clipboard)
+                    });
+                    if flip_clip {
+                        self.cfg.clipboard = !self.cfg.clipboard;
+                        self.save(if self.cfg.clipboard { "Presse-papier partagé activé" } else { "Presse-papier partagé désactivé" });
+                    }
+                    separator(ui, p);
+                    let mut flip_lock = false;
+                    row(ui, p, "Verrouillage et veille synchronisés", Some("Verrouiller ou mettre en veille un ordinateur fait pareil sur l'autre."), |ui| {
+                        flip_lock = toggle(ui, p, self.cfg.lock_sync)
+                    });
+                    if flip_lock {
+                        self.cfg.lock_sync = !self.cfg.lock_sync;
+                        self.save(if self.cfg.lock_sync { "Synchronisation activée" } else { "Synchronisation désactivée" });
+                    }
+                });
             }
             Page::Devices => {
                 card(ui, p, |ui| {
@@ -654,6 +675,23 @@ impl Settings {
                         }
                     }
                 });
+                card(ui, p, |ui| {
+                    let mine = if st.ip.is_empty() { "Adresse de cet ordinateur inconnue.".to_string() } else { format!("Facultatif, si les ordinateurs ne se trouvent pas tout seuls. Cet ordinateur : {}", st.ip) };
+                    let mut commit = false;
+                    row(ui, p, "Adresse IP de l'autre appareil", Some(&mine), |ui| {
+                        let r = field(ui, p, &mut self.peer_ip, 150.0, "192.168.1.20", true);
+                        commit = r.lost_focus();
+                    });
+                    let ip = self.peer_ip.trim().to_string();
+                    if commit && ip != self.cfg.peer_ip {
+                        if ip.is_empty() || ip.parse::<std::net::Ipv4Addr>().is_ok() {
+                            self.cfg.peer_ip = ip;
+                            self.save("Adresse enregistrée");
+                        } else {
+                            self.flash = Some(("Adresse invalide (ex. 192.168.1.20)".into(), Instant::now()));
+                        }
+                    }
+                });
             }
             Page::Passage => {
                 card(ui, p, |ui| {
@@ -682,6 +720,18 @@ impl Settings {
                     self.panic_row(ui, p);
                     separator(ui, p);
                     row(ui, p, "Jeux", Some("Désactivé quand un jeu cache ou bloque la souris."), |_| {});
+                });
+                card(ui, p, |ui| {
+                    let mut commit = false;
+                    row(ui, p, "Applis exclues", Some("Jamais de passage quand l'une d'elles est au premier plan. Noms séparés par des virgules."), |ui| {
+                        let r = field(ui, p, &mut self.exclude, 220.0, "valorant, photoshop", false);
+                        commit = r.lost_focus();
+                    });
+                    let ex = self.exclude.trim().to_string();
+                    if commit && ex != self.cfg.exclude {
+                        self.cfg.exclude = ex;
+                        self.save("Applis exclues enregistrées");
+                    }
                 });
             }
             Page::Update => {
@@ -821,6 +871,8 @@ pub fn run() {
             });
             Ok(Box::new(Settings {
                 name: cfg.name.clone(),
+                peer_ip: cfg.peer_ip.clone(),
+                exclude: cfg.exclude.clone(),
                 cfg,
                 page: start_page,
                 other: String::new(),

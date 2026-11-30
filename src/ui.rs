@@ -3,6 +3,19 @@
 use tray_icon::menu::{Menu, MenuId, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 
+/// État affiché par l'icône.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Light {
+    /// Aucun appareil appairé connecté.
+    Off,
+    /// Connecté, chacun sur sa machine.
+    Connected,
+    /// Notre souris/clavier pilotent l'autre machine.
+    Sending,
+    /// Cette machine est pilotée par l'autre.
+    Receiving,
+}
+
 pub enum Action {
     Settings,
     Quit,
@@ -13,7 +26,7 @@ pub struct Tray {
     status: MenuItem,
     settings: MenuItem,
     quit: MenuItem,
-    connected: Option<bool>,
+    light: Option<Light>,
 }
 
 /// Logo unicolore 32×32 (noir + transparence), recoloré à la volée.
@@ -30,16 +43,42 @@ fn tinted(rgb: (u8, u8, u8), alpha: f32) -> Vec<u8> {
         .collect()
 }
 
-fn make_icon(connected: bool) -> Icon {
-    let (rgb, alpha) = if cfg!(target_os = "macos") {
-        // Icône "template" : macOS n'utilise que l'alpha.
-        ((0, 0, 0), if connected { 1.0 } else { 0.45 })
-    } else if connected {
-        ((10, 132, 255), 1.0)
-    } else {
-        ((150, 150, 155), 1.0)
+const GREEN: (u8, u8, u8) = (48, 209, 88);
+const ORANGE: (u8, u8, u8) = (255, 159, 10);
+
+/// Pastille ronde (bas à droite) : la machine où se trouvent la souris et le clavier.
+fn with_badge(mut px: Vec<u8>, rgb: (u8, u8, u8)) -> Vec<u8> {
+    let (cx, cy, r) = (25.0f32, 25.0f32, 6.5f32);
+    for y in 0..32 {
+        for x in 0..32 {
+            let d = ((x as f32 + 0.5 - cx).powi(2) + (y as f32 + 0.5 - cy).powi(2)).sqrt();
+            let i = (y * 32 + x) * 4;
+            if d <= r + 2.0 {
+                // Anneau transparent autour de la pastille pour la détacher du logo.
+                px[i + 3] = 0;
+            }
+            if d <= r {
+                let a = ((r - d + 0.5).clamp(0.0, 1.0) * 255.0) as u8;
+                px[i..i + 4].copy_from_slice(&[rgb.0, rgb.1, rgb.2, a]);
+            }
+        }
+    }
+    px
+}
+
+/// Icône + "template" (Mac : noir et blanc automatique).
+fn make_icon(light: Light) -> (Icon, bool) {
+    let mac = cfg!(target_os = "macos");
+    let (px, template) = match light {
+        Light::Off if mac => (tinted((0, 0, 0), 0.45), true),
+        Light::Connected if mac => (tinted((0, 0, 0), 1.0), true),
+        Light::Off => (tinted((150, 150, 155), 1.0), false),
+        Light::Connected => (tinted((10, 132, 255), 1.0), false),
+        // Sur Mac, une icône en couleur ne peut pas être "template" : logo gris foncé + pastille.
+        Light::Sending => (with_badge(tinted(if mac { (140, 140, 145) } else { (10, 132, 255) }, 1.0), GREEN), false),
+        Light::Receiving => (with_badge(tinted(if mac { (140, 140, 145) } else { (10, 132, 255) }, 1.0), ORANGE), false),
     };
-    Icon::from_rgba(tinted(rgb, alpha), 32, 32).expect("icône")
+    (Icon::from_rgba(px, 32, 32).expect("icône"), template)
 }
 
 impl Tray {
@@ -50,17 +89,18 @@ impl Tray {
         let menu = Menu::new();
         menu.append_items(&[&status, &PredefinedMenuItem::separator(), &settings, &quit]).map_err(|e| e.to_string())?;
 
+        let (icon, _template) = make_icon(Light::Off);
         #[cfg(target_os = "macos")]
-        let builder = TrayIconBuilder::new().with_icon_templated(make_icon(false));
+        let builder = TrayIconBuilder::new().with_icon_templated(icon);
         #[cfg(not(target_os = "macos"))]
-        let builder = TrayIconBuilder::new().with_icon(make_icon(false));
+        let builder = TrayIconBuilder::new().with_icon(icon);
         let icon = builder
             .with_menu(Box::new(menu))
             .with_menu_on_left_click(true)
             .with_tooltip("Traverse")
             .build()
             .map_err(|e| e.to_string())?;
-        Ok(Tray { icon, status, settings, quit, connected: None })
+        Ok(Tray { icon, status, settings, quit, light: Some(Light::Off) })
     }
 
     pub fn action_for(&self, id: &MenuId) -> Option<Action> {
@@ -73,16 +113,16 @@ impl Tray {
         }
     }
 
-    pub fn set_status(&mut self, text: &str, connected: bool) {
+    pub fn set_status(&mut self, text: &str, light: Light) {
         self.status.set_text(text);
         let _ = self.icon.set_tooltip(Some(format!("Traverse — {text}")));
-        if self.connected != Some(connected) {
-            self.connected = Some(connected);
-            let icon = Some(make_icon(connected));
+        if self.light != Some(light) {
+            self.light = Some(light);
+            let (icon, _template) = make_icon(light);
             #[cfg(target_os = "macos")]
-            let _ = self.icon.set_icon_templated(icon);
+            let _ = if _template { self.icon.set_icon_templated(Some(icon)) } else { self.icon.set_icon(Some(icon)) };
             #[cfg(not(target_os = "macos"))]
-            let _ = self.icon.set_icon(icon);
+            let _ = self.icon.set_icon(Some(icon));
         }
     }
 }

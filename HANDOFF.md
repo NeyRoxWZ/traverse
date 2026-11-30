@@ -36,7 +36,11 @@ Puis Réglages Système › Confidentialité et sécurité › **Accessibilité*
 
 GitHub ne compile plus que Windows (ses Mac sont trop souvent saturés). À chaque version :
 1. Sur le PC (ou n'importe où) : `.\release.ps1` publie la version Windows.
-2. Sur le Mac : `git pull && ./scripts/build-mac.sh --publish` ajoute la version Mac à la même release.
+2. Sur le Mac : `git pull && ./scripts/build-mac.sh --publish` ajoute la version Mac à la même release
+   (appli universelle Apple Silicon + Intel, zip pour la mise à jour auto + `Traverse-macos.dmg`).
+
+Les « Command Line Tools » suffisent (pas besoin de Xcode complet), mais ils n'ont pas le plugin
+des macros SwiftUI : pas de `@State` dans `mac-settings/Settings.swift` (tout passe par `Model`).
 
 ### Certificat de signature (une seule fois)
 

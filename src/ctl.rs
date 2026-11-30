@@ -18,6 +18,7 @@ pub struct Snapshot {
     pub text: String,
     pub update: String,
     pub autostart: bool,
+    pub ip: String,
 }
 
 pub static STATUS: Mutex<Snapshot> = Mutex::new(Snapshot {
@@ -25,18 +26,20 @@ pub static STATUS: Mutex<Snapshot> = Mutex::new(Snapshot {
     text: String::new(),
     update: String::new(),
     autostart: false,
+    ip: String::new(),
 });
 
 impl Snapshot {
     pub fn encode(&self) -> String {
         format!(
-            "connected={}\ntext={}\nupdate={}\nautostart={}\nversion={}\nscreen={}\n",
+            "connected={}\ntext={}\nupdate={}\nautostart={}\nversion={}\nscreen={}\nip={}\n",
             self.connected as u8,
             self.text,
             self.update,
             self.autostart as u8,
             env!("CARGO_PKG_VERSION"),
-            crate::platform::screen_capture_allowed() as u8
+            crate::platform::screen_capture_allowed() as u8,
+            crate::net::local_ip().map(|i| i.to_string()).unwrap_or_default()
         )
     }
 
@@ -50,6 +53,7 @@ impl Snapshot {
                 "text" => out.text = v.into(),
                 "update" => out.update = v.into(),
                 "autostart" => out.autostart = v == "1",
+                "ip" => out.ip = v.into(),
                 _ => {}
             }
         }

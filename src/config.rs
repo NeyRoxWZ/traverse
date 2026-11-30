@@ -18,6 +18,14 @@ pub struct Config {
     /// Touche panique : modificateurs (1 Ctrl, 2 Alt/Option, 4 Maj, 8 Win/Cmd) + touche HID.
     pub panic_mods: u8,
     pub panic_key: u16,
+    /// Presse-papier partagé (texte, images, fichiers).
+    pub clipboard: bool,
+    /// Verrouiller / mettre en veille un ordinateur fait pareil sur l'autre.
+    pub lock_sync: bool,
+    /// Adresse IP de l'autre appareil, si la découverte automatique ne marche pas.
+    pub peer_ip: String,
+    /// Applis (noms séparés par des virgules) au premier plan desquelles on ne passe jamais.
+    pub exclude: String,
 }
 
 pub fn dir() -> PathBuf {
@@ -96,6 +104,10 @@ impl Config {
             theme: "system".into(),
             panic_mods: 3,
             panic_key: 0x29,
+            clipboard: true,
+            lock_sync: true,
+            peer_ip: String::new(),
+            exclude: String::new(),
         };
         let mut found = false;
         if let Ok(text) = std::fs::read_to_string(path()) {
@@ -125,6 +137,10 @@ impl Config {
                         }
                     }
                     "theme" if matches!(v, "system" | "light" | "dark") => c.theme = v.into(),
+                    "clipboard" => c.clipboard = v != "0",
+                    "lock_sync" => c.lock_sync = v != "0",
+                    "peer_ip" => c.peer_ip = v.into(),
+                    "exclude" => c.exclude = v.into(),
                     _ => {}
                 }
             }
@@ -145,10 +161,42 @@ impl Config {
             Edge::Bottom => "bottom",
         };
         let text = format!(
-            "id={}\nname={}\ncode={}\npair={}\nedge={}\nhold={}\ntheme={}\npanic={}:{}\n",
-            self.id, self.name, self.code, self.pair_code, edge, self.hold, self.theme, self.panic_mods, self.panic_key
+            "id={}\nname={}\ncode={}\npair={}\nedge={}\nhold={}\ntheme={}\npanic={}:{}\nclipboard={}\nlock_sync={}\npeer_ip={}\nexclude={}\n",
+            self.id,
+            self.name,
+            self.code,
+            self.pair_code,
+            edge,
+            self.hold,
+            self.theme,
+            self.panic_mods,
+            self.panic_key,
+            self.clipboard as u8,
+            self.lock_sync as u8,
+            self.peer_ip.trim(),
+            self.exclude.replace('\n', " ").trim(),
         );
         let _ = std::fs::write(path(), text);
+    }
+}
+
+impl Config {
+    /// Applis exclues, en minuscules, sans extension (.exe/.app).
+    pub fn excluded_apps(&self) -> Vec<String> {
+        self.exclude
+            .split([',', ';'])
+            .map(|a| {
+                let a = a.trim().to_lowercase();
+                a.strip_suffix(".exe").or_else(|| a.strip_suffix(".app")).map(str::to_string).unwrap_or(a)
+            })
+            .filter(|a| !a.is_empty())
+            .collect()
+    }
+
+    /// IP de l'autre appareil saisie à la main (port par défaut).
+    pub fn peer_addr(&self) -> Option<std::net::SocketAddr> {
+        let ip: std::net::Ipv4Addr = self.peer_ip.trim().parse().ok()?;
+        Some(std::net::SocketAddr::from((ip, crate::proto::PORT)))
     }
 }
 

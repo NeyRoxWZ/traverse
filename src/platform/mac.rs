@@ -117,6 +117,7 @@ extern "C" {
     fn CGEventCreate(src: *mut c_void) -> CGEventRef;
     fn CGEventCreateMouseEvent(src: *mut c_void, ty: u32, pos: CGPoint, button: u32) -> CGEventRef;
     fn CGEventCreateKeyboardEvent(src: *mut c_void, key: u16, down: bool) -> CGEventRef;
+    fn CGEventSourceButtonState(state: i32, button: u32) -> bool;
     fn CGEventCreateScrollWheelEvent2(src: *mut c_void, units: u32, count: u32, w1: i32, w2: i32, w3: i32) -> CGEventRef;
     fn CGEventPost(tap: u32, ev: CGEventRef);
     fn CGWarpMouseCursorPosition(p: CGPoint) -> i32;
@@ -143,7 +144,23 @@ extern "C" {
     fn AXIsProcessTrusted() -> bool;
 }
 
+#[link(name = "IOKit", kind = "framework")]
 extern "C" {
+    fn IORegisterForSystemPower(
+        refcon: *mut c_void,
+        port: *mut *mut c_void,
+        callback: extern "C" fn(*mut c_void, u32, u32, *mut c_void),
+        notifier: *mut u32,
+    ) -> u32;
+    fn IONotificationPortGetRunLoopSource(port: *mut c_void) -> CFRunLoopSourceRef;
+    fn IOAllowPowerChange(kernel_port: u32, notification_id: isize) -> i32;
+}
+
+extern "C" {
+    fn CGSessionCopyCurrentDictionary() -> CFTypeRef;
+    fn CGEventSourceSecondsSinceLastEventType(state: i32, ty: u32) -> f64;
+    fn CFDictionaryGetValue(dict: CFTypeRef, key: CFTypeRef) -> CFTypeRef;
+    fn dlopen(path: *const c_char, mode: i32) -> *mut c_void;
     fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
     static _dispatch_main_q: c_void;
     fn dispatch_async_f(queue: *const c_void, ctx: *mut c_void, work: extern "C" fn(*mut c_void));
@@ -383,6 +400,8 @@ pub struct Mac {
     cap_ctx: CGContextRef,
     /// Touche panique à surveiller sur le clavier du Mac pendant qu'il est piloté.
     watch_panic: Option<(u8, u16)>,
+    /// Compteur du presse-papier "glisser" au dernier clic gauche (pour savoir si un glisser a commencé).
+    drag_mark: isize,
 }
 
 impl Mac {
@@ -436,6 +455,14 @@ fn nsstring(text: &str) -> *mut AnyObject {
     unsafe { msg_send![class!(NSString), stringWithUTF8String: c.as_ptr()] }
 }
 
+fn nsstring_to(s: *mut AnyObject) -> Option<String> {
+    if s.is_null() {
+        return None;
+    }
+    let p: *const c_char = unsafe { msg_send![s, UTF8String] };
+    (!p.is_null()).then(|| unsafe { std::ffi::CStr::from_ptr(p) }.to_string_lossy().into_owned())
+}
+
 fn pasteboard() -> *mut AnyObject {
     unsafe { msg_send![class!(NSPasteboard), generalPasteboard] }
 }
@@ -458,6 +485,200 @@ pub fn clipboard_text() -> Option<String> {
         let p: *const c_char = msg_send![s, UTF8String];
         (!p.is_null()).then(|| std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned())
     })
+}
+
+unsafe fn nsdata_bytes(d: *mut AnyObject) -> Option<Vec<u8>> {
+    if d.is_null() {
+        return None;
+    }
+    let len: usize = msg_send![d, length];
+    let p: *const c_void = msg_send![d, bytes];
+    (!p.is_null() && len > 0).then(|| std::slice::from_raw_parts(p as *const u8, len).to_vec())
+}
+
+unsafe fn nsdata(bytes: &[u8]) -> *mut AnyObject {
+    msg_send![class!(NSData), dataWithBytes: bytes.as_ptr() as *const c_void, length: bytes.len()]
+}
+
+/// Fichiers d'un presse-papier (une URL file:// par élément).
+unsafe fn pasteboard_files(pb: *mut AnyObject) -> Vec<PathBuf> {
+    let items: *mut AnyObject = msg_send![pb, pasteboardItems];
+    let mut files = Vec::new();
+    if items.is_null() {
+        return files;
+    }
+    let n: usize = msg_send![items, count];
+    for i in 0..n {
+        let item: *mut AnyObject = msg_send![items, objectAtIndex: i];
+        let s: *mut AnyObject = msg_send![item, stringForType: nsstring("public.file-url")];
+        if s.is_null() {
+            continue;
+        }
+        let url: *mut AnyObject = msg_send![class!(NSURL), URLWithString: s];
+        if url.is_null() {
+            continue;
+        }
+        let path: *mut AnyObject = msg_send![url, path];
+        if let Some(p) = nsstring_to(path) {
+            files.push(PathBuf::from(p));
+        }
+    }
+    files
+}
+
+/// Presse-papier du glisser-déposer en cours (rempli par le Finder pendant un glisser).
+fn drag_pasteboard() -> *mut AnyObject {
+    unsafe { msg_send![class!(NSPasteboard), pasteboardWithName: nsstring("Apple CFPasteboard drag")] }
+}
+
+fn drag_change_count() -> isize {
+    objc2::rc::autoreleasepool(|_| unsafe { msg_send![drag_pasteboard(), changeCount] })
+}
+
+/// Contenu du presse-papier : fichiers, sinon texte, sinon image (PNG).
+pub fn clipboard_read() -> Option<crate::bulk::Clip> {
+    use crate::bulk::Clip;
+    objc2::rc::autoreleasepool(|_| unsafe {
+        let pb = pasteboard();
+        let files = pasteboard_files(pb);
+        if !files.is_empty() {
+            return Some(Clip::Files(files));
+        }
+        if let Some(t) = clipboard_text().filter(|t| !t.is_empty()) {
+            return Some(Clip::Text(t));
+        }
+        let png: *mut AnyObject = msg_send![pb, dataForType: nsstring("public.png")];
+        if let Some(b) = nsdata_bytes(png) {
+            return Some(Clip::Image(b));
+        }
+        // Captures d'écran et la plupart des applis : TIFF → converti en PNG.
+        let tiff: *mut AnyObject = msg_send![pb, dataForType: nsstring("public.tiff")];
+        if !tiff.is_null() {
+            let rep: *mut AnyObject = msg_send![class!(NSBitmapImageRep), imageRepWithData: tiff];
+            if !rep.is_null() {
+                let props: *mut AnyObject = msg_send![class!(NSDictionary), dictionary];
+                // NSBitmapImageFileTypePNG = 4
+                let png: *mut AnyObject = msg_send![rep, representationUsingType: 4usize, properties: props];
+                if let Some(b) = nsdata_bytes(png) {
+                    return Some(Clip::Image(b));
+                }
+            }
+        }
+        None
+    })
+}
+
+pub fn clipboard_write(clip: &crate::bulk::Clip) {
+    use crate::bulk::Clip;
+    match clip {
+        Clip::Text(t) => set_clipboard_text(t),
+        Clip::Image(png) => objc2::rc::autoreleasepool(|_| unsafe {
+            let pb = pasteboard();
+            let _: isize = msg_send![pb, clearContents];
+            let data = nsdata(png);
+            let _: bool = msg_send![pb, setData: data, forType: nsstring("public.png")];
+            // TIFF en plus : certaines applis ne collent que ça.
+            let rep: *mut AnyObject = msg_send![class!(NSBitmapImageRep), imageRepWithData: data];
+            if !rep.is_null() {
+                let tiff: *mut AnyObject = msg_send![rep, TIFFRepresentation];
+                if !tiff.is_null() {
+                    let _: bool = msg_send![pb, setData: tiff, forType: nsstring("public.tiff")];
+                }
+            }
+        }),
+        Clip::Files(paths) => objc2::rc::autoreleasepool(|_| unsafe {
+            let pb = pasteboard();
+            let _: isize = msg_send![pb, clearContents];
+            let arr: *mut AnyObject = msg_send![class!(NSMutableArray), array];
+            for p in paths {
+                let url: *mut AnyObject = msg_send![class!(NSURL), fileURLWithPath: nsstring(&p.to_string_lossy())];
+                if !url.is_null() {
+                    let _: () = msg_send![arr, addObject: url];
+                }
+            }
+            let _: bool = msg_send![pb, writeObjects: arr];
+        }),
+    }
+}
+
+// ---------------------------------------------------------------- verrouillage / veille
+
+/// Écran verrouillé ? (sondé régulièrement)
+pub fn screen_locked() -> Option<bool> {
+    unsafe {
+        let d = CGSessionCopyCurrentDictionary();
+        if d.is_null() {
+            return Some(false);
+        }
+        let key = cfstr("CGSSessionScreenIsLocked");
+        let v = CFDictionaryGetValue(d, key as CFTypeRef);
+        let locked = !v.is_null() && v == kCFBooleanTrue;
+        CFRelease(key as CFTypeRef);
+        CFRelease(d);
+        Some(locked)
+    }
+}
+
+/// Secondes depuis la dernière action de l'utilisateur (clavier, souris).
+pub fn idle_secs() -> f64 {
+    // État du matériel (HID), tous types d'évènements.
+    unsafe { CGEventSourceSecondsSinceLastEventType(1, u32::MAX) }
+}
+
+pub fn lock_screen() {
+    unsafe {
+        // Même chose que Ctrl+Cmd+Q.
+        let h = dlopen(c"/System/Library/PrivateFrameworks/login.framework/Versions/Current/login".as_ptr(), 1);
+        let f = if h.is_null() { null_mut() } else { dlsym(h, c"SACLockScreenImmediate".as_ptr()) };
+        if !f.is_null() {
+            let lock: extern "C" fn() -> i32 = std::mem::transmute(f);
+            lock();
+            return;
+        }
+    }
+    let _ = std::process::Command::new("pmset").arg("displaysleepnow").spawn();
+}
+
+pub fn sleep_now() {
+    let _ = std::process::Command::new("pmset").arg("sleepnow").spawn();
+}
+
+static POWER_PORT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+extern "C" fn power_cb(_refcon: *mut c_void, _service: u32, msg: u32, arg: *mut c_void) {
+    const CAN_SLEEP: u32 = 0xE000_0270;
+    const WILL_SLEEP: u32 = 0xE000_0280;
+    let port = POWER_PORT.load(std::sync::atomic::Ordering::Relaxed);
+    match msg {
+        CAN_SLEEP => unsafe {
+            IOAllowPowerChange(port, arg as isize);
+        },
+        WILL_SLEEP => {
+            with_rt(|rt| rt.on_local_sleep());
+            unsafe { IOAllowPowerChange(port, arg as isize) };
+        }
+        _ => {}
+    }
+}
+
+/// Prévenu juste avant la mise en veille du Mac.
+fn watch_sleep() {
+    unsafe {
+        let mut port: *mut c_void = null_mut();
+        let mut notifier = 0u32;
+        let root = IORegisterForSystemPower(null_mut(), &mut port, power_cb, &mut notifier);
+        if root == 0 || port.is_null() {
+            config::log("veille : surveillance impossible");
+            return;
+        }
+        POWER_PORT.store(root, std::sync::atomic::Ordering::Relaxed);
+        CFRunLoopAddSource(CFRunLoopGetMain(), IONotificationPortGetRunLoopSource(port), kCFRunLoopCommonModes);
+    }
+}
+
+/// Montre un fichier dans le Finder.
+pub fn reveal(path: &Path) {
+    let _ = std::process::Command::new("open").arg("-R").arg(path).spawn();
 }
 
 pub fn set_clipboard_text(text: &str) {
@@ -544,6 +765,37 @@ impl Backend for Mac {
     fn input_free(&self) -> bool {
         // CGCursorIsVisible n'est pas fiable pour une appli en arrière-plan : pas de test sur Mac.
         true
+    }
+
+    fn foreground_app(&self) -> Vec<String> {
+        objc2::rc::autoreleasepool(|_| unsafe {
+            let ws: *mut AnyObject = msg_send![class!(NSWorkspace), sharedWorkspace];
+            let app: *mut AnyObject = msg_send![ws, frontmostApplication];
+            if app.is_null() {
+                return Vec::new();
+            }
+            let name: *mut AnyObject = msg_send![app, localizedName];
+            let url: *mut AnyObject = msg_send![app, executableURL];
+            let exe: *mut AnyObject = if url.is_null() { null_mut() } else { msg_send![url, lastPathComponent] };
+            [name, exe].into_iter().filter_map(|s| nsstring_to(s)).map(|s| s.to_lowercase()).collect()
+        })
+    }
+
+    fn dragged_files(&mut self) -> Vec<PathBuf> {
+        // Bouton gauche enfoncé et un glisser a commencé depuis le clic.
+        let left_down = unsafe { CGEventSourceButtonState(0, 0) };
+        if !left_down || drag_change_count() == self.drag_mark {
+            return Vec::new();
+        }
+        objc2::rc::autoreleasepool(|_| unsafe { pasteboard_files(drag_pasteboard()) })
+    }
+
+    fn cancel_drag(&mut self) {
+        // Échap annule le glisser du Finder.
+        unsafe {
+            Self::post(CGEventCreateKeyboardEvent(null_mut(), 53, true));
+            Self::post(CGEventCreateKeyboardEvent(null_mut(), 53, false));
+        }
     }
 
     fn set_capture(&mut self, on: bool) {
@@ -801,6 +1053,10 @@ unsafe fn handle_event(rt: &mut Rt, ty: u32, ev: CGEventRef) -> bool {
                 false
             }
         }
+        LDOWN if !capturing => {
+            rt.backend.drag_mark = drag_change_count();
+            false
+        }
         _ if !capturing => false,
         LDOWN | LUP | RDOWN | RUP | ODOWN | OUP => {
             let button = match ty {
@@ -940,6 +1196,7 @@ pub fn main() {
             cap: Vec::new(),
             cap_ctx: null_mut(),
             watch_panic: None,
+            drag_mark: 0,
         };
         RT.with(|r| *r.borrow_mut() = Some(Runtime { engine, backend, tray }));
         with_rt(|rt| rt.after());
@@ -971,10 +1228,11 @@ pub fn main() {
         if !screen {
             request_screen_capture();
         }
+        watch_sleep();
         if !install_tap() {
             config::log("en attente de la permission Accessibilité");
             if let Some(Some(t)) = with_rt(|rt| rt.tray.as_mut().map(|t| t as *mut Tray)) {
-                (*t).set_status("Autorise Traverse : Réglages › Confidentialité › Accessibilité", false);
+                (*t).set_status("Autorise Traverse : Réglages › Confidentialité › Accessibilité", crate::ui::Light::Off);
             }
             let timer = CFRunLoopTimerCreate(null(), CFAbsoluteTimeGetCurrent() + 2.0, 2.0, 0, 0, retry_tap, null_mut());
             CFRunLoopAddTimer(CFRunLoopGetMain(), timer, kCFRunLoopCommonModes);
@@ -986,5 +1244,46 @@ pub fn main() {
             open_settings();
         }
         let _: () = msg_send![app, run];
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::bulk::Clip;
+
+    /// Touche au vrai presse-papier : `cargo test -- --ignored presse_papier`.
+    #[test]
+    #[ignore]
+    fn presse_papier_mac() {
+        let saved = super::clipboard_read();
+        let t = Clip::Text("Traverse ✓ test".into());
+        super::clipboard_write(&t);
+        assert_eq!(super::clipboard_read(), Some(t));
+
+        let png = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/logo-color.png")).unwrap();
+        super::clipboard_write(&Clip::Image(png));
+        assert!(matches!(super::clipboard_read(), Some(Clip::Image(b)) if b.starts_with(b"\x89PNG")));
+
+        let files = vec![
+            std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/README.md")),
+            std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/assets")),
+        ];
+        let before = super::clipboard_change_count();
+        super::clipboard_write(&Clip::Files(files.clone()));
+        assert_ne!(before, super::clipboard_change_count());
+        assert_eq!(super::clipboard_read(), Some(Clip::Files(files)));
+
+        if let Some(c) = saved {
+            super::clipboard_write(&c);
+        }
+    }
+
+    #[test]
+    #[ignore]
+    fn etat_session_mac() {
+        let idle = super::idle_secs();
+        let locked = super::screen_locked();
+        println!("inactif {idle:.1} s, verrouillé {locked:?}");
+        assert!(idle >= 0.0 && locked.is_some());
     }
 }
