@@ -1,7 +1,8 @@
-//! Réseau local UDP : annonces toutes les secondes (broadcast), un pair à la fois,
-//! messages chiffrés avec le code d'appairage.
+//! Réseau local UDP : annonces toutes les secondes (broadcast), plusieurs ordinateurs
+//! appairés à la fois (un par bord), messages chiffrés avec les codes d'appairage.
 
 use crate::config::{self, Config};
+use crate::detect::Edge;
 use crate::proto::{self, Beacon, Cipher, Msg, Os, Packet, PORT, PROTO_VERSION};
 use std::net::{Ipv4Addr, SocketAddr, UdpSocket};
 use std::sync::{Arc, Mutex};
@@ -10,11 +11,16 @@ use std::time::{Duration, Instant};
 const BEACON_EVERY: Duration = Duration::from_secs(1);
 const PEER_TIMEOUT: Duration = Duration::from_millis(3500);
 
+/// Un ordinateur appairé et connecté.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PeerInfo {
+    pub id: u64,
     pub name: String,
     pub os: Os,
-    pub paired: bool,
+    /// Bord de notre écran derrière lequel il se trouve (None : inconnu).
+    pub edge: Option<Edge>,
+    /// Son code, si on le connaît (sinon c'est lui qui connaît le nôtre).
+    pub code: Option<String>,
 }
 
 /// Un ordinateur avec Traverse vu sur le réseau.
@@ -24,23 +30,20 @@ pub struct Device {
     pub name: String,
     pub os: Os,
     pub paired: bool,
+    pub edge: Option<Edge>,
 }
 
 pub enum NetEvent {
-    Peer(Option<PeerInfo>),
+    /// Les ordinateurs appairés connectés ont changé.
+    Peers(Vec<PeerInfo>),
     /// Un autre ordinateur demande à s'appairer avec celui-ci.
     PairRequest { id: u64, name: String, addr: SocketAddr, public: [u8; 32] },
-    /// Notre demande a été acceptée : code de l'autre appareil.
-    Paired { name: String, code: String },
+    /// Notre demande a été acceptée : id et code de l'autre appareil.
+    Paired { id: u64, name: String, code: String },
     /// Notre demande a été refusée.
     PairRefused { name: String },
-    Msg(Msg),
-}
-
-struct Seen {
-    beacon: Beacon,
-    addr: SocketAddr,
-    last_seen: Instant,
+    /// Message chiffré reçu d'un ordinateur appairé (son id).
+    Msg(u64, Msg),
 }
 
 /// Demande d'appairage envoyée, en attente de réponse.
@@ -51,11 +54,14 @@ struct Pending {
     since: Instant,
 }
 
-struct Peer {
+/// Un ordinateur vu sur le réseau (annonces ou messages).
+struct Remote {
     beacon: Beacon,
     addr: SocketAddr,
     last_seen: Instant,
-    /// Anti-rejeu de la session en cours de l'autre appareil.
+    /// Tag de la clé qui a déchiffré ses messages (s'il nous connaît sans qu'on le connaisse).
+    msg_tag: Option<[u8; 8]>,
+    /// Anti-rejeu de sa session en cours.
     last_rx: Option<Replay>,
 }
 
@@ -89,67 +95,96 @@ impl Replay {
     }
 }
 
-/// Clés : le code de cet appareil, et éventuellement celui de l'autre appareil.
-/// Deux appareils sont appairés si l'un connaît le code de l'autre.
+/// Clé d'un ordinateur appairé (son code), et sa place autour de notre écran.
+struct PeerKey {
+    cipher: Cipher,
+    tag: [u8; 8],
+    edge: Edge,
+    code: String,
+}
+
+/// Clés : notre code + ceux des ordinateurs appairés. Deux ordinateurs sont appairés si
+/// l'un connaît le code de l'autre ; après échange (Introduce), chacun connaît les deux.
 struct Keys {
     own: Cipher,
     own_tag: [u8; 8],
-    pair: Option<(Cipher, [u8; 8])>,
+    peers: Vec<PeerKey>,
 }
 
 impl Keys {
     fn new(cfg: &Config) -> Keys {
-        let pair = (proto::normalize_code(&cfg.pair_code).len() >= 4)
-            .then(|| (Cipher::new(&cfg.pair_code), proto::code_tag(&cfg.pair_code)));
-        Keys { own: Cipher::new(&cfg.code), own_tag: proto::code_tag(&cfg.code), pair }
+        let peers = cfg
+            .peers
+            .iter()
+            .map(|p| PeerKey { cipher: Cipher::new(&p.code), tag: proto::code_tag(&p.code), edge: p.edge, code: p.code.clone() })
+            .collect();
+        Keys { own: Cipher::new(&cfg.code), own_tag: proto::code_tag(&cfg.code), peers }
     }
-    /// Tag annoncé : celui du code de l'autre si on l'a saisi, sinon le nôtre.
-    fn advertised(&self) -> [u8; 8] {
-        self.pair.as_ref().map(|p| p.1).unwrap_or(self.own_tag)
+    fn peer(&self, tag: &[u8; 8]) -> Option<&PeerKey> {
+        self.peers.iter().find(|p| p.tag == *tag)
     }
-    fn knows(&self, tag: &[u8; 8]) -> bool {
-        *tag == self.own_tag || self.pair.as_ref().is_some_and(|p| p.1 == *tag)
-    }
-    fn cipher_for(&self, tag: &[u8; 8]) -> &Cipher {
-        match &self.pair {
-            Some((c, t)) if t == tag => c,
-            _ => &self.own,
-        }
-    }
-    /// Déchiffre avec l'une ou l'autre clé ; renvoie aussi le tag de la clé utilisée.
+    /// Déchiffre avec notre clé ou celle d'un appareil ; renvoie aussi le tag de la clé.
     fn decode(&self, buf: &[u8]) -> Option<(Packet, [u8; 8])> {
         if let Some(p) = proto::decode(buf, Some(&self.own)) {
             return Some((p, self.own_tag));
         }
-        let (c, t) = self.pair.as_ref()?;
-        proto::decode(buf, Some(c)).map(|p| (p, *t))
+        self.peers.iter().find_map(|k| proto::decode(buf, Some(&k.cipher)).map(|p| (p, k.tag)))
+    }
+    fn open_bulk(&self, buf: &[u8]) -> Option<(u64, Vec<u8>)> {
+        proto::decode_bulk(buf, &self.own).or_else(|| self.peers.iter().find_map(|k| proto::decode_bulk(buf, &k.cipher)))
     }
 }
 
 struct Shared {
     me: Beacon,
     keys: Keys,
-    peer: Option<Peer>,
+    remotes: Vec<Remote>,
     salt: [u8; 4],
     counter: u64,
     /// IP de l'autre appareil saisie dans les réglages (annonces envoyées en direct).
     manual: Option<SocketAddr>,
-    /// Tous les ordinateurs avec Traverse vus récemment.
-    seen: Vec<Seen>,
     pending: Option<Pending>,
 }
 
 impl Shared {
-    /// Déchiffre une trame TCP avec notre code ou celui de l'appareil appairé.
-    fn open_bulk(&self, buf: &[u8]) -> Option<(u64, Vec<u8>)> {
-        proto::decode_bulk(buf, &self.keys.own).or_else(|| self.keys.pair.as_ref().and_then(|(c, _)| proto::decode_bulk(buf, c)))
+    /// La clé qui nous lie à cet ordinateur (la sienne si on la connaît, sinon la nôtre).
+    fn link<'a>(&'a self, r: &Remote) -> Option<(&'a Cipher, Option<&'a PeerKey>)> {
+        if let Some(k) = self.keys.peer(&r.beacon.tag).or_else(|| r.msg_tag.and_then(|t| self.keys.peer(&t))) {
+            return Some((&k.cipher, Some(k)));
+        }
+        let knows_us = r.beacon.tag == self.keys.own_tag || r.msg_tag == Some(self.keys.own_tag);
+        knows_us.then_some((&self.keys.own, None))
     }
 
-    fn paired(&self, b: &Beacon) -> bool {
-        self.keys.knows(&b.tag)
+    fn paired(&self, r: &Remote) -> bool {
+        self.link(r).is_some()
     }
-    fn peer_info(&self) -> Option<PeerInfo> {
-        self.peer.as_ref().map(|p| PeerInfo { name: p.beacon.name.clone(), os: p.beacon.os, paired: self.paired(&p.beacon) })
+
+    fn connected(&self) -> impl Iterator<Item = &Remote> {
+        self.remotes.iter().filter(|r| r.last_seen.elapsed() < PEER_TIMEOUT && self.paired(r))
+    }
+
+    fn info(&self, r: &Remote) -> PeerInfo {
+        let key = self.link(r).and_then(|(_, k)| k);
+        // Inconnu de notre côté : il nous a placé derrière son bord `beacon.edge`.
+        let edge = key.map(|k| k.edge).or_else(|| self.paired(r).then(|| r.beacon.edge.opposite()));
+        PeerInfo { id: r.beacon.id, name: r.beacon.name.clone(), os: r.beacon.os, edge, code: key.map(|k| k.code.clone()) }
+    }
+
+    fn peers_info(&self) -> Vec<PeerInfo> {
+        let mut v: Vec<PeerInfo> = self.connected().map(|r| self.info(r)).collect();
+        v.sort_by_key(|p| p.id);
+        v
+    }
+
+    /// Paquet chiffré pour cet ordinateur.
+    fn encode_for(&mut self, id: u64, msg: &Msg) -> Option<(Vec<u8>, SocketAddr)> {
+        let r = self.remotes.iter().find(|r| r.beacon.id == id)?;
+        let (cipher, _) = self.link(r)?;
+        let cipher = cipher.clone();
+        let addr = r.addr;
+        self.counter += 1;
+        Some((proto::encode_data(&cipher, self.me.id, self.salt, self.counter, msg), addr))
     }
 }
 
@@ -163,8 +198,9 @@ fn beacon_for(cfg: &Config) -> Beacon {
         id: cfg.id,
         version: PROTO_VERSION,
         os: Os::current(),
-        edge: cfg.edge,
-        tag: Keys::new(cfg).advertised(),
+        // Pour les anciennes versions : le bord du premier appareil.
+        edge: cfg.peers.first().map(|p| p.edge).unwrap_or(Edge::Right),
+        tag: proto::code_tag(&cfg.code),
         name: cfg.name.clone(),
     }
 }
@@ -190,11 +226,10 @@ impl Net {
         let shared = Arc::new(Mutex::new(Shared {
             me: beacon_for(cfg),
             keys: Keys::new(cfg),
-            peer: None,
+            remotes: Vec::new(),
             salt: config::random_bytes::<4>(),
             counter: 0,
             manual: cfg.peer_addr(),
-            seen: Vec::new(),
             pending: None,
         }));
         let rx_sock = sock.try_clone()?;
@@ -205,32 +240,33 @@ impl Net {
 
     pub fn update_identity(&self, cfg: &Config) {
         let mut s = self.shared.lock().unwrap();
-        let new = Keys::new(cfg);
-        let code_changed = new.own_tag != s.keys.own_tag || new.pair.as_ref().map(|p| p.1) != s.keys.pair.as_ref().map(|p| p.1);
         s.me = beacon_for(cfg);
-        s.keys = new;
+        s.keys = Keys::new(cfg);
         s.manual = cfg.peer_addr();
-        if code_changed {
-            if let Some(p) = s.peer.as_mut() {
-                p.last_rx = None;
-            }
-        }
     }
 
     /// Ordinateurs avec Traverse vus sur le réseau.
     pub fn devices(&self) -> Vec<Device> {
         let s = self.shared.lock().unwrap();
-        s.seen
+        let mut v: Vec<Device> = s
+            .remotes
             .iter()
-            .map(|d| Device { id: d.beacon.id, name: d.beacon.name.clone(), os: d.beacon.os, paired: s.paired(&d.beacon) })
-            .collect()
+            .filter(|r| r.last_seen.elapsed() < PEER_TIMEOUT)
+            .map(|r| {
+                let i = s.info(r);
+                Device { id: i.id, name: i.name, os: i.os, paired: s.paired(r), edge: i.edge }
+            })
+            .collect();
+        v.sort_by_key(|d| d.id);
+        v
     }
+
 
     /// Demande à un ordinateur du réseau de s'appairer. Renvoie son nom.
     pub fn request_pair(&self, id: u64) -> Option<String> {
         let (pkt, addr, name) = {
             let mut s = self.shared.lock().unwrap();
-            let d = s.seen.iter().find(|d| d.beacon.id == id)?;
+            let d = s.remotes.iter().find(|d| d.beacon.id == id)?;
             let (addr, name) = (d.addr, d.beacon.name.clone());
             let secret = x25519_dalek::StaticSecret::from(config::random_bytes::<32>());
             let public = x25519_dalek::PublicKey::from(&secret);
@@ -254,11 +290,20 @@ impl Net {
         let _ = self.sock.send_to(&pkt, addr);
     }
 
-    /// Pour un gros transfert : adresse TCP de l'appareil appairé, chiffrement à utiliser, notre id.
-    pub fn bulk_target(&self) -> Option<(SocketAddr, Cipher, u64)> {
+    /// Pour un gros transfert vers `id` : adresse TCP, chiffrement à utiliser, notre id.
+    pub fn bulk_target(&self, id: u64) -> Option<(SocketAddr, Cipher, u64)> {
         let s = self.shared.lock().unwrap();
-        let p = s.peer.as_ref().filter(|p| s.paired(&p.beacon))?;
-        Some((SocketAddr::new(p.addr.ip(), PORT), s.keys.cipher_for(&p.beacon.tag).clone(), s.me.id))
+        let r = s.connected().find(|r| r.beacon.id == id)?;
+        let (c, _) = s.link(r)?;
+        Some((SocketAddr::new(r.addr.ip(), PORT), c.clone(), s.me.id))
+    }
+
+    /// Tous les ordinateurs appairés connectés (presse-papier).
+    pub fn bulk_targets(&self) -> Vec<(SocketAddr, Cipher, u64)> {
+        let s = self.shared.lock().unwrap();
+        s.connected()
+            .filter_map(|r| s.link(r).map(|(c, _)| (SocketAddr::new(r.addr.ip(), PORT), c.clone(), s.me.id)))
+            .collect()
     }
 
     /// Pour le serveur TCP : déchiffre une trame si elle vient de l'appareil appairé.
@@ -266,29 +311,36 @@ impl Net {
         let shared = self.shared.clone();
         move |buf: &[u8]| {
             let s = shared.lock().unwrap();
-            let (id, plain) = s.open_bulk(buf)?;
+            let (id, plain) = s.keys.open_bulk(buf)?;
             (id != s.me.id).then_some(plain)
         }
     }
 
-    pub fn send(&self, msg: Msg) {
-        let (pkt, addr) = {
+    /// Message pour un ordinateur appairé précis.
+    pub fn send_to(&self, id: u64, msg: Msg) {
+        let Some((pkt, addr)) = self.shared.lock().unwrap().encode_for(id, &msg) else { return };
+        self.emit(&pkt, addr, msg.critical());
+    }
+
+    /// Message pour tous les ordinateurs appairés connectés.
+    pub fn send_all(&self, msg: Msg) {
+        let pkts: Vec<(Vec<u8>, SocketAddr)> = {
             let mut s = self.shared.lock().unwrap();
-            let Some(p) = s.peer.as_ref() else { return };
-            if !s.paired(&p.beacon) {
-                return;
-            }
-            let (addr, tag) = (p.addr, p.beacon.tag);
-            s.counter += 1;
-            let cipher = s.keys.cipher_for(&tag);
-            (proto::encode_data(cipher, s.me.id, s.salt, s.counter, &msg), addr)
+            let ids: Vec<u64> = s.connected().map(|r| r.beacon.id).collect();
+            ids.into_iter().filter_map(|id| s.encode_for(id, &msg)).collect()
         };
-        if let Err(e) = self.sock.send_to(&pkt, addr) {
+        for (pkt, addr) in pkts {
+            self.emit(&pkt, addr, msg.critical());
+        }
+    }
+
+    fn emit(&self, pkt: &[u8], addr: SocketAddr, twice: bool) {
+        if let Err(e) = self.sock.send_to(pkt, addr) {
             config::log(&format!("envoi impossible ({} octets) : {e}", pkt.len()));
         }
-        if msg.critical() {
+        if twice {
             // Même paquet deux fois : le second est ignoré par l'anti-rejeu s'il arrive.
-            let _ = self.sock.send_to(&pkt, addr);
+            let _ = self.sock.send_to(pkt, addr);
         }
     }
 }
@@ -323,33 +375,29 @@ fn run(sock: UdpSocket, shared: Arc<Mutex<Shared>>, notify: impl Fn(NetEvent)) {
     // Assez grand pour un presse-papier (datagramme UDP jusqu'à 64 Ko).
     let mut buf = vec![0u8; 65_536];
     let mut last_beacon = Instant::now() - BEACON_EVERY;
-    let mut reported: Option<PeerInfo> = None;
+    let mut reported: Vec<PeerInfo> = Vec::new();
     let mut rx_count: u64 = 0;
     loop {
         if last_beacon.elapsed() >= BEACON_EVERY {
             last_beacon = Instant::now();
             let (pkt, direct) = {
-                let s = shared.lock().unwrap();
-                let mut direct: Vec<SocketAddr> = s.peer.as_ref().map(|p| p.addr).into_iter().collect();
-                direct.extend(s.manual.filter(|m| !direct.contains(m)));
+                let mut s = shared.lock().unwrap();
+                s.remotes.retain(|r| r.last_seen.elapsed() < PEER_TIMEOUT * 4);
+                let mut direct: Vec<SocketAddr> = s.connected().map(|r| r.addr).collect();
+                if let Some(m) = s.manual.filter(|m| !direct.contains(m)) {
+                    direct.push(m);
+                }
                 (proto::encode_beacon(&s.me), direct)
             };
-            // Broadcast + envoi direct au pair connu : marche même si le broadcast ne passe que dans un sens.
+            // Broadcast + envoi direct aux appareils connus : marche même si le broadcast ne passe que dans un sens.
             for t in broadcast_targets().into_iter().chain(direct) {
                 if let Err(e) = sock.send_to(&pkt, t) {
                     config::log(&format!("annonce impossible : {e}"));
                 }
             }
-            // Pair perdu ?
-            let mut s = shared.lock().unwrap();
-            if s.peer.as_ref().is_some_and(|p| p.last_seen.elapsed() > PEER_TIMEOUT) {
-                s.peer = None;
-            }
-            s.seen.retain(|d| d.last_seen.elapsed() < PEER_TIMEOUT * 2);
         }
 
-        let mut msg = None;
-        let mut pair_event = None;
+        let mut events = Vec::new();
         if let Ok((n, from)) = sock.recv_from(&mut buf) {
             let mut s = shared.lock().unwrap();
             let decoded = proto::decode(&buf[..n], None)
@@ -358,90 +406,70 @@ fn run(sock: UdpSocket, shared: Arc<Mutex<Shared>>, notify: impl Fn(NetEvent)) {
                 .or_else(|| s.keys.decode(&buf[..n]));
             match decoded {
                 Some((Packet::PairRequest { id, public, name }, _)) if id != s.me.id => {
-                    pair_event = Some(NetEvent::PairRequest { id, name, addr: from, public });
+                    events.push(NetEvent::PairRequest { id, name, addr: from, public });
                 }
                 Some((Packet::PairReply { id, accepted, public }, _)) if id != s.me.id => {
                     if let Some(p) = s.pending.take_if(|p| p.id == id && p.since.elapsed() < Duration::from_secs(120)) {
-                        pair_event = Some(if !accepted {
+                        events.push(if !accepted {
                             NetEvent::PairRefused { name: p.name }
                         } else {
                             let shared = p.secret.diffie_hellman(&x25519_dalek::PublicKey::from(public));
                             match proto::open_pair_reply(&buf[..n], shared.as_bytes()) {
-                                Some(code) => NetEvent::Paired { name: p.name, code },
+                                Some(code) => NetEvent::Paired { id, name: p.name, code },
                                 None => NetEvent::PairRefused { name: p.name },
                             }
                         });
                     }
                 }
-                Some((Packet::Beacon(b), _)) if b.id != s.me.id => {
-                    match s.seen.iter_mut().find(|d| d.beacon.id == b.id) {
-                        Some(d) => {
-                            d.beacon = b.clone();
-                            d.addr = from;
-                            d.last_seen = Instant::now();
-                        }
-                        None => s.seen.push(Seen { beacon: b.clone(), addr: from, last_seen: Instant::now() }),
+                Some((Packet::Beacon(b), _)) if b.id != s.me.id => match s.remotes.iter_mut().find(|r| r.beacon.id == b.id) {
+                    Some(r) => {
+                        r.beacon = b;
+                        r.addr = from;
+                        r.last_seen = Instant::now();
                     }
-                    let paired = s.paired(&b);
-                    let replace = match s.peer.as_ref() {
-                        None => true,
-                        Some(p) if p.beacon.id == b.id => true,
-                        // Un pair appairé passe devant un pair inconnu.
-                        Some(p) => paired && !s.paired(&p.beacon),
-                    };
-                    if replace {
-                        let last_rx = s.peer.as_ref().filter(|p| p.beacon.id == b.id).and_then(|p| p.last_rx.clone());
-                        s.peer = Some(Peer { beacon: b, addr: from, last_seen: Instant::now(), last_rx });
-                    }
-                }
+                    None => s.remotes.push(Remote { beacon: b, addr: from, last_seen: Instant::now(), msg_tag: None, last_rx: None }),
+                },
                 Some((Packet::Data { id, salt, counter, msg: m }, key_tag)) if id != s.me.id => {
-                    // Message déchiffré avec notre code = appareil appairé, même si on n'a
+                    // Message déchiffré avec une de nos clés = appareil appairé, même si on n'a
                     // jamais reçu ses annonces (broadcast bloqué dans un sens).
-                    if s.peer.as_ref().is_none_or(|p| p.beacon.id != id && !s.paired(&p.beacon)) {
+                    if !s.remotes.iter().any(|r| r.beacon.id == id) {
                         config::log(&format!("appareil appairé connu par ses messages ({from})"));
-                        let tag = key_tag;
-                        let edge = s.me.edge.opposite();
-                        s.peer = Some(Peer {
-                            beacon: Beacon { id, version: PROTO_VERSION, os: Os::Linux, edge, tag, name: "Autre appareil".into() },
-                            addr: from,
-                            last_seen: Instant::now(),
-                            last_rx: None,
-                        });
+                        let edge = Edge::Right;
+                        let beacon = Beacon { id, version: PROTO_VERSION, os: Os::Linux, edge, tag: [0; 8], name: "Autre appareil".into() };
+                        s.remotes.push(Remote { beacon, addr: from, last_seen: Instant::now(), msg_tag: None, last_rx: None });
                     }
                     rx_count += 1;
                     if rx_count == 1 || rx_count % 2000 == 0 {
                         config::log(&format!("messages reçus : {rx_count} (dernier : {m:?})"));
                     }
-                    if let Some(p) = s.peer.as_mut().filter(|p| p.beacon.id == id) {
-                        let fresh = match p.last_rx.as_mut() {
-                            Some(r) if r.salt == salt => r.accept(counter),
-                            _ => {
-                                // Nouvelle session de l'autre côté.
-                                p.last_rx = Some(Replay::new(salt, counter));
-                                true
-                            }
-                        };
-                        if fresh {
-                            p.last_seen = Instant::now();
-                            p.addr = from;
-                            msg = Some(m);
+                    let r = s.remotes.iter_mut().find(|r| r.beacon.id == id).unwrap();
+                    let fresh = match r.last_rx.as_mut() {
+                        Some(x) if x.salt == salt => x.accept(counter),
+                        _ => {
+                            // Nouvelle session de l'autre côté.
+                            r.last_rx = Some(Replay::new(salt, counter));
+                            true
                         }
+                    };
+                    if fresh {
+                        r.msg_tag = Some(key_tag);
+                        r.last_seen = Instant::now();
+                        r.addr = from;
+                        events.push(NetEvent::Msg(id, m));
                     }
                 }
                 _ => {}
             }
         }
 
-        let info = shared.lock().unwrap().peer_info();
+        let info = shared.lock().unwrap().peers_info();
         if info != reported {
             reported = info.clone();
-            config::log(&format!("pair : {info:?}"));
-            notify(NetEvent::Peer(info));
+            let names: Vec<String> = info.iter().map(|p| format!("{} ({:?}, {:?})", p.name, p.os, p.edge)).collect();
+            config::log(&format!("appareils connectés : {}", if names.is_empty() { "aucun".into() } else { names.join(", ") }));
+            notify(NetEvent::Peers(info));
         }
-        if let Some(m) = msg {
-            notify(NetEvent::Msg(m));
-        }
-        if let Some(e) = pair_event {
+        for e in events {
             notify(e);
         }
     }

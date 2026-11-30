@@ -37,8 +37,8 @@ func control(_ command: String, wantReply: Bool = false) -> String? {
 final class Model: ObservableObject {
     @Published var name = ""
     @Published var code = ""
-    @Published var pairCode = ""
-    @Published var edge = "left"
+    /// Mes ordinateurs : bord, code, connecté, nom.
+    @Published var peers: [(edge: String, code: String, online: Bool, name: String)] = []
     @Published var hold = 1.0
     @Published var theme = "system"
     @Published var running = false
@@ -67,6 +67,11 @@ final class Model: ObservableObject {
     @Published var blockFullscreen = true
     @Published var dropFiles = true
     @Published var dropLinks = true
+    @Published var shortcuts = true
+    @Published var setupDone = true
+    @Published var accessAllowed = true
+    @Published var lang = "auto"
+    @Published var wizardStep = 0
     private var monitor: Any?
 
     private var values: [String: String] = [:]
@@ -85,12 +90,11 @@ final class Model: ObservableObject {
         guard let text = try? String(contentsOf: configURL, encoding: .utf8) else { return }
         for line in text.split(separator: "\n") {
             let parts = line.split(separator: "=", maxSplits: 1).map(String.init)
-            if parts.count == 2 { values[parts[0]] = parts[1] }
+            if parts.count == 2 && parts[0] != "peer" { values[parts[0]] = parts[1] }
         }
         name = values["name"] ?? ""
         code = values["code"] ?? ""
-        pairCode = values["pair"] ?? ""
-        edge = values["edge"] ?? "left"
+
         hold = Double(values["hold"] ?? "1") ?? 1
         theme = values["theme"] ?? "system"
         let panic = (values["panic"] ?? "3:41").split(separator: ":").compactMap { Int($0) }
@@ -102,13 +106,14 @@ final class Model: ObservableObject {
         blockFullscreen = (values["block_fullscreen"] ?? "1") != "0"
         dropFiles = (values["drop_files"] ?? "1") != "0"
         dropLinks = (values["drop_links"] ?? "1") != "0"
+        shortcuts = (values["shortcuts"] ?? "1") != "0"
     }
 
     func save(_ message: String) {
         values["name"] = name
         values["code"] = code
-        values["pair"] = pairCode
-        values["edge"] = edge
+        // La liste des ordinateurs est gérée par l'appli (commandes peer-…), pas par ce fichier.
+        for k in ["pair", "edge", "peer"] { values.removeValue(forKey: k) }
         values["hold"] = String(hold)
         values["theme"] = theme
         values["panic"] = "\(panicMods):\(panicKey)"
@@ -119,7 +124,8 @@ final class Model: ObservableObject {
         values["block_fullscreen"] = blockFullscreen ? "1" : "0"
         values["drop_files"] = dropFiles ? "1" : "0"
         values["drop_links"] = dropLinks ? "1" : "0"
-        let order = ["id", "name", "code", "pair", "edge", "hold", "theme", "panic", "enabled", "clipboard", "lock_sync", "peer_ip", "exclude", "block_fullscreen", "drop_files", "drop_links"]
+        values["shortcuts"] = shortcuts ? "1" : "0"
+        let order = ["id", "name", "code", "pair", "edge", "hold", "theme", "panic", "enabled", "clipboard", "lock_sync", "peer_ip", "exclude", "block_fullscreen", "drop_files", "drop_links", "shortcuts"]
         // Clés connues dans l'ordre, puis celles ajoutées par une version plus récente.
         let keys = order + values.keys.filter { !order.contains($0) }.sorted()
         let text = keys.compactMap { k in values[k].map { "\(k)=\($0)" } }.joined(separator: "\n") + "\n"
@@ -136,7 +142,8 @@ final class Model: ObservableObject {
         }
         running = true
         var found: [(id: String, os: String, paired: Bool, name: String)] = []
-        defer { devices = found }
+        var mine: [(edge: String, code: String, online: Bool, name: String)] = []
+        defer { devices = found; peers = mine }
         for line in reply.split(separator: "\n") {
             let parts = line.split(separator: "=", maxSplits: 1).map(String.init)
             guard parts.count == 2 else { continue }
@@ -148,7 +155,14 @@ final class Model: ObservableObject {
             case "screen": screenAllowed = parts[1] == "1"
             case "ip": localIP = parts[1]
             case "enabled": enabled = parts[1] == "1"
+            case "setup": setupDone = parts[1] == "1"
+            case "access": accessAllowed = parts[1] == "1"
+            case "lang":
+                if lang != parts[1] { lang = parts[1]; Translator.shared.setLang(parts[1]) }
             case "pairmsg": pairMsg = parts[1]
+            case "peer":
+                let d = parts[1].split(separator: "|", maxSplits: 3).map(String.init)
+                if d.count == 4 { mine.append((edge: d[0], code: d[1], online: d[2] == "1", name: d[3])) }
             case "device":
                 let d = parts[1].split(separator: "|", maxSplits: 3).map(String.init)
                 if d.count == 4 { found.append((id: d[0], os: d[1], paired: d[2] == "1", name: d[3])) }
@@ -162,9 +176,9 @@ final class Model: ObservableObject {
         let parts = ip.split(separator: ".").compactMap { Int($0) }
         if ip.isEmpty || (parts.count == 4 && parts.allSatisfy { (0...255).contains($0) } && ip.split(separator: ".").count == 4) {
             peerIP = ip
-            save("Adresse enregistrée")
+            save(T("Adresse enregistrée"))
         } else {
-            show("Adresse invalide (ex. 192.168.1.20)")
+            show(T("Adresse invalide (ex. 192.168.1.20)"))
         }
     }
 
@@ -186,10 +200,14 @@ final class Model: ObservableObject {
         return String(n.prefix(4)) + "-" + String(n.dropFirst(4))
     }
 
-    func forget() {
-        pairCode = ""
-        pairMessage = ""
-        save("Appareil oublié")
+    func forget(_ code: String) {
+        _ = control("peer-forget=\(code)")
+        show(T("Ordinateur oublié"))
+    }
+
+    func setEdge(_ code: String, _ edge: String) {
+        _ = control("peer-edge=\(code)|\(edge)")
+        show(T("Place enregistrée (aussi sur l'autre ordinateur)"))
     }
 
     static func display(_ s: String) -> String {
@@ -201,15 +219,14 @@ final class Model: ObservableObject {
     func pair() {
         let c = Model.normalize(otherCode)
         if c.count != 8 {
-            pairError = true; pairMessage = "Erreur : le code fait 8 caractères (ex. ABCD-EFGH)."
+            pairError = true; pairMessage = T("Erreur : le code fait 8 caractères (ex. ABCD-EFGH).")
         } else if c == Model.normalize(code) {
             pairError = true
-            pairMessage = "Erreur : c'est le code de cet appareil. Tape celui affiché sur l'autre ordinateur."
+            pairMessage = T("Erreur : c'est le code de cet appareil. Tape celui affiché sur l'autre ordinateur.")
         } else {
-            pairCode = Model.display(c)
+            _ = control("peer-add=\(c)")
             otherCode = ""
-            save("Code enregistré")
-            pairError = false; pairMessage = "Code enregistré : connexion en cours…"
+            pairError = false; pairMessage = T("Code enregistré : connexion en cours…")
         }
     }
 
@@ -241,20 +258,20 @@ final class Model: ObservableObject {
         if f.contains(.command) { mods |= 8 }
         if ev.keyCode == 0x35 && mods == 0 { stopRecording(); return }
         guard let hid = Model.macToHid[Int(ev.keyCode)] else {
-            panicError = "Erreur : cette touche n'est pas prise en charge."; return
+            panicError = T("Erreur : cette touche n'est pas prise en charge."); return
         }
         guard mods != 0 else {
-            panicError = "Erreur : ajoute au moins Ctrl, Option ou Maj à la combinaison."; return
+            panicError = T("Erreur : ajoute au moins Ctrl, Option ou Maj à la combinaison."); return
         }
         panicMods = mods
         panicKey = hid
         stopRecording()
-        save("Touche panique enregistrée")
+        save(T("Touche panique enregistrée"))
     }
 
     func resetPanic() {
         panicMods = 3; panicKey = 0x29
-        save("Touche panique réinitialisée")
+        save(T("Touche panique réinitialisée"))
     }
 
     /// keycode Mac → code HID (touches utilisables pour la touche panique).
@@ -279,31 +296,31 @@ final class Model: ObservableObject {
         case 0x04...0x1D: return String(UnicodeScalar(UInt8(65 + hid - 0x04)))
         case 0x1E...0x26: return String(hid - 0x1E + 1)
         case 0x27: return "0"
-        case 0x28: return "Entrée"
-        case 0x29: return "Échap"
-        case 0x2A: return "Retour arrière"
-        case 0x2B: return "Tab"
-        case 0x2C: return "Espace"
+        case 0x28: return T("Entrée")
+        case 0x29: return T("Échap")
+        case 0x2A: return T("Retour arrière")
+        case 0x2B: return T("Tab")
+        case 0x2C: return T("Espace")
         case 0x3A...0x45: return "F\(hid - 0x3A + 1)"
-        case 0x4A: return "Début"
-        case 0x4B: return "Page haut"
-        case 0x4C: return "Suppr"
-        case 0x4D: return "Fin"
-        case 0x4E: return "Page bas"
+        case 0x4A: return T("Début")
+        case 0x4B: return T("Page haut")
+        case 0x4C: return T("Suppr")
+        case 0x4D: return T("Fin")
+        case 0x4E: return T("Page bas")
         case 0x4F: return "→"
         case 0x50: return "←"
         case 0x51: return "↓"
         case 0x52: return "↑"
-        default: return "Touche \(hid)"
+        default: return T("Touche {}", String(hid))
         }
     }
 
     static func shortcutName(_ mods: Int, _ hid: Int) -> String {
         var parts: [String] = []
-        if mods & 1 != 0 { parts.append("Ctrl") }
-        if mods & 2 != 0 { parts.append("Option") }
-        if mods & 4 != 0 { parts.append("Maj") }
-        if mods & 8 != 0 { parts.append("Cmd") }
+        if mods & 1 != 0 { parts.append(T("Ctrl")) }
+        if mods & 2 != 0 { parts.append(T("Option")) }
+        if mods & 4 != 0 { parts.append(T("Maj")) }
+        if mods & 8 != 0 { parts.append(T("Cmd")) }
         parts.append(keyName(hid))
         return parts.joined(separator: " + ")
     }
@@ -313,12 +330,239 @@ final class Model: ObservableObject {
         var raw = ""
         for _ in 0..<8 { raw.append(alphabet[Int.random(in: 0..<alphabet.count)]) }
         code = Model.display(raw)
-        save("Nouveau code généré")
+        save(T("Nouveau code généré"))
     }
 
     func setAutostart(_ on: Bool) {
         _ = control(on ? "autostart=1" : "autostart=0")
         autostart = on
+    }
+}
+
+/// Même liste que src/shortcuts.rs (Windows → Mac).
+let shortcutList: [(String, String)] = [
+    ("Alt + Tab", "Cmd + Tab"),
+    ("Alt + F4", "Cmd + Q"),
+    ("Win + Maj + S", "Cmd + Maj + 4"),
+    ("Impr. écran", "Cmd + Maj + 3"),
+    ("Ctrl + Maj + Échap", "Cmd + Option + Échap"),
+    ("Win", "Cmd + Espace"),
+    ("Win + E", "Cmd + Option + Espace"),
+    ("Win + D", "Cmd + F3"),
+    ("Ctrl + Y", "Cmd + Maj + Z"),
+    ("Ctrl + ← →", "Option + ← →"),
+    ("Début / Fin", "Cmd + ← →"),
+]
+
+// MARK: - Traductions (même fichier que l'appli : i18n/strings.tsv, copié dans le .app)
+
+final class Translator {
+    static let shared = Translator()
+    static let langs = [("fr", "Français"), ("en", "English"), ("es", "Español"), ("de", "Deutsch"), ("pt", "Português"), ("it", "Italiano")]
+    private var table: [String: [String]] = [:]
+    private var index = 1
+
+    init() {
+        if let url = Bundle.main.url(forResource: "strings", withExtension: "tsv"),
+           let text = try? String(contentsOf: url, encoding: .utf8) {
+            for line in text.split(separator: "\n").dropFirst() {
+                let cols = line.split(separator: "\t", omittingEmptySubsequences: false).map { String($0).replacingOccurrences(of: "\\n", with: "\n") }
+                if cols.count == 6 { table[cols[0]] = cols }
+            }
+        }
+        setLang("auto")
+    }
+
+    func setLang(_ code: String) {
+        var c = code
+        if c == "auto" || c.isEmpty { c = String((Locale.preferredLanguages.first ?? "en").prefix(2)) }
+        index = Translator.langs.firstIndex { $0.0 == c } ?? 1
+    }
+
+    func tr(_ fr: String) -> String {
+        if index == 0 { return fr }
+        guard let cols = table[fr] else { return fr }
+        if !cols[index].isEmpty { return cols[index] }
+        return cols[1].isEmpty ? fr : cols[1]
+    }
+}
+
+/// Texte traduit (clé = texte français).
+func T(_ fr: String) -> String { Translator.shared.tr(fr) }
+
+/// Texte traduit avec des trous {} remplis dans l'ordre.
+func T(_ fr: String, _ args: String...) -> String {
+    var out = T(fr)
+    for a in args {
+        if let r = out.range(of: "{}") { out.replaceSubrange(r, with: a) }
+    }
+    return out
+}
+
+// MARK: - Premier lancement
+
+struct WizardView: View {
+    @EnvironmentObject var m: Model
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                ForEach(0..<4) { i in
+                    Capsule().fill(i <= m.wizardStep ? Color.accentColor : Color.secondary.opacity(0.25)).frame(width: 26, height: 6)
+                }
+            }
+            .padding(.bottom, 22)
+            Group {
+                switch m.wizardStep {
+                case 0: language
+                case 1: permissions
+                case 2: find
+                default: place
+                }
+            }
+            Spacer(minLength: 16)
+            HStack {
+                if m.wizardStep > 0 { Button(T("Retour")) { m.wizardStep -= 1 } }
+                Spacer()
+                if m.wizardStep < 3 {
+                    Button(T("Plus tard")) { _ = control("setup-done") }
+                    Button(m.wizardStep == 2 && m.peers.isEmpty ? T("Passer") : T("Suivant")) { m.wizardStep += 1 }
+                        .buttonStyle(.borderedProminent)
+                        .keyboardShortcut(.defaultAction)
+                } else {
+                    Button(T("Terminer")) { _ = control("setup-done") }
+                        .buttonStyle(.borderedProminent)
+                        .keyboardShortcut(.defaultAction)
+                }
+            }
+        }
+        .padding(40)
+        .frame(minWidth: 620, minHeight: 480)
+    }
+
+    func title(_ t: String, _ sub: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(t).font(.system(size: 26, weight: .semibold))
+            Text(sub).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.bottom, 18)
+    }
+
+    var language: some View {
+        VStack(alignment: .leading) {
+            title(T("Bienvenue dans Traverse"), T("Une souris et un clavier pour tous tes ordinateurs. Quelques réglages et c'est parti."))
+            Picker(T("Langue"), selection: Binding(get: { m.lang.isEmpty ? "auto" : m.lang }, set: { l in
+                m.lang = l
+                Translator.shared.setLang(l)
+                _ = control("lang=\(l)")
+            })) {
+                Text(T("Automatique (langue du système)")).tag("auto")
+                ForEach(Translator.langs, id: \.0) { l in Text(l.1).tag(l.0) }
+            }
+            .pickerStyle(.radioGroup)
+        }
+    }
+
+    func permission(_ ok: Bool, _ name: String, _ why: String, _ pane: String) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: ok ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                .foregroundStyle(ok ? Color.green : Color.orange).font(.title2)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(name).font(.headline)
+                Text(why).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer()
+            if !ok {
+                Button(T("Ouvrir les Réglages")) {
+                    if pane == "ScreenCapture" { _ = control("screen-permission") }
+                    NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_\(pane)")!)
+                }
+            }
+        }
+        .padding(14)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color.secondary.opacity(0.08)))
+    }
+
+    var permissions: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            title(T("Autorisations"), T("macOS demande ton accord. Active Traverse dans les deux listes (si Traverse y est déjà, enlève-le avec − puis rajoute-le avec +)."))
+            permission(m.accessAllowed, T("Accessibilité (obligatoire)"), T("Pour bouger la souris et taper au clavier sur ce Mac."), "Accessibility")
+            permission(m.screenAllowed, T("Enregistrement de l'écran (conseillé)"), T("Seulement pour l'animation de déformation au passage. Sans elle, une simple lueur s'affiche."), "ScreenCapture")
+        }
+    }
+
+    var find: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            title(T("Trouve ton autre ordinateur"), T("Installe Traverse sur l'autre ordinateur (même Wi-Fi ou même box), puis clique sur Connecter et accepte là-bas."))
+            if m.devices.isEmpty {
+                HStack { ProgressView().controlSize(.small); Text(T("Aucun autre ordinateur avec Traverse pour l'instant.")).foregroundStyle(.secondary) }
+            }
+            ForEach(m.devices, id: \.id) { d in
+                HStack {
+                    Image(systemName: d.os == "Mac" ? "laptopcomputer" : "pc")
+                    VStack(alignment: .leading) { Text(d.name); Text(d.os).foregroundStyle(.secondary).font(.caption) }
+                    Spacer()
+                    if d.paired {
+                        Label(T("Connecté"), systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                    } else {
+                        Button(T("Connecter")) { _ = control("pair-request=\(d.id)") }.buttonStyle(.borderedProminent)
+                    }
+                }
+                .padding(10)
+                .background(RoundedRectangle(cornerRadius: 10).fill(Color.secondary.opacity(0.08)))
+            }
+            if !m.pairMsg.isEmpty { Text(m.pairMsg).foregroundStyle(Color.accentColor) }
+            Text(T("Code de cet ordinateur, si besoin : {}", Model.display(m.code))).foregroundStyle(.secondary).font(.callout)
+        }
+    }
+
+    var place: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            title(T("Où est-il ?"), T("Clique sur le côté de ton écran où se trouve chaque ordinateur. La souris passera par ce bord."))
+            if m.peers.isEmpty {
+                Text(T("Tu pourras en ajouter plus tard dans Réglages › Appareils.")).foregroundStyle(.secondary)
+            }
+            ForEach(m.peers, id: \.code) { p in
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(p.name).font(.headline)
+                    EdgePicker(current: p.edge, label: p.name) { m.setEdge(p.code, $0) }
+                }
+                .padding(12)
+                .background(RoundedRectangle(cornerRadius: 10).fill(Color.secondary.opacity(0.08)))
+            }
+        }
+    }
+}
+
+/// Schéma cliquable : cet écran au centre, l'autre ordinateur sur un des 4 côtés.
+struct EdgePicker: View {
+    let current: String
+    let label: String
+    let pick: (String) -> Void
+
+    func spot(_ edge: String, _ w: CGFloat, _ h: CGFloat) -> some View {
+        let on = edge == current
+        return Button { pick(edge) } label: {
+            Text(on ? label : "").font(.caption).lineLimit(1)
+                .frame(width: w, height: h)
+                .background(RoundedRectangle(cornerRadius: 8).fill(on ? Color.accentColor.opacity(0.18) : Color.clear))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(on ? Color.accentColor : Color.secondary.opacity(0.35), lineWidth: on ? 1.5 : 1))
+        }
+        .buttonStyle(.plain)
+    }
+
+    var body: some View {
+        VStack(spacing: 8) {
+            spot("top", 110, 34)
+            HStack(spacing: 8) {
+                spot("left", 90, 64)
+                Text(T("Cet écran")).font(.callout).frame(width: 120, height: 76)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.18)))
+                spot("right", 90, 64)
+            }
+            spot("bottom", 110, 34)
+        }
+        .frame(maxWidth: .infinity)
     }
 }
 
@@ -370,15 +614,24 @@ struct ContentView: View {
     @EnvironmentObject var m: Model
 
     var body: some View {
+        if !m.setupDone && m.running {
+            WizardView()
+                .preferredColorScheme(m.theme == "dark" ? .dark : (m.theme == "light" ? .light : nil))
+        } else {
+            mainView
+        }
+    }
+
+    var mainView: some View {
         NavigationSplitView {
             List(Page.allCases, selection: $m.page) { p in
-                Label { Text(p.rawValue) } icon: { Tile(page: p) }
+                Label { Text(T(p.rawValue)) } icon: { Tile(page: p) }
                     .tag(p)
             }
             .navigationSplitViewColumnWidth(min: 190, ideal: 210, max: 240)
         } detail: {
             detail(m.page ?? .general)
-                .navigationTitle((m.page ?? .general).rawValue)
+                .navigationTitle(T((m.page ?? .general).rawValue))
         }
         .preferredColorScheme(m.theme == "dark" ? .dark : (m.theme == "light" ? .light : nil))
     }
@@ -388,8 +641,8 @@ struct ContentView: View {
         Form {
             if !m.running {
                 Section {
-                    LabeledContent("Traverse n'est pas lancé") {
-                        Button("Lancer") {
+                    LabeledContent(T("Traverse n'est pas lancé")) {
+                        Button(T("Lancer")) {
                             NSWorkspace.shared.open(URL(fileURLWithPath: "/Applications/Traverse.app"))
                         }
                     }
@@ -417,55 +670,69 @@ struct ContentView: View {
                 Toggle(isOn: Binding(get: { m.enabled }, set: { on in
                     m.enabled = on
                     _ = control(on ? "enabled=1" : "enabled=0")
-                    m.show(on ? "Traverse activé" : "Traverse en pause")
+                    m.show(on ? T("Traverse activé") : T("Traverse en pause"))
                 })) {
-                    Text("Traverse activé").font(.headline)
+                    Text(T("Traverse activé")).font(.headline)
                     Text(m.enabled
-                         ? "Souris, clavier, presse-papier… Le basculer ici le bascule aussi sur l'autre ordinateur."
-                         : "En pause : on reste connecté mais plus rien ne passe d'un ordinateur à l'autre.")
+                         ? T("Souris, clavier, presse-papier… Le basculer ici le bascule aussi sur l'autre ordinateur.")
+                         : T("En pause : on reste connecté mais plus rien ne passe d'un ordinateur à l'autre."))
                 }
             }
             Section {
-                Picker("Apparence", selection: Binding(get: { m.theme }, set: { m.theme = $0; m.save("Apparence enregistrée") })) {
-                    Text("Système").tag("system")
-                    Text("Clair").tag("light")
-                    Text("Sombre").tag("dark")
+                Picker(T("Apparence"), selection: Binding(get: { m.theme }, set: { m.theme = $0; m.save(T("Apparence enregistrée")) })) {
+                    Text(T("Système")).tag("system")
+                    Text(T("Clair")).tag("light")
+                    Text(T("Sombre")).tag("dark")
                 }
                 .pickerStyle(.segmented)
+                Picker(T("Langue"), selection: Binding(get: { m.lang.isEmpty ? "auto" : m.lang }, set: { l in
+                    m.lang = l
+                    Translator.shared.setLang(l)
+                    _ = control("lang=\(l)")
+                })) {
+                    Text(T("Automatique (langue du système)")).tag("auto")
+                    ForEach(Translator.langs, id: \.0) { l in Text(l.1).tag(l.0) }
+                }
+                LabeledContent {
+                    Button(T("Relancer")) { m.wizardStep = 0; _ = control("setup-again") }
+                } label: {
+                    Text(T("Configuration de départ"))
+                    Text(T("Refaire les étapes du premier lancement."))
+                }
                 Toggle(isOn: Binding(get: { m.autostart }, set: { m.setAutostart($0) })) {
-                    Text("Ouvrir à la connexion")
-                    Text("Traverse démarre avec le Mac.")
+                    Text(T("Ouvrir à la connexion"))
+                    Text(T("Traverse démarre avec le Mac."))
                 }
             }
             Section {
                 LabeledContent {
                     HStack(spacing: 8) {
-                        TextField("", text: $m.name, prompt: Text("Nom"))
+                        TextField("", text: $m.name, prompt: Text(T("Nom")))
                             .frame(width: 220)
-                            .onSubmit { m.save("Nom enregistré") }
-                        Button("Enregistrer") { m.save("Nom enregistré") }
+                            .onSubmit { m.save(T("Nom enregistré")) }
+                        Button(T("Enregistrer")) { m.save(T("Nom enregistré")) }
                     }
                 } label: {
-                    Text("Nom de cet appareil")
-                    Text("Affiché sur l'autre ordinateur. Clique dans le champ pour le modifier.")
+                    Text(T("Nom de cet appareil"))
+                    Text(T("Affiché sur l'autre ordinateur. Clique dans le champ pour le modifier."))
                 }
             }
             Section {
-                Toggle(isOn: Binding(get: { m.clipboard }, set: { m.clipboard = $0; m.save($0 ? "Presse-papier partagé activé" : "Presse-papier partagé désactivé") })) {
-                    Text("Presse-papier partagé")
-                    Text("Texte, images et fichiers copiés sur un ordinateur se collent sur l'autre.")
+                Toggle(isOn: Binding(get: { m.clipboard }, set: { m.clipboard = $0; m.save($0 ? T("Presse-papier partagé activé") : T("Presse-papier partagé désactivé")) })) {
+                    Text(T("Presse-papier partagé"))
+                    Text(T("Texte, images et fichiers copiés sur un ordinateur se collent sur l'autre."))
                 }
-                Toggle(isOn: Binding(get: { m.lockSync }, set: { m.lockSync = $0; m.save($0 ? "Synchronisation activée" : "Synchronisation désactivée") })) {
-                    Text("Verrouillage et veille synchronisés")
-                    Text("Verrouiller ou mettre en veille un ordinateur fait pareil sur l'autre.")
+                Toggle(isOn: Binding(get: { m.lockSync }, set: { m.lockSync = $0; m.save($0 ? T("Synchronisation activée") : T("Synchronisation désactivée")) })) {
+                    Text(T("Verrouillage et veille synchronisés"))
+                    Text(T("Verrouiller ou mettre en veille un ordinateur fait pareil sur l'autre."))
                 }
-                Toggle(isOn: Binding(get: { m.dropFiles }, set: { m.dropFiles = $0; m.save("Réglage enregistré") })) {
-                    Text("Glisser des fichiers")
-                    Text("Un fichier glissé contre le bord arrive dans Téléchargements sur l'autre ordinateur.")
+                Toggle(isOn: Binding(get: { m.dropFiles }, set: { m.dropFiles = $0; m.save(T("Réglage enregistré")) })) {
+                    Text(T("Glisser des fichiers"))
+                    Text(T("Un fichier glissé contre le bord arrive dans Téléchargements sur l'autre ordinateur."))
                 }
-                Toggle(isOn: Binding(get: { m.dropLinks }, set: { m.dropLinks = $0; m.save("Réglage enregistré") })) {
-                    Text("Glisser des liens")
-                    Text("Un lien ou le cadenas de la barre d'adresse glissé contre le bord ouvre la page sur l'autre ordinateur.")
+                Toggle(isOn: Binding(get: { m.dropLinks }, set: { m.dropLinks = $0; m.save(T("Réglage enregistré")) })) {
+                    Text(T("Glisser des liens"))
+                    Text(T("Un lien ou le cadenas de la barre d'adresse glissé contre le bord ouvre la page sur l'autre ordinateur."))
                 }
             }
         }
@@ -474,38 +741,66 @@ struct ContentView: View {
     var devices: some View {
         Group {
             Section {
-                if m.devices.isEmpty {
-                    LabeledContent {
-                        ProgressView().controlSize(.small)
-                    } label: {
-                        Text("Recherche…")
-                        Text("Lance Traverse sur l'autre ordinateur (même Wi-Fi ou même box).")
-                    }
+                if m.peers.isEmpty {
+                    Text(T("Aucun pour l'instant. Connecte un ordinateur de la liste ci-dessous (jusqu'à 4, un par côté de l'écran)."))
+                        .foregroundStyle(.secondary)
                 }
-                ForEach(m.devices, id: \.id) { d in
+                ForEach(m.peers, id: \.code) { p in
                     LabeledContent {
-                        if d.paired {
-                            Label("Connecté", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
-                        } else {
-                            Button("Connecter") { _ = control("pair-request=\(d.id)") }
-                                .buttonStyle(.borderedProminent)
+                        HStack(spacing: 10) {
+                            Picker("", selection: Binding(get: { p.edge }, set: { m.setEdge(p.code, $0) })) {
+                                Text(T("Gauche")).tag("left")
+                                Text(T("Droite")).tag("right")
+                                Text(T("Haut")).tag("top")
+                                Text(T("Bas")).tag("bottom")
+                            }
+                            .pickerStyle(.segmented)
+                            .labelsHidden()
+                            .frame(width: 230)
+                            Button(T("Oublier")) { m.forget(p.code) }
                         }
                     } label: {
                         Label {
+                            Text(p.name)
+                            Text(p.online ? T("Connecté — choisis de quel côté de l'écran il se trouve.") : T("Hors ligne"))
+                        } icon: {
+                            Image(systemName: "circle.fill").foregroundStyle(p.online ? Color.green : Color.secondary).font(.system(size: 8))
+                        }
+                    }
+                }
+            } header: {
+                Text(T("Mes ordinateurs"))
+            }
+            Section {
+                let others = m.devices.filter { !$0.paired }
+                if others.isEmpty {
+                    LabeledContent {
+                        ProgressView().controlSize(.small)
+                    } label: {
+                        Text(T("Recherche…"))
+                        Text(T("Lance Traverse sur l'autre ordinateur (même Wi-Fi ou même box)."))
+                    }
+                }
+                ForEach(others, id: \.id) { d in
+                    LabeledContent {
+                        Button("Connecter") { _ = control("pair-request=\(d.id)") }
+                            .buttonStyle(.borderedProminent)
+                    } label: {
+                        Label {
                             Text(d.name)
-                            Text(d.paired ? d.os : "\(d.os) — clique sur Connecter, puis accepte sur cet ordinateur")
+                            Text(T("{} — clique sur Connecter, puis accepte sur cet ordinateur", d.os))
                         } icon: {
                             Image(systemName: d.os == "Mac" ? "laptopcomputer" : "pc")
                         }
                     }
                 }
             } header: {
-                Text("Ordinateurs avec Traverse sur ce réseau")
+                Text(T("Sur ce réseau"))
             } footer: {
                 if !m.pairMsg.isEmpty { Text(m.pairMsg) }
             }
             Section {
-                LabeledContent("État") {
+                LabeledContent(T("État")) {
                     HStack(spacing: 6) {
                         Circle().fill(m.connected ? Color.green : Color.secondary).frame(width: 8, height: 8)
                         Text(m.statusText.isEmpty ? "—" : m.statusText).foregroundStyle(.secondary)
@@ -518,21 +813,21 @@ struct ContentView: View {
                         Text(Model.display(m.code))
                             .font(.system(.title3, design: .monospaced).weight(.medium))
                             .textSelection(.enabled)
-                        Button("Copier") {
+                        Button(T("Copier")) {
                             NSPasteboard.general.clearContents()
                             NSPasteboard.general.setString(Model.display(m.code), forType: .string)
-                            m.show("Code copié")
+                            m.show(T("Code copié"))
                         }
                     }
                 } label: {
-                    Text("Code de cet appareil")
-                    Text("À taper sur l'autre ordinateur.")
+                    Text(T("Code de cet appareil"))
+                    Text(T("À taper sur l'autre ordinateur."))
                 }
                 LabeledContent {
-                    Button("Générer") { m.regenerate() }
+                    Button(T("Générer")) { m.regenerate() }
                 } label: {
-                    Text("Nouveau code")
-                    Text("Les appareils déjà appairés devront retaper le code.")
+                    Text(T("Nouveau code"))
+                    Text(T("Les appareils déjà appairés devront retaper le code."))
                 }
             }
             Section {
@@ -542,23 +837,15 @@ struct ContentView: View {
                             .font(.system(.body, design: .monospaced))
                             .frame(width: 130)
                             .onSubmit { m.pair() }
-                        Button("Appairer") { m.pair() }
+                        Button(T("Ajouter")) { m.pair() }
                             .buttonStyle(.borderedProminent)
                     }
                 } label: {
-                    Text("Code de l'autre appareil")
+                    Text(T("Code d'un autre ordinateur"))
                     if m.pairMessage.isEmpty {
-                        Text(m.pairCode.isEmpty ? "Affiché dans ses réglages, onglet Appareils." : "Enregistré : \(Model.display(m.pairCode))")
+                        Text(T("Autre méthode : tape le code affiché dans ses réglages, onglet Appareils."))
                     } else {
                         Text(m.pairMessage).foregroundStyle(m.pairError ? Color.red : Color.secondary)
-                    }
-                }
-                if !m.pairCode.isEmpty {
-                    LabeledContent {
-                        Button("Oublier") { m.forget() }
-                    } label: {
-                        Text("Oublier l'autre appareil")
-                        Text("Il faudra retaper son code pour le reconnecter.")
                     }
                 }
             }
@@ -569,11 +856,11 @@ struct ContentView: View {
                             .font(.system(.body, design: .monospaced))
                             .frame(width: 150)
                             .onSubmit { m.savePeerIP() }
-                        Button("Enregistrer") { m.savePeerIP() }
+                        Button(T("Enregistrer")) { m.savePeerIP() }
                     }
                 } label: {
-                    Text("Adresse IP de l'autre appareil")
-                    Text(m.localIP.isEmpty ? "Facultatif, si les ordinateurs ne se trouvent pas tout seuls." : "Facultatif, si les ordinateurs ne se trouvent pas tout seuls. Ce Mac : \(m.localIP)")
+                    Text(T("Adresse IP de l'autre appareil"))
+                    Text(m.localIP.isEmpty ? T("Facultatif, si les ordinateurs ne se trouvent pas tout seuls.") : T("Facultatif, si les ordinateurs ne se trouvent pas tout seuls. Cet ordinateur : {}", m.localIP))
                 }
             }
         }
@@ -582,17 +869,16 @@ struct ContentView: View {
     var passage: some View {
         Group {
             Section {
-                Picker("Côté de l'autre écran", selection: Binding(get: { m.edge }, set: { m.edge = $0; m.save("Côté enregistré") })) {
-                    Text("Gauche").tag("left")
-                    Text("Droite").tag("right")
-                    Text("Haut").tag("top")
-                    Text("Bas").tag("bottom")
+                LabeledContent {
+                    Button(T("Ouvrir")) { m.page = .devices }
+                } label: {
+                    Text(T("Côté de chaque ordinateur"))
+                    Text(T("Se règle dans Appareils › Mes ordinateurs."))
                 }
-                .pickerStyle(.segmented)
                 LabeledContent {
                     HStack(spacing: 10) {
                         Slider(value: $m.hold, in: 0.2...10, step: 0.1, onEditingChanged: { editing in
-                            if !editing { m.save("Durée enregistrée") }
+                            if !editing { m.save(T("Durée enregistrée")) }
                         })
                         .frame(width: 200)
                         Text(String(format: "%.1f s", m.hold).replacingOccurrences(of: ".", with: ","))
@@ -600,22 +886,22 @@ struct ContentView: View {
                             .frame(width: 48, alignment: .trailing)
                     }
                 } label: {
-                    Text("Temps de poussée")
-                    Text("Durée à forcer contre le bord avant de passer (0,2 à 10 s).")
+                    Text(T("Temps de poussée"))
+                    Text(T("Durée à forcer contre le bord avant de passer (0,2 à 10 s)."))
                 }
             }
             Section {
                 LabeledContent {
                     if m.screenAllowed {
-                        Text("Activé").foregroundStyle(.secondary)
+                        Text(T("Activé")).foregroundStyle(.secondary)
                     } else {
                         Button("Autoriser") { _ = control("screen-permission") }
                     }
                 } label: {
-                    Text("Effet de déformation")
+                    Text(T("Effet de déformation"))
                     Text(m.screenAllowed
-                         ? "L'écran se déforme au passage d'un ordinateur à l'autre."
-                         : "Nécessite l'autorisation « Enregistrement de l'écran » pour Traverse. Sinon, une simple lueur s'affiche.")
+                         ? T("L'écran se déforme au passage d'un ordinateur à l'autre.")
+                         : T("Nécessite l'autorisation « Enregistrement de l'écran » pour Traverse. Sinon, une simple lueur s'affiche."))
                 }
             }
             Section {
@@ -623,44 +909,57 @@ struct ContentView: View {
                     HStack(spacing: 8) {
                         Text(m.recording ? "…" : m.panicName)
                         if !m.recording && (m.panicMods != 3 || m.panicKey != 0x29) {
-                            Button("Par défaut") { m.resetPanic() }
+                            Button(T("Par défaut")) { m.resetPanic() }
                         }
-                        Button(m.recording ? "Annuler" : "Modifier") {
+                        Button(m.recording ? T("Annuler") : T("Modifier")) {
                             if m.recording { m.stopRecording() } else { m.startRecording() }
                         }
                     }
                 } label: {
-                    Text("Touche panique")
+                    Text(T("Touche panique"))
                     if !m.panicError.isEmpty {
                         Text(m.panicError).foregroundStyle(Color.red)
                     } else if m.recording {
-                        Text("Appuie sur la nouvelle combinaison… (Échap seul pour annuler)").foregroundStyle(Color.accentColor)
+                        Text(T("Appuie sur la nouvelle combinaison… (Échap seul pour annuler)")).foregroundStyle(Color.accentColor)
                     } else {
-                        Text("Depuis n'importe quel clavier : chaque ordinateur reprend sa souris.")
+                        Text(T("Depuis n'importe quel clavier : chaque ordinateur reprend sa souris."))
                     }
                 }
                 LabeledContent {
                     EmptyView()
                 } label: {
-                    Text("Jeux")
-                    Text("Désactivé quand une appli cache la souris.")
+                    Text(T("Jeux"))
+                    Text(T("Désactivé quand une appli cache la souris."))
                 }
             }
             Section {
-                Toggle(isOn: Binding(get: { m.blockFullscreen }, set: { m.blockFullscreen = $0; m.save("Réglage enregistré") })) {
-                    Text("Pas de passage en plein écran")
-                    Text("Jeux (Roblox, Valorant…) et vidéos en plein écran : la souris ne change jamais d'ordinateur.")
+                Toggle(isOn: Binding(get: { m.shortcuts }, set: { m.shortcuts = $0; m.save(T("Réglage enregistré")) })) {
+                    Text(T("Raccourcis traduits"))
+                    Text(T("Avec le clavier d'un PC sur un Mac (ou l'inverse), les raccourcis font la même chose."))
+                }
+                if m.shortcuts {
+                    DisclosureGroup(T("Raccourcis convertis")) {
+                        ForEach(shortcutList, id: \.0) { s in
+                            LabeledContent(T(s.0)) { Text("→  " + T(s.1)).foregroundStyle(.secondary) }
+                        }
+                    }
+                }
+            }
+            Section {
+                Toggle(isOn: Binding(get: { m.blockFullscreen }, set: { m.blockFullscreen = $0; m.save(T("Réglage enregistré")) })) {
+                    Text(T("Pas de passage en plein écran"))
+                    Text(T("Jeux (Roblox, Valorant…) et vidéos en plein écran : la souris ne change jamais d'ordinateur."))
                 }
                 LabeledContent {
                     HStack(spacing: 8) {
                         TextField("", text: $m.exclude, prompt: Text("valorant, photoshop"))
                             .frame(width: 220)
-                            .onSubmit { m.save("Applis exclues enregistrées") }
-                        Button("Enregistrer") { m.save("Applis exclues enregistrées") }
+                            .onSubmit { m.save(T("Applis exclues enregistrées")) }
+                        Button(T("Enregistrer")) { m.save(T("Applis exclues enregistrées")) }
                     }
                 } label: {
-                    Text("Applis exclues")
-                    Text("Jamais de passage quand l'une d'elles est au premier plan. Noms séparés par des virgules.")
+                    Text(T("Applis exclues"))
+                    Text(T("Jamais de passage quand l'une d'elles est au premier plan. Noms séparés par des virgules."))
                 }
             }
         }
@@ -668,12 +967,12 @@ struct ContentView: View {
 
     var update: some View {
         Section {
-            LabeledContent("Version installée", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—")
+            LabeledContent(T("Version installée"), value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—")
             LabeledContent {
                 Button("Rechercher") { _ = control("update") }
             } label: {
-                Text("Mises à jour automatiques")
-                Text(m.updateText.isEmpty ? "Vérifiées toutes les 6 heures." : m.updateText)
+                Text(T("Mises à jour automatiques"))
+                Text(m.updateText.isEmpty ? T("Vérifiées toutes les 6 heures.") : m.updateText)
             }
         }
     }
@@ -682,7 +981,7 @@ struct ContentView: View {
         Section {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Traverse").font(.title3.weight(.semibold))
-                Text("Une souris et un clavier pour plusieurs ordinateurs. Pousse la souris contre le bord choisi : elle passe sur l'autre écran.")
+                Text(T("Une souris et un clavier pour plusieurs ordinateurs. Pousse la souris contre le bord choisi : elle passe sur l'autre écran."))
                     .foregroundStyle(.secondary)
             }
             .padding(.vertical, 4)

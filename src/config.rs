@@ -4,14 +4,24 @@ use crate::detect::Edge;
 use std::io::Write;
 use std::path::PathBuf;
 
+/// Nombre maximum d'autres ordinateurs : un par bord de l'écran.
+pub const MAX_PEERS: usize = 4;
+
+/// Un autre ordinateur appairé, et le bord de l'écran derrière lequel il se trouve.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PeerCfg {
+    pub code: String,
+    pub edge: Edge,
+    pub name: String,
+}
+
 #[derive(Clone, Debug)]
 pub struct Config {
     pub id: u64,
     pub name: String,
     pub code: String,
-    /// Code de l'autre appareil (vide = pas encore appairé depuis ici).
-    pub pair_code: String,
-    pub edge: Edge,
+    /// Autres ordinateurs appairés (au plus un par bord).
+    pub peers: Vec<PeerCfg>,
     pub hold: f32,
     /// Apparence des réglages : system | light | dark.
     pub theme: String,
@@ -32,6 +42,12 @@ pub struct Config {
     pub block_fullscreen: bool,
     /// Glisser des fichiers vers l'autre ordinateur.
     pub drop_files: bool,
+    /// Raccourcis traduits entre Windows et Mac (Alt+Tab → Cmd+Tab…).
+    pub translate_shortcuts: bool,
+    /// Langue de l'interface : "auto" (celle du système) ou en, fr, es, de, pt, it.
+    pub lang: String,
+    /// Configuration du premier lancement terminée (ou passée).
+    pub setup_done: bool,
     /// Glisser un lien/une page vers l'autre ordinateur l'ouvre dans son navigateur.
     pub drop_links: bool,
 }
@@ -106,8 +122,7 @@ impl Config {
             id: u64::from_le_bytes(random_bytes::<8>()),
             name: hostname(),
             code: new_code(),
-            pair_code: String::new(),
-            edge: default_edge,
+            peers: Vec::new(),
             hold: 1.0,
             theme: "system".into(),
             panic_mods: 3,
@@ -120,8 +135,13 @@ impl Config {
             block_fullscreen: true,
             drop_files: true,
             drop_links: true,
+            translate_shortcuts: true,
+            lang: "auto".into(),
+            setup_done: false,
         };
         let mut found = false;
+        // Ancien format (un seul appareil) : pair= + edge=.
+        let (mut legacy_pair, mut legacy_edge) = (String::new(), default_edge);
         if let Ok(text) = std::fs::read_to_string(path()) {
             for line in text.lines() {
                 let Some((k, v)) = line.split_once('=') else { continue };
@@ -135,8 +155,19 @@ impl Config {
                     }
                     "name" if !v.is_empty() => c.name = v.into(),
                     "code" if !v.is_empty() => c.code = v.into(),
-                    "pair" => c.pair_code = v.into(),
-                    "edge" => c.edge = Edge::parse(v).unwrap_or(c.edge),
+                    "pair" => legacy_pair = v.into(),
+                    "edge" => legacy_edge = Edge::parse(v).unwrap_or(legacy_edge),
+                    "peer" => {
+                        // peer=bord|code|nom
+                        let p: Vec<&str> = v.splitn(3, '|').collect();
+                        if let [edge, code, name] = p[..] {
+                            if let Some(edge) = Edge::parse(edge) {
+                                if crate::proto::normalize_code(code).len() >= 4 && c.peers.len() < MAX_PEERS {
+                                    c.peers.push(PeerCfg { code: code.into(), edge, name: name.into() });
+                                }
+                            }
+                        }
+                    }
                     "hold" => c.hold = v.parse().unwrap_or(c.hold),
                     "panic" => {
                         if let Some((m, k)) = v.split_once(':') {
@@ -157,9 +188,19 @@ impl Config {
                     "block_fullscreen" => c.block_fullscreen = v != "0",
                     "drop_files" => c.drop_files = v != "0",
                     "drop_links" => c.drop_links = v != "0",
+                    "shortcuts" => c.translate_shortcuts = v != "0",
+                    "lang" if !v.is_empty() => c.lang = v.into(),
+                    "setup" => c.setup_done = v == "1",
                     _ => {}
                 }
             }
+        }
+        if c.peers.is_empty() && crate::proto::normalize_code(&legacy_pair).len() >= 4 {
+            c.peers.push(PeerCfg { code: legacy_pair, edge: legacy_edge, name: String::new() });
+        }
+        // Déjà appairé (ancienne version) : pas besoin de la configuration du premier lancement.
+        if !c.peers.is_empty() {
+            c.setup_done = true;
         }
         c.hold = c.hold.clamp(0.2, 10.0);
         if !found {
@@ -170,19 +211,11 @@ impl Config {
 
     pub fn save(&self) {
         let _ = std::fs::create_dir_all(dir());
-        let edge = match self.edge {
-            Edge::Left => "left",
-            Edge::Right => "right",
-            Edge::Top => "top",
-            Edge::Bottom => "bottom",
-        };
-        let text = format!(
-            "id={}\nname={}\ncode={}\npair={}\nedge={}\nhold={}\ntheme={}\npanic={}:{}\nenabled={}\nclipboard={}\nlock_sync={}\npeer_ip={}\nexclude={}\nblock_fullscreen={}\ndrop_files={}\ndrop_links={}\n",
+        let mut text = format!(
+            "id={}\nname={}\ncode={}\nhold={}\ntheme={}\npanic={}:{}\nenabled={}\nclipboard={}\nlock_sync={}\npeer_ip={}\nexclude={}\nblock_fullscreen={}\ndrop_files={}\ndrop_links={}\nshortcuts={}\nlang={}\nsetup={}\n",
             self.id,
             self.name,
             self.code,
-            self.pair_code,
-            edge,
             self.hold,
             self.theme,
             self.panic_mods,
@@ -195,12 +228,73 @@ impl Config {
             self.block_fullscreen as u8,
             self.drop_files as u8,
             self.drop_links as u8,
+            self.translate_shortcuts as u8,
+            self.lang,
+            self.setup_done as u8,
         );
+        for p in &self.peers {
+            text.push_str(&format!("peer={}|{}|{}\n", p.edge.name(), p.code, p.name.replace(['|', '\n'], " ")));
+        }
         let _ = std::fs::write(path(), text);
     }
 }
 
 impl Config {
+    pub fn peer_by_code(&self, code: &str) -> Option<&PeerCfg> {
+        let n = crate::proto::normalize_code(code);
+        self.peers.iter().find(|p| crate::proto::normalize_code(&p.code) == n)
+    }
+
+    /// Ajoute (ou met à jour) un appareil. Il prend `edge` si on le donne, sinon le premier
+    /// bord libre. Le bord est libéré chez un éventuel autre appareil. Renvoie son bord.
+    pub fn add_peer(&mut self, code: &str, name: &str, edge: Option<Edge>) -> Edge {
+        let n = crate::proto::normalize_code(code);
+        let existing = self.peers.iter().position(|p| crate::proto::normalize_code(&p.code) == n);
+        let free = |c: &Config| Edge::ALL.into_iter().find(|e| !c.peers.iter().any(|p| p.edge == *e));
+        let edge = edge
+            .or_else(|| existing.map(|i| self.peers[i].edge))
+            .or_else(|| free(self))
+            .unwrap_or(Edge::Right);
+        let entry = PeerCfg { code: display_code(code), edge, name: name.to_string() };
+        match existing {
+            Some(i) => {
+                if entry.name.is_empty() {
+                    let old = self.peers[i].name.clone();
+                    self.peers[i] = PeerCfg { name: old, ..entry };
+                } else {
+                    self.peers[i] = entry;
+                }
+            }
+            None => {
+                if self.peers.len() >= MAX_PEERS {
+                    // Plus de place : on remplace celui de ce bord.
+                    self.peers.retain(|p| p.edge != edge);
+                }
+                self.peers.push(entry);
+            }
+        }
+        self.set_peer_edge(code, edge);
+        edge
+    }
+
+    /// Place un appareil sur un bord ; celui qui y était prend l'ancien bord du premier.
+    pub fn set_peer_edge(&mut self, code: &str, edge: Edge) {
+        let n = crate::proto::normalize_code(code);
+        let Some(i) = self.peers.iter().position(|p| crate::proto::normalize_code(&p.code) == n) else { return };
+        let old = self.peers[i].edge;
+        for (j, p) in self.peers.iter_mut().enumerate() {
+            if j != i && p.edge == edge {
+                p.edge = old;
+            }
+        }
+        self.peers[i].edge = edge;
+    }
+
+    pub fn remove_peer(&mut self, code: &str) {
+        let n = crate::proto::normalize_code(code);
+        self.peers.retain(|p| crate::proto::normalize_code(&p.code) != n);
+    }
+
     /// Applis exclues, en minuscules, sans extension (.exe/.app).
     pub fn excluded_apps(&self) -> Vec<String> {
         self.exclude
@@ -233,5 +327,41 @@ pub fn log(msg: &str) {
     }
     if cfg!(debug_assertions) {
         eprintln!("{msg}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn empty() -> Config {
+        let mut c = Config::load();
+        c.peers.clear();
+        c.code = "AAAA-AAAA".into();
+        c
+    }
+
+    #[test]
+    fn peers_placement() {
+        let mut c = empty();
+        assert_eq!(c.add_peer("BBBBBBBB", "Mac", None), Edge::Right);
+        assert_eq!(c.add_peer("CCCC-CCCC", "PC", None), Edge::Left);
+        // Même code : mis à jour, pas dupliqué, garde sa place.
+        assert_eq!(c.add_peer("bbbb-bbbb", "", None), Edge::Right);
+        assert_eq!(c.peers.len(), 2);
+        assert_eq!(c.peer_by_code("BBBB-BBBB").unwrap().name, "Mac");
+        // Changer de bord échange avec celui qui y était.
+        c.set_peer_edge("CCCCCCCC", Edge::Right);
+        assert_eq!(c.peer_by_code("CCCCCCCC").unwrap().edge, Edge::Right);
+        assert_eq!(c.peer_by_code("BBBBBBBB").unwrap().edge, Edge::Left);
+        // 4 au maximum : le 5e remplace celui de son bord.
+        c.add_peer("DDDDDDDD", "", None);
+        c.add_peer("EEEEEEEE", "", None);
+        assert_eq!(c.peers.len(), 4);
+        c.add_peer("FFFFFFFF", "Nouveau", Some(Edge::Top));
+        assert_eq!(c.peers.len(), 4);
+        assert_eq!(c.peers.iter().filter(|p| p.edge == Edge::Top).count(), 1);
+        c.remove_peer("FFFF-FFFF");
+        assert_eq!(c.peers.len(), 3);
     }
 }

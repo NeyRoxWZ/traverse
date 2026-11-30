@@ -20,8 +20,12 @@ pub struct Snapshot {
     pub autostart: bool,
     pub ip: String,
     pub enabled: bool,
+    pub setup_done: bool,
+    pub lang: String,
     /// Ordinateurs vus : (id, système, appairé ?, nom).
     pub devices: Vec<(u64, String, bool, String)>,
+    /// Ordinateurs appairés (réglages) : (bord, code, connecté ?, nom).
+    pub peers: Vec<(String, String, bool, String)>,
     /// Dernier message d'appairage par demande ("Demande envoyée…", "Connecté…").
     pub pair_msg: String,
 }
@@ -33,7 +37,10 @@ pub static STATUS: Mutex<Snapshot> = Mutex::new(Snapshot {
     autostart: false,
     ip: String::new(),
     enabled: true,
+    setup_done: true,
+    lang: String::new(),
     devices: Vec::new(),
+    peers: Vec::new(),
     pair_msg: String::new(),
 });
 
@@ -43,9 +50,12 @@ impl Snapshot {
         for (id, os, paired, name) in &self.devices {
             extra.push_str(&format!("device={id}|{os}|{}|{}\n", *paired as u8, name.replace('\n', " ")));
         }
+        for (edge, code, online, name) in &self.peers {
+            extra.push_str(&format!("peer={edge}|{code}|{}|{}\n", *online as u8, name.replace('\n', " ")));
+        }
         extra.push_str(&format!("pairmsg={}\n", self.pair_msg.replace('\n', " ")));
         extra + &format!(
-            "connected={}\ntext={}\nupdate={}\nautostart={}\nversion={}\nscreen={}\nip={}\nenabled={}\n",
+            "connected={}\ntext={}\nupdate={}\nautostart={}\nversion={}\nscreen={}\nip={}\nenabled={}\nsetup={}\naccess={}\nlang={}\n",
             self.connected as u8,
             self.text,
             self.update,
@@ -53,7 +63,10 @@ impl Snapshot {
             env!("CARGO_PKG_VERSION"),
             crate::platform::screen_capture_allowed() as u8,
             crate::net::local_ip().map(|i| i.to_string()).unwrap_or_default(),
-            self.enabled as u8
+            self.enabled as u8,
+            self.setup_done as u8,
+            crate::platform::input_allowed() as u8,
+            self.lang
         )
     }
 
@@ -69,7 +82,15 @@ impl Snapshot {
                 "autostart" => out.autostart = v == "1",
                 "ip" => out.ip = v.into(),
                 "enabled" => out.enabled = v == "1",
+                "setup" => out.setup_done = v == "1",
+                "lang" => out.lang = v.into(),
                 "pairmsg" => out.pair_msg = v.into(),
+                "peer" => {
+                    let p: Vec<&str> = v.splitn(4, '|').collect();
+                    if let [edge, code, online, name] = p[..] {
+                        out.peers.push((edge.into(), code.into(), online == "1", name.into()));
+                    }
+                }
                 "device" => {
                     let p: Vec<&str> = v.splitn(4, '|').collect();
                     if let [id, os, paired, name] = p[..] {

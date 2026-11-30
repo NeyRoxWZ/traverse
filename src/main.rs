@@ -11,10 +11,12 @@ mod config;
 mod ctl;
 mod detect;
 mod engine;
+mod i18n;
 mod keymap;
 mod net;
 mod overlay;
 mod proto;
+mod shortcuts;
 #[cfg(windows)]
 mod settings;
 mod ui;

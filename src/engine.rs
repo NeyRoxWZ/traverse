@@ -2,6 +2,7 @@
 
 use crate::config::{self, Config};
 use crate::detect::{Edge, Pressure};
+use crate::i18n::{tr, trf};
 use crate::keymap;
 use crate::net::{Net, NetEvent, PeerInfo};
 use crate::overlay::Fx;
@@ -51,6 +52,14 @@ pub trait Backend {
     }
     /// Annule le glisser-déposer local (les fichiers partent sur l'autre machine).
     fn cancel_drag(&mut self) {}
+    /// Caractère tapé par cette touche (sans modificateur) sur la disposition du clavier local.
+    fn char_of(&self, hid: u16) -> Option<char> {
+        crate::keymap::us_char(hid)
+    }
+    /// Touche (position) qui tape ce caractère sur la disposition du clavier local.
+    fn hid_for_char(&self, c: char) -> Option<u16> {
+        crate::keymap::us_hid(c)
+    }
     /// Capture : souris/clavier n'agissent plus ici, curseur caché ; les évènements
     /// remontent via `Engine::on_captured_*`.
     fn set_capture(&mut self, on: bool);
@@ -94,7 +103,15 @@ pub struct Engine {
     mode: Mode,
     anim: Option<Anim>,
     anchor: (i32, i32),
-    peer: Option<PeerInfo>,
+    /// Ordinateurs appairés connectés (chacun derrière un bord).
+    peers: Vec<PeerInfo>,
+    /// Idle : bord contre lequel on pousse en ce moment.
+    push_edge: Option<Edge>,
+    /// Sending : ordinateur piloté et bord par lequel on est sorti.
+    target: Option<u64>,
+    send_edge: Edge,
+    /// Receiving : ordinateur qui nous pilote.
+    controller: Option<u64>,
     /// Sending : écran et position de départ.
     home: Rect,
     depart_frac: f32,
@@ -112,6 +129,24 @@ pub struct Engine {
     status_dirty: bool,
     /// Fichiers glissés jusqu'au bord, à envoyer (récupérés par app::Runtime).
     pending_drop: Vec<std::path::PathBuf>,
+    /// Raccourcis traduits : modificateurs enfoncés chez l'autre, accord en cours,
+    /// Win/Cmd appuyée seule (pour Win → Spotlight).
+    remote_mods: Vec<u16>,
+    chord: Option<ActiveChord>,
+    gui_tap: bool,
+    /// Tests : messages "envoyés".
+    #[cfg(test)]
+    outbox: std::cell::RefCell<Vec<Msg>>,
+}
+
+/// Raccourci traduit en cours (touche du clavier → touches envoyées).
+struct ActiveChord {
+    phys_key: u16,
+    out_mods: Vec<u16>,
+    out_key: u16,
+    hold: bool,
+    /// Modificateurs du clavier qui maintiennent l'accord (Alt pour Alt+Tab).
+    trigger: u8,
 }
 
 pub fn frac_along(edge: Edge, r: &Rect, p: (i32, i32)) -> f32 {
@@ -142,7 +177,7 @@ impl Engine {
     pub fn new(cfg: Config) -> Engine {
         Engine {
             pressure: Pressure::new(cfg.hold),
-            return_edge: cfg.edge.opposite(),
+            return_edge: Edge::Left,
             cfg,
             net: None,
             clock: Instant::now(),
@@ -151,7 +186,11 @@ impl Engine {
             mode: Mode::Idle,
             anim: None,
             anchor: (0, 0),
-            peer: None,
+            peers: Vec::new(),
+            push_edge: None,
+            target: None,
+            send_edge: Edge::Right,
+            controller: None,
             home: Rect { l: 0, t: 0, r: 1, b: 1 },
             depart_frac: 0.5,
             sent_keys: [false; 256],
@@ -162,6 +201,11 @@ impl Engine {
             panic: false,
             status_dirty: true,
             pending_drop: Vec::new(),
+            remote_mods: Vec::new(),
+            chord: None,
+            gui_tap: false,
+            #[cfg(test)]
+            outbox: Default::default(),
         }
     }
 
@@ -178,11 +222,24 @@ impl Engine {
     }
 
     fn connected(&self) -> bool {
-        self.peer.as_ref().is_some_and(|p| p.paired)
+        !self.peers.is_empty()
     }
 
-    fn peer_name(&self) -> String {
-        self.peer.as_ref().map(|p| p.name.clone()).unwrap_or_default()
+    pub fn peers(&self) -> &[PeerInfo] {
+        &self.peers
+    }
+
+    /// Ordinateur piloté en ce moment (Sending).
+    pub fn target(&self) -> Option<u64> {
+        self.target.filter(|_| self.mode == Mode::Sending)
+    }
+
+    fn peer_at(&self, edge: Edge) -> Option<&PeerInfo> {
+        self.peers.iter().find(|p| p.edge == Some(edge))
+    }
+
+    fn name_of(&self, id: Option<u64>) -> String {
+        id.and_then(|id| self.peers.iter().find(|p| p.id == id)).map(|p| p.name.clone()).unwrap_or_default()
     }
 
     /// Texte d'état + "connecté ?" si changé depuis le dernier appel.
@@ -190,14 +247,13 @@ impl Engine {
         if !std::mem::take(&mut self.status_dirty) {
             return None;
         }
-        let name = self.peer_name();
-        let text = match (&self.peer, self.mode) {
-            (None, _) => "Aucun appareil trouvé".to_string(),
-            (Some(p), _) if !p.paired => format!("{name} trouvé — code différent"),
-            (_, Mode::Idle) if !self.cfg.enabled => format!("En pause (connecté à {name})"),
-            (_, Mode::Idle) => format!("Connecté à {name}"),
-            (_, Mode::Sending) => format!("Tu pilotes {name}"),
-            (_, Mode::Receiving) => format!("Piloté par {name}"),
+        let names = self.peers.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ");
+        let text = match self.mode {
+            _ if self.peers.is_empty() => tr("Aucun appareil connecté").to_string(),
+            Mode::Idle if !self.cfg.enabled => trf("En pause (connecté à {})", &[&names]),
+            Mode::Idle => trf("Connecté à {}", &[&names]),
+            Mode::Sending => trf("Tu pilotes {}", &[&self.name_of(self.target)]),
+            Mode::Receiving => trf("Piloté par {}", &[&self.name_of(self.controller)]),
         };
         Some((text, self.connected()))
     }
@@ -208,18 +264,30 @@ impl Engine {
 
     pub fn settings_changed(&mut self) {
         self.pressure = Pressure::new(self.cfg.hold);
-        if self.mode == Mode::Idle {
-            self.return_edge = self.cfg.edge.opposite();
-        }
         self.cfg.save();
         if let Some(n) = &self.net {
             n.update_identity(&self.cfg);
         }
     }
 
-    pub fn send(&self, m: Msg) {
+    /// Message pour l'ordinateur avec qui on est en lien (piloté ou qui nous pilote).
+    fn send(&self, m: Msg) {
+        #[cfg(test)]
+        self.outbox.borrow_mut().push(m.clone());
+        let to = match self.mode {
+            Mode::Sending => self.target,
+            Mode::Receiving => self.controller,
+            Mode::Idle => self.target.or(self.controller),
+        };
+        if let (Some(n), Some(id)) = (&self.net, to) {
+            n.send_to(id, m);
+        }
+    }
+
+    /// Message pour tous les ordinateurs connectés.
+    pub fn send_all(&self, m: Msg) {
         if let Some(n) = &self.net {
-            n.send(m);
+            n.send_all(m);
         }
     }
 
@@ -252,14 +320,25 @@ impl Engine {
 
     /// Mouvement brut de la souris physique, hors capture.
     pub fn on_local_motion(&mut self, b: &mut dyn Backend, dx: i32, dy: i32) {
-        let edge = self.cfg.edge;
-        let push = edge.push_amount(dx, dy);
-        if self.mode != Mode::Idle || !self.connected() || push <= 0 {
+        if self.mode != Mode::Idle || !self.connected() {
             return;
         }
         let pt = b.cursor();
-        if !b.at_outer_edge(edge, pt) || !self.passage_allowed(b) {
+        // Le bord (avec un ordinateur derrière) contre lequel on pousse.
+        let Some((edge, push)) = Edge::ALL
+            .into_iter()
+            .filter(|e| self.peer_at(*e).is_some())
+            .map(|e| (e, e.push_amount(dx, dy)))
+            .find(|(e, push)| *push > 0 && b.at_outer_edge(*e, pt))
+        else {
             return;
+        };
+        if !self.passage_allowed(b) {
+            return;
+        }
+        if self.push_edge != Some(edge) {
+            self.pressure.reset();
+            self.push_edge = Some(edge);
         }
         let now = self.now();
         self.pressure.push(now, push);
@@ -322,10 +401,124 @@ impl Engine {
             self.tick_on(b);
             return true;
         }
-        let other_os = self.peer.as_ref().map(|p| p.os).unwrap_or(Os::current());
+        let other_os = self.peers.iter().find(|p| Some(p.id) == self.target).map(|p| p.os).unwrap_or(Os::current());
+        if self.cfg.translate_shortcuts && other_os != Os::current() {
+            if let Some(done) = self.translate_key(b, hid, down, other_os) {
+                return done;
+            }
+        }
         let wire = if other_os != Os::current() { keymap::swap_ctrl_cmd(hid) } else { hid };
+        if keymap::modifier_bit(wire) != 0 {
+            self.remote_mods.retain(|m| *m != wire);
+            if down {
+                self.remote_mods.push(wire);
+            }
+        }
         self.send(Msg::Key { hid: wire, down });
         true
+    }
+
+    fn key(&self, hid: u16, down: bool) {
+        self.send(Msg::Key { hid, down });
+    }
+
+    /// Raccourci connu de l'autre système ? Renvoie Some(avalé) s'il a été traité ici.
+    fn translate_key(&mut self, b: &mut dyn Backend, hid: u16, down: bool, to: Os) -> Option<bool> {
+        use crate::shortcuts::{self, Key, GUI, GUI_TAP};
+        let bit = keymap::modifier_bit(hid);
+        if bit != 0 {
+            if down {
+                self.gui_tap = bit == GUI && self.mods == GUI;
+                return None;
+            }
+            // Fin d'un Alt+Tab maintenu : on relâche Cmd chez l'autre.
+            if self.chord.as_ref().is_some_and(|c| c.hold && self.mods & c.trigger != c.trigger) {
+                let c = self.chord.take().unwrap();
+                for m in c.out_mods.iter().rev() {
+                    self.key(*m, false);
+                }
+            }
+            if bit == GUI && std::mem::take(&mut self.gui_tap) {
+                if let Some(ch) = shortcuts::translate(Os::current(), to, 0, GUI_TAP, None) {
+                    // Win/Cmd seule : d'abord la relâcher chez l'autre, puis jouer l'accord.
+                    let wire = keymap::swap_ctrl_cmd(hid);
+                    self.remote_mods.retain(|m| *m != wire);
+                    self.key(wire, false);
+                    let mods = shortcuts::mod_keys(ch.mods);
+                    let k = match ch.key {
+                        Some(Key::Hid(h)) => Some(h),
+                        Some(Key::Char(c)) => b.hid_for_char(c),
+                        None => None,
+                    };
+                    for m in &mods {
+                        self.key(*m, true);
+                    }
+                    if let Some(k) = k {
+                        self.key(k, true);
+                        self.key(k, false);
+                    }
+                    for m in mods.iter().rev() {
+                        self.key(*m, false);
+                    }
+                    return Some(true);
+                }
+            }
+            return None;
+        }
+        self.gui_tap = false;
+        if down {
+            // Tab répété pendant Alt+Tab.
+            if let Some(c) = self.chord.as_ref().filter(|c| c.hold && c.phys_key == hid) {
+                let k = c.out_key;
+                self.key(k, true);
+                return Some(true);
+            }
+            let ch = shortcuts::translate(Os::current(), to, self.mods, hid, b.char_of(hid))?;
+            let out_mods = shortcuts::mod_keys(ch.mods);
+            let out_key = match ch.key {
+                Some(Key::Hid(h)) => Some(h),
+                Some(Key::Char(c)) => Some(b.hid_for_char(c)?),
+                None => None,
+            };
+            // Les modificateurs du clavier sont relâchés chez l'autre le temps de l'accord.
+            for m in self.remote_mods.clone() {
+                self.key(m, false);
+            }
+            for m in &out_mods {
+                self.key(*m, true);
+            }
+            match out_key {
+                Some(k) => {
+                    self.key(k, true);
+                    let trigger = self.mods & !shortcuts::SHIFT;
+                    self.chord = Some(ActiveChord { phys_key: hid, out_mods, out_key: k, hold: ch.hold, trigger });
+                }
+                None => {
+                    for m in out_mods.iter().rev() {
+                        self.key(*m, false);
+                    }
+                    for m in self.remote_mods.clone() {
+                        self.key(m, true);
+                    }
+                }
+            }
+            Some(true)
+        } else {
+            let c = self.chord.as_ref().filter(|c| c.phys_key == hid)?;
+            let (k, hold) = (c.out_key, c.hold);
+            self.key(k, false);
+            if !hold {
+                let c = self.chord.take().unwrap();
+                for m in c.out_mods.iter().rev() {
+                    self.key(*m, false);
+                }
+                // On remet les modificateurs encore tenus.
+                for m in self.remote_mods.clone() {
+                    self.key(m, true);
+                }
+            }
+            Some(true)
+        }
     }
 
     // ------------------------------------------------------------ boucle d'animation
@@ -344,9 +537,11 @@ impl Engine {
         let mut fx = None;
         match self.mode {
             Mode::Idle => {
-                let edge = self.cfg.edge;
                 let pt = b.cursor();
-                let ok = self.connected() && b.at_outer_edge(edge, pt) && self.passage_allowed(b);
+                let edge = self.push_edge.unwrap_or(Edge::Right);
+                let ok = self.push_edge.is_some_and(|e| self.peer_at(e).is_some())
+                    && b.at_outer_edge(edge, pt)
+                    && self.passage_allowed(b);
                 if ok {
                     self.anchor = pt;
                 }
@@ -388,12 +583,18 @@ impl Engine {
     }
 
     fn start_sending(&mut self, b: &mut dyn Backend) {
-        let edge = self.cfg.edge;
+        let Some(edge) = self.push_edge else { return };
+        let Some(target) = self.peer_at(edge).map(|p| p.id) else { return };
+        self.target = Some(target);
+        self.send_edge = edge;
         self.home = b.screen_at(self.anchor);
         self.depart_frac = frac_along(edge, &self.home, self.anchor);
         self.sent_keys = [false; 256];
         self.sent_buttons = [false; 5];
         self.mods = 0;
+        self.remote_mods.clear();
+        self.chord = None;
+        self.gui_tap = false;
         self.pressure.reset();
         // Fichiers ou lien glissés jusqu'ici : ils partent avec la souris.
         let files = if self.cfg.drop_files { b.dragged_files() } else { Vec::new() };
@@ -413,7 +614,7 @@ impl Engine {
         let at = self.anchor;
         self.start_anim(b, Fx::Pop, POP_SECS, edge, at);
         self.status_dirty = true;
-        config::log("passage vers l'autre machine");
+        config::log(&format!("passage vers {} ({edge:?})", self.name_of(Some(target))));
     }
 
     /// Fin du pilotage de l'autre machine ; `frac` = où le curseur revient le long du bord.
@@ -424,7 +625,7 @@ impl Engine {
         b.set_capture(false);
         self.mode = Mode::Idle;
         self.pressure.reset();
-        let edge = self.cfg.edge;
+        let edge = self.send_edge;
         let f = frac.unwrap_or(self.depart_frac);
         b.warp(point_on_edge(edge, &self.home, f, ENTRY_INSET));
         let at = point_on_edge(edge, &self.home, f, 0);
@@ -449,6 +650,7 @@ impl Engine {
     fn end_receiving(&mut self, b: &mut dyn Backend) {
         self.release_all(b);
         self.mode = Mode::Idle;
+        self.controller = None;
         self.pressure.reset();
         b.set_panic_hotkey(false, 0, 0);
         self.status_dirty = true;
@@ -488,32 +690,37 @@ impl Engine {
 
     pub fn on_net(&mut self, b: &mut dyn Backend, ev: NetEvent) {
         match ev {
-            NetEvent::Peer(info) => {
-                self.peer = info;
+            NetEvent::Peers(list) => {
+                self.peers = list;
                 self.status_dirty = true;
-                if !self.connected() {
-                    match self.mode {
-                        Mode::Sending => self.stop_sending(b, None),
-                        Mode::Receiving => self.end_receiving(b),
-                        Mode::Idle => self.pressure.reset(),
-                    }
+                let present = |id: Option<u64>| id.is_some_and(|id| self.peers.iter().any(|p| p.id == id));
+                match self.mode {
+                    Mode::Sending if !present(self.target) => self.stop_sending(b, None),
+                    Mode::Receiving if !present(self.controller) => self.end_receiving(b),
+                    Mode::Idle if !self.push_edge.is_some_and(|e| self.peer_at(e).is_some()) => self.pressure.reset(),
+                    _ => {}
                 }
             }
-            NetEvent::Msg(m) => self.on_msg(b, m),
+            NetEvent::Msg(from, m) => self.on_msg(b, from, m),
             // Appairage : traité par app::Runtime.
             NetEvent::PairRequest { .. } | NetEvent::Paired { .. } | NetEvent::PairRefused { .. } => {}
         }
     }
 
-    fn on_msg(&mut self, b: &mut dyn Backend, m: Msg) {
+    fn on_msg(&mut self, b: &mut dyn Backend, from: u64, m: Msg) {
         match m {
             Msg::Enter { edge, frac } => {
-                config::log(&format!("le curseur arrive de l'autre appareil (bord {edge:?}, {frac:.2})"));
+                config::log(&format!("le curseur arrive de {} (bord {edge:?}, {frac:.2})", self.name_of(Some(from))));
                 if self.mode == Mode::Sending {
                     // Les deux ont poussé en même temps : on lâche le nôtre.
                     self.stop_sending(b, None);
                 }
+                if self.mode == Mode::Receiving && self.controller != Some(from) {
+                    // Déjà piloté par un autre : il reprend sa souris.
+                    self.send(Msg::Abort);
+                }
                 self.release_all(b);
+                self.controller = Some(from);
                 // L'autre est sorti par son bord `edge` : on entre par le bord opposé.
                 self.return_edge = edge.opposite();
                 let d = b.desktop();
@@ -528,17 +735,18 @@ impl Engine {
                 self.start_anim(b, Fx::Enter, ENTER_SECS, re, at);
                 self.status_dirty = true;
             }
-            Msg::Leave { frac } => self.stop_sending(b, Some(frac)),
+            Msg::Leave { frac } if self.target == Some(from) => self.stop_sending(b, Some(frac)),
+            Msg::Leave { .. } => {}
             Msg::Abort => match self.mode {
-                Mode::Receiving => self.end_receiving(b),
-                Mode::Sending => {
+                Mode::Receiving if self.controller == Some(from) => self.end_receiving(b),
+                Mode::Sending if self.target == Some(from) => {
                     // Touche panique tapée sur l'autre clavier : on reprend notre souris.
                     config::log("touche panique reçue de l'autre appareil");
                     self.stop_sending(b, None);
                 }
-                Mode::Idle => {}
+                _ => {}
             },
-            _ if self.mode != Mode::Receiving => {}
+            _ if self.mode != Mode::Receiving || self.controller != Some(from) => {}
             Msg::Motion { dx, dy } => {
                 let (dx, dy) = (dx as i32, dy as i32);
                 b.inject_motion(dx, dy);
@@ -565,7 +773,181 @@ impl Engine {
                 b.inject_key(hid, down);
             }
             // Traités par app::Runtime::on_net.
-            Msg::Clipboard(_) | Msg::Lock | Msg::Sleep | Msg::Enabled(_) | Msg::OpenUrl(_) => {}
+            Msg::Clipboard(_) | Msg::Lock | Msg::Sleep | Msg::Enabled(_) | Msg::OpenUrl(_) | Msg::Introduce { .. } => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::net::PeerInfo;
+
+    /// Un écran de 1000×800, curseur déplaçable.
+    struct Fake {
+        cur: (i32, i32),
+        captured: bool,
+    }
+
+    impl Backend for Fake {
+        fn cursor(&self) -> (i32, i32) {
+            self.cur
+        }
+        fn warp(&mut self, p: (i32, i32)) {
+            self.cur = p;
+        }
+        fn screen_at(&self, _p: (i32, i32)) -> Rect {
+            Rect { l: 0, t: 0, r: 1000, b: 800 }
+        }
+        fn desktop(&self) -> Rect {
+            Rect { l: 0, t: 0, r: 1000, b: 800 }
+        }
+        fn at_outer_edge(&self, edge: Edge, (x, y): (i32, i32)) -> bool {
+            match edge {
+                Edge::Right => x >= 999,
+                Edge::Left => x <= 0,
+                Edge::Top => y <= 0,
+                Edge::Bottom => y >= 799,
+            }
+        }
+        fn input_free(&self) -> bool {
+            true
+        }
+        fn set_capture(&mut self, on: bool) {
+            self.captured = on;
+        }
+        fn inject_motion(&mut self, _: i32, _: i32) {}
+        fn inject_button(&mut self, _: u8, _: bool) {}
+        fn inject_wheel(&mut self, _: i32, _: i32) {}
+        fn inject_key(&mut self, _: u16, _: bool) {}
+        fn show_fx(&mut self, _: Option<(Fx, Edge, (i32, i32))>) {}
+        fn set_ticking(&mut self, _: bool) {}
+        fn set_panic_hotkey(&mut self, _: bool, _: u8, _: u16) {}
+    }
+
+    fn peer(id: u64, edge: Edge) -> PeerInfo {
+        PeerInfo { id, name: format!("p{id}"), os: Os::current(), edge: Some(edge), code: None }
+    }
+
+    /// Pousse contre le bord jusqu'au passage (au plus 2 s).
+    fn push(e: &mut Engine, b: &mut Fake, dx: i32) {
+        let t = Instant::now();
+        while e.mode() == Mode::Idle && t.elapsed().as_secs_f32() < 2.0 {
+            e.on_local_motion(b, dx, 0);
+            e.on_tick(b);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn crosses_to_the_computer_behind_each_edge() {
+        let mut cfg = Config::load();
+        cfg.hold = 0.2;
+        cfg.enabled = true;
+        cfg.block_fullscreen = false;
+        cfg.exclude.clear();
+        let mut e = Engine::new(cfg);
+        let mut b = Fake { cur: (999, 400), captured: false };
+        e.on_net(&mut b, NetEvent::Peers(vec![peer(1, Edge::Left), peer(2, Edge::Right)]));
+
+        push(&mut e, &mut b, 5);
+        assert_eq!(e.mode(), Mode::Sending);
+        assert_eq!(e.target(), Some(2), "à droite : l'ordinateur de droite");
+        assert!(b.captured);
+
+        // Il nous renvoie la souris.
+        e.on_net(&mut b, NetEvent::Msg(2, Msg::Leave { frac: 0.5 }));
+        assert_eq!(e.mode(), Mode::Idle);
+        assert!(!b.captured);
+
+        b.cur = (0, 300);
+        push(&mut e, &mut b, -5);
+        assert_eq!(e.target(), Some(1), "à gauche : l'ordinateur de gauche");
+
+        // L'ordinateur piloté disparaît : on reprend la souris.
+        e.on_net(&mut b, NetEvent::Peers(vec![peer(2, Edge::Right)]));
+        assert_eq!(e.mode(), Mode::Idle);
+
+        // Pas d'ordinateur en haut : pousser en haut ne fait rien.
+        b.cur = (500, 0);
+        let t = Instant::now();
+        while t.elapsed().as_secs_f32() < 0.4 {
+            e.on_local_motion(&mut b, 0, -5);
+            e.on_tick(&mut b);
+        }
+        assert_eq!(e.mode(), Mode::Idle);
+    }
+
+    #[test]
+    fn only_the_controller_drives_us() {
+        let mut e = Engine::new(Config::load());
+        let mut b = Fake { cur: (500, 400), captured: false };
+        e.on_net(&mut b, NetEvent::Peers(vec![peer(1, Edge::Left), peer(2, Edge::Right)]));
+        e.on_net(&mut b, NetEvent::Msg(1, Msg::Enter { edge: Edge::Right, frac: 0.5 }));
+        assert_eq!(e.mode(), Mode::Receiving);
+        let before = b.cur;
+        // Un autre ordinateur ne peut pas nous faire lâcher.
+        e.on_net(&mut b, NetEvent::Msg(2, Msg::Abort));
+        assert_eq!(e.mode(), Mode::Receiving);
+        e.on_net(&mut b, NetEvent::Msg(1, Msg::Abort));
+        assert_eq!(e.mode(), Mode::Idle);
+        let _ = before;
+    }
+
+    /// Clavier de l'autre système : touches réellement envoyées pour un geste.
+    fn keys_sent(e: &Engine) -> Vec<(u16, bool)> {
+        e.outbox.borrow().iter().filter_map(|m| if let Msg::Key { hid, down } = m { Some((*hid, *down)) } else { None }).collect()
+    }
+
+    #[test]
+    fn shortcuts_are_translated_for_the_other_system() {
+        let mut cfg = Config::load();
+        cfg.translate_shortcuts = true;
+        let mut e = Engine::new(cfg);
+        let mut b = Fake { cur: (500, 400), captured: false };
+        let other = if Os::current() == Os::Mac { Os::Windows } else { Os::Mac };
+        e.on_net(&mut b, NetEvent::Peers(vec![PeerInfo { id: 7, name: "x".into(), os: other, edge: Some(Edge::Right), code: None }]));
+        e.mode = Mode::Sending;
+        e.target = Some(7);
+        let (alt, gui) = (0xE2u16, 0xE3u16);
+        let tab = 0x2B;
+        if Os::current() == Os::Windows {
+            // Alt maintenu + Tab, Tab → Cmd+Tab, Tab puis Cmd relâché avec Alt.
+            e.on_captured_key(&mut b, alt, true);
+            e.on_captured_key(&mut b, tab, true);
+            e.on_captured_key(&mut b, tab, false);
+            e.on_captured_key(&mut b, tab, true);
+            e.on_captured_key(&mut b, tab, false);
+            e.on_captured_key(&mut b, alt, false);
+            assert_eq!(
+                keys_sent(&e),
+                vec![(alt, true), (alt, false), (gui, true), (tab, true), (tab, false), (tab, true), (tab, false), (gui, false), (alt, false)]
+            );
+        } else {
+            // Clavier Mac : Cmd+Tab, Tab → Alt+Tab chez Windows, Alt tenu jusqu'au relâchement de Cmd.
+            e.on_captured_key(&mut b, gui, true);
+            e.on_captured_key(&mut b, tab, true);
+            e.on_captured_key(&mut b, tab, false);
+            e.on_captured_key(&mut b, tab, true);
+            e.on_captured_key(&mut b, tab, false);
+            e.on_captured_key(&mut b, gui, false);
+            let ctrl = 0xE0; // Cmd envoyé comme Ctrl (échange habituel)
+            assert_eq!(
+                keys_sent(&e),
+                vec![(ctrl, true), (ctrl, false), (alt, true), (tab, true), (tab, false), (tab, true), (tab, false), (alt, false), (ctrl, false)]
+            );
+            // Cmd+C reste Ctrl+C.
+            e.outbox.borrow_mut().clear();
+            e.on_captured_key(&mut b, gui, true);
+            e.on_captured_key(&mut b, 0x06, true);
+            e.on_captured_key(&mut b, 0x06, false);
+            e.on_captured_key(&mut b, gui, false);
+            assert_eq!(keys_sent(&e), vec![(ctrl, true), (0x06, true), (0x06, false), (ctrl, false)]);
+            // Cmd seule appuyée/relâchée : pas de menu Démarrer intempestif (pas de règle Mac → Windows).
+            e.outbox.borrow_mut().clear();
+            e.on_captured_key(&mut b, gui, true);
+            e.on_captured_key(&mut b, gui, false);
+            assert_eq!(keys_sent(&e), vec![(ctrl, true), (ctrl, false)]);
         }
     }
 }

@@ -85,10 +85,10 @@ fn make_icon(light: Light) -> (Icon, bool) {
 
 impl Tray {
     pub fn new() -> Result<Tray, String> {
-        let status = MenuItem::new("Recherche d'un appareil…", false, None);
-        let toggle = MenuItem::new("Mettre en pause", true, None);
-        let settings = MenuItem::new("Réglages…", true, None);
-        let quit = MenuItem::new("Quitter Traverse", true, None);
+        let status = MenuItem::new(crate::i18n::tr("Recherche d'un appareil…"), false, None);
+        let toggle = MenuItem::new(crate::i18n::tr("Mettre en pause"), true, None);
+        let settings = MenuItem::new(crate::i18n::tr("Réglages…"), true, None);
+        let quit = MenuItem::new(crate::i18n::tr("Quitter Traverse"), true, None);
         let menu = Menu::new();
         menu.append_items(&[&status, &PredefinedMenuItem::separator(), &toggle, &settings, &quit]).map_err(|e| e.to_string())?;
 
@@ -118,8 +118,14 @@ impl Tray {
         }
     }
 
+    /// Textes du menu dans la langue en cours.
+    pub fn relabel(&mut self) {
+        self.settings.set_text(crate::i18n::tr("Réglages…"));
+        self.quit.set_text(crate::i18n::tr("Quitter Traverse"));
+    }
+
     pub fn set_enabled(&mut self, on: bool) {
-        self.toggle.set_text(if on { "Mettre en pause" } else { "Réactiver Traverse" });
+        self.toggle.set_text(crate::i18n::tr(if on { "Mettre en pause" } else { "Réactiver Traverse" }));
     }
 
     pub fn set_status(&mut self, text: &str, light: Light) {

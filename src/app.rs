@@ -28,7 +28,16 @@ pub fn start_control() {
     start_clipboard_sync();
     platform::with_rt(|rt| {
         let on = rt.engine.cfg.enabled;
-        ctl::STATUS.lock().unwrap().enabled = on;
+        {
+            let mut st = ctl::STATUS.lock().unwrap();
+            st.enabled = on;
+            st.setup_done = rt.engine.cfg.setup_done;
+            st.lang = rt.engine.cfg.lang.clone();
+        }
+        if !rt.engine.cfg.setup_done {
+            // Premier lancement : la fenêtre de réglages s'ouvre sur la configuration.
+            platform::open_settings();
+        }
         if let Some(t) = rt.tray.as_mut() {
             t.set_enabled(on);
         }
@@ -55,6 +64,8 @@ static REMOTE_POWER: Mutex<Option<std::time::Instant>> = Mutex::new(None);
 static WAS_LOCKED: AtomicBool = AtomicBool::new(false);
 /// Une fenêtre "X veut se connecter" est déjà affichée.
 static ASKING: AtomicBool = AtomicBool::new(false);
+/// Ordinateurs à qui on s'est présenté depuis le lancement (une fois par connexion).
+static INTRODUCED: Mutex<Vec<u64>> = Mutex::new(Vec::new());
 
 /// Un verrouillage/une veille n'est transmis que s'il vient de l'utilisateur (activité très
 /// récente) : pas ceux déclenchés par l'inactivité, sinon le Mac qui s'éteint tout seul
@@ -101,7 +112,7 @@ pub fn check_update_in_background() {
     std::thread::spawn(|| {
         let text = match update::check_and_install() {
             Ok(t) => t,
-            Err(e) => format!("Impossible : {e}"),
+            Err(e) => crate::i18n::trf("Impossible : {}", &[&e]),
         };
         ctl::STATUS.lock().unwrap().update = text;
     });
@@ -117,7 +128,7 @@ impl<B: Backend> Runtime<B> {
         }
         if let Some((mut text, connected)) = self.engine.take_status() {
             if !platform::input_allowed() {
-                text = "Autorise Traverse : Réglages › Confidentialité › Accessibilité".into();
+                text = crate::i18n::tr("Autorise Traverse : Réglages › Confidentialité › Accessibilité").into();
             }
             let light = match (connected, self.engine.mode()) {
                 (false, _) => Light::Off,
@@ -144,7 +155,7 @@ impl<B: Backend> Runtime<B> {
                 config::log(&format!("demande d'appairage de {name}"));
                 let name2 = name.clone();
                 platform::ask_yes_no(
-                    format!("« {name} » veut se connecter à cet ordinateur avec Traverse.\n\nAccepter ?"),
+                    crate::i18n::trf("« {} » veut se connecter à cet ordinateur avec Traverse.\n\nAccepter ?", &[&name]),
                     move |yes| {
                         platform::run_on_main(move || {
                             ASKING.store(false, Ordering::SeqCst);
@@ -154,24 +165,58 @@ impl<B: Backend> Runtime<B> {
                 );
                 return;
             }
-            NetEvent::Paired { name, code } => {
-                config::log(&format!("appairé avec {name}"));
-                self.engine.cfg.pair_code = config::display_code(&code);
+            NetEvent::Paired { id, name, code } => {
+                let edge = self.engine.cfg.add_peer(&code, &name, None);
+                config::log(&format!("appairé avec {name}, placé à {edge:?}"));
                 self.engine.settings_changed();
-                ctl::STATUS.lock().unwrap().pair_msg = format!("Connecté à {name}");
+                // Qu'il nous connaisse aussi, et sache où il est.
+                self.introduce(id, &code, true);
+                ctl::STATUS.lock().unwrap().pair_msg = crate::i18n::trf("Connecté à {}", &[&name]);
+                self.after();
+                return;
+            }
+            NetEvent::Peers(ref list) => {
+                // Nouvelle connexion : on se présente (sans changer ses réglages s'il nous connaît déjà).
+                let fresh: Vec<(u64, String)> = {
+                    let mut done = INTRODUCED.lock().unwrap();
+                    done.retain(|id| list.iter().any(|p| p.id == *id));
+                    let v: Vec<(u64, String)> =
+                        list.iter().filter(|p| !done.contains(&p.id)).filter_map(|p| p.code.clone().map(|c| (p.id, c))).collect();
+                    done.extend(v.iter().map(|(id, _)| *id));
+                    v
+                };
+                for (id, code) in fresh {
+                    self.introduce(id, &code, false);
+                }
+            }
+            NetEvent::Msg(from, Msg::Introduce { edge, update, code, name }) => {
+                if crate::proto::normalize_code(&code) != crate::proto::normalize_code(&self.engine.cfg.code) {
+                    let known = self.engine.cfg.peer_by_code(&code).cloned();
+                    let mine = edge.opposite();
+                    let changed = match &known {
+                        None => true,
+                        Some(k) => (update && k.edge != mine) || (!name.is_empty() && k.name != name),
+                    };
+                    if changed {
+                        let place = if known.is_none() || update { Some(mine) } else { known.map(|k| k.edge) };
+                        let e = self.engine.cfg.add_peer(&code, &name, place);
+                        config::log(&format!("{name} ({from}) se présente : placé à {e:?}"));
+                        self.engine.settings_changed();
+                    }
+                }
                 self.after();
                 return;
             }
             NetEvent::PairRefused { name } => {
-                ctl::STATUS.lock().unwrap().pair_msg = format!("{name} a refusé la connexion");
+                ctl::STATUS.lock().unwrap().pair_msg = crate::i18n::trf("{} a refusé la connexion", &[&name]);
                 return;
             }
-            NetEvent::Msg(Msg::Clipboard(text)) => {
+            NetEvent::Msg(_, Msg::Clipboard(text)) => {
                 // Ancien format (v0.3.5) : texte par UDP.
                 self.on_incoming(Incoming::Clip(Clip::Text(text)));
                 return;
             }
-            NetEvent::Msg(Msg::OpenUrl(url)) => {
+            NetEvent::Msg(_, Msg::OpenUrl(url)) => {
                 if self.engine.cfg.enabled && self.engine.cfg.drop_links {
                     if let Some(u) = crate::proto::safe_url(&url) {
                         config::log("ouverture d'un lien reçu");
@@ -180,7 +225,7 @@ impl<B: Backend> Runtime<B> {
                 }
                 return;
             }
-            NetEvent::Msg(Msg::Enabled(on)) => {
+            NetEvent::Msg(_, Msg::Enabled(on)) => {
                 if self.engine.cfg.enabled != on {
                     config::log(if on { "activé depuis l'autre appareil" } else { "mis en pause depuis l'autre appareil" });
                     self.apply_enabled(on);
@@ -188,7 +233,7 @@ impl<B: Backend> Runtime<B> {
                 self.after();
                 return;
             }
-            NetEvent::Msg(m @ (Msg::Lock | Msg::Sleep)) => {
+            NetEvent::Msg(_, m @ (Msg::Lock | Msg::Sleep)) => {
                 if self.engine.cfg.lock_sync && self.engine.cfg.enabled {
                     *REMOTE_POWER.lock().unwrap() = Some(std::time::Instant::now());
                     self.engine.local_panic(&mut self.backend);
@@ -210,6 +255,14 @@ impl<B: Backend> Runtime<B> {
     }
 
     /// Cet ordinateur vient d'être verrouillé.
+    /// Envoie notre code à l'ordinateur `id` (dont on connaît `code`) et sa place chez nous.
+    fn introduce(&self, id: u64, code: &str, update: bool) {
+        let Some(p) = self.engine.cfg.peer_by_code(code) else { return };
+        if let Some(n) = &self.engine.net {
+            n.send_to(id, Msg::Introduce { edge: p.edge, update, code: self.engine.cfg.code.clone(), name: self.engine.cfg.name.clone() });
+        }
+    }
+
     /// Réponse à "X veut se connecter".
     fn answer_pair(&mut self, _id: u64, name: &str, addr: std::net::SocketAddr, public: [u8; 32], yes: bool) {
         config::log(&format!("appairage avec {name} : {}", if yes { "accepté" } else { "refusé" }));
@@ -217,12 +270,8 @@ impl<B: Backend> Runtime<B> {
             n.answer_pair(addr, public, yes, &self.engine.cfg.code);
         }
         if yes {
-            // L'autre connaît maintenant notre code : on annonce le nôtre (ancien appairage oublié).
-            if !self.engine.cfg.pair_code.is_empty() {
-                self.engine.cfg.pair_code.clear();
-                self.engine.settings_changed();
-            }
-            ctl::STATUS.lock().unwrap().pair_msg = format!("Connecté à {name}");
+            // Il nous enverra son code (Introduce) : on l'ajoutera alors à la liste.
+            ctl::STATUS.lock().unwrap().pair_msg = crate::i18n::trf("Connecté à {}", &[&name]);
         }
     }
 
@@ -241,7 +290,23 @@ impl<B: Backend> Runtime<B> {
                 (d.id, os.to_string(), d.paired, d.name)
             })
             .collect();
-        ctl::STATUS.lock().unwrap().devices = list;
+        // Mes ordinateurs (réglages), connectés ou non.
+        let online: Vec<String> =
+            self.engine.peers().iter().filter_map(|p| p.code.as_deref().map(crate::proto::normalize_code)).collect();
+        let peers = self
+            .engine
+            .cfg
+            .peers
+            .iter()
+            .map(|p| {
+                let on = online.contains(&crate::proto::normalize_code(&p.code));
+                let name = if p.name.is_empty() { config::display_code(&p.code) } else { p.name.clone() };
+                (p.edge.name().to_string(), config::display_code(&p.code), on, name)
+            })
+            .collect();
+        let mut st = ctl::STATUS.lock().unwrap();
+        st.devices = list;
+        st.peers = peers;
     }
 
     /// Interrupteur général (sans prévenir l'autre appareil).
@@ -266,7 +331,7 @@ impl<B: Backend> Runtime<B> {
         }
         config::log(if on { "Traverse activé" } else { "Traverse en pause" });
         self.apply_enabled(on);
-        self.engine.send(Msg::Enabled(on));
+        self.engine.send_all(Msg::Enabled(on));
         self.after();
     }
 
@@ -277,7 +342,7 @@ impl<B: Backend> Runtime<B> {
         if self.engine.cfg.lock_sync && self.engine.cfg.enabled && !remote_power_recent() {
             if idle < USER_ACTION_SECS {
                 config::log("verrouillage → l'autre appareil aussi");
-                self.engine.send(Msg::Lock);
+                self.engine.send_all(Msg::Lock);
             } else {
                 config::log(&format!("verrouillage automatique (inactif depuis {idle:.0} s) : non transmis"));
             }
@@ -292,7 +357,7 @@ impl<B: Backend> Runtime<B> {
         if self.engine.cfg.lock_sync && self.engine.cfg.enabled && !remote_power_recent() {
             if idle < USER_ACTION_SECS {
                 config::log("veille → l'autre appareil aussi");
-                self.engine.send(Msg::Sleep);
+                self.engine.send_all(Msg::Sleep);
             } else {
                 config::log(&format!("veille automatique (inactif depuis {idle:.0} s) : non transmise"));
             }
@@ -375,8 +440,9 @@ impl<B: Backend> Runtime<B> {
                 return;
             }
         }
-        let Some(target) = self.engine.net.as_ref().and_then(|n| n.bulk_target()) else { return };
-        bulk::send_clip(target, clip);
+        for target in self.engine.net.as_ref().map(|n| n.bulk_targets()).unwrap_or_default() {
+            bulk::send_clip(target, clip.clone());
+        }
     }
 
     /// Fichiers glissés jusqu'au bord : envoyés à l'autre appareil.
@@ -384,7 +450,8 @@ impl<B: Backend> Runtime<B> {
         if paths.is_empty() {
             return;
         }
-        match self.engine.net.as_ref().and_then(|n| n.bulk_target()) {
+        let to = self.engine.target();
+        match to.and_then(|id| self.engine.net.as_ref().and_then(|n| n.bulk_target(id))) {
             Some(t) => {
                 config::log(&format!("glisser-déposer : {} élément(s)", paths.len()));
                 bulk::send_drop(t, paths);
@@ -426,10 +493,16 @@ impl<B: Backend> Runtime<B> {
             "reload" => {
                 let id = self.engine.cfg.id;
                 let enabled = self.engine.cfg.enabled;
+                let peers = self.engine.cfg.peers.clone();
+                let (setup, lang) = (self.engine.cfg.setup_done, self.engine.cfg.lang.clone());
                 let mut cfg = Config::load();
                 cfg.id = id;
-                // L'interrupteur général passe par "enabled=0|1", pas par le fichier.
+                // L'interrupteur général et la liste des ordinateurs passent par des
+                // commandes ("enabled=", "peer-…"), pas par le fichier.
                 cfg.enabled = enabled;
+                cfg.peers = peers;
+                cfg.setup_done = setup;
+                cfg.lang = lang;
                 self.engine.cfg = cfg;
                 self.engine.settings_changed();
                 config::log("réglages rechargés");
@@ -439,12 +512,70 @@ impl<B: Backend> Runtime<B> {
             "open-settings" => platform::open_settings(),
             "quit" => platform::quit(),
             "enabled=1" | "enabled=0" => self.set_enabled(cmd.ends_with('1')),
+            "setup-done" => {
+                self.engine.cfg.setup_done = true;
+                self.engine.settings_changed();
+                ctl::STATUS.lock().unwrap().setup_done = true;
+                config::log("configuration du premier lancement terminée");
+            }
+            "setup-again" => {
+                self.engine.cfg.setup_done = false;
+                self.engine.settings_changed();
+                ctl::STATUS.lock().unwrap().setup_done = false;
+                platform::open_settings();
+            }
+            _ if cmd.starts_with("lang=") => {
+                let l = &cmd[5..];
+                if matches!(l, "auto" | "en" | "fr" | "es" | "de" | "pt" | "it") {
+                    self.engine.cfg.lang = l.into();
+                    self.engine.settings_changed();
+                    ctl::STATUS.lock().unwrap().lang = l.into();
+                    crate::i18n::set_lang(l);
+                    if let Some(t) = self.tray.as_mut() {
+                        t.relabel();
+                    }
+                    self.engine.mark_status_dirty();
+                }
+            }
+            _ if cmd.starts_with("peer-add=") => {
+                let code = crate::proto::normalize_code(&cmd["peer-add=".len()..]);
+                ctl::STATUS.lock().unwrap().pair_msg = if code.len() != 8 {
+                    crate::i18n::tr("Erreur : le code fait 8 caractères (ex. ABCD-EFGH).").into()
+                } else if code == crate::proto::normalize_code(&self.engine.cfg.code) {
+                    crate::i18n::tr("Erreur : c'est le code de cet ordinateur. Tape celui affiché sur l'autre.").into()
+                } else {
+                    let e = self.engine.cfg.add_peer(&code, "", None);
+                    self.engine.settings_changed();
+                    config::log(&format!("code ajouté à la main, placé à {e:?}"));
+                    crate::i18n::tr("Code enregistré : connexion en cours…").into()
+                };
+            }
+            _ if cmd.starts_with("peer-edge=") => {
+                if let Some((code, edge)) = cmd["peer-edge=".len()..].split_once('|') {
+                    if let Some(edge) = crate::detect::Edge::parse(edge) {
+                        self.engine.cfg.set_peer_edge(code, edge);
+                        self.engine.settings_changed();
+                        // Prévenir l'ordinateur concerné (et celui qui a échangé de bord).
+                        let online: Vec<(u64, String)> =
+                            self.engine.peers().iter().filter_map(|p| p.code.clone().map(|c| (p.id, c))).collect();
+                        for (id, c) in online {
+                            self.introduce(id, &c, true);
+                        }
+                    }
+                }
+            }
+            _ if cmd.starts_with("peer-forget=") => {
+                let code = &cmd["peer-forget=".len()..];
+                self.engine.cfg.remove_peer(code);
+                self.engine.settings_changed();
+                config::log("ordinateur oublié");
+            }
             _ if cmd.starts_with("pair-request=") => {
                 let id = cmd["pair-request=".len()..].parse::<u64>().ok();
                 let name = id.and_then(|id| self.engine.net.as_ref().and_then(|n| n.request_pair(id)));
                 ctl::STATUS.lock().unwrap().pair_msg = match name {
-                    Some(n) => format!("Demande envoyée à {n} : accepte sur cet ordinateur-là."),
-                    None => "Appareil introuvable : réessaie.".into(),
+                    Some(n) => crate::i18n::trf("Demande envoyée à {} : accepte sur cet ordinateur-là.", &[&n]),
+                    None => crate::i18n::tr("Appareil introuvable : réessaie.").into(),
                 };
             }
             "autostart=1" | "autostart=0" => {

@@ -1,0 +1,195 @@
+fr	en	es	de	pt	it
+Recherche d'un appareil…	Looking for a device…	Buscando un dispositivo…	Suche nach einem Gerät…	Procurando um dispositivo…	Ricerca di un dispositivo…
+Mettre en pause	Pause	Pausar	Pausieren	Pausar	Metti in pausa
+Réglages…	Settings…	Ajustes…	Einstellungen…	Configurações…	Impostazioni…
+Quitter Traverse	Quit Traverse	Salir de Traverse	Traverse beenden	Sair do Traverse	Esci da Traverse
+Réactiver Traverse	Resume Traverse	Reactivar Traverse	Traverse fortsetzen	Reativar o Traverse	Riattiva Traverse
+Impossible : {}	Failed: {}	Error: {}	Fehlgeschlagen: {}	Falhou: {}	Impossibile: {}
+Autorise Traverse : Réglages › Confidentialité › Accessibilité	Allow Traverse: Settings › Privacy › Accessibility	Permite Traverse: Ajustes › Privacidad › Accesibilidad	Traverse erlauben: Einstellungen › Datenschutz › Bedienungshilfen	Permita o Traverse: Ajustes › Privacidade › Acessibilidade	Consenti Traverse: Impostazioni › Privacy › Accessibilità
+« {} » veut se connecter à cet ordinateur avec Traverse.\n\nAccepter ?	“{}” wants to connect to this computer with Traverse.\n\nAccept?	«{}» quiere conectarse a este ordenador con Traverse.\n\n¿Aceptar?	„{}“ möchte sich mit Traverse mit diesem Computer verbinden.\n\nAnnehmen?	“{}” quer se conectar a este computador com o Traverse.\n\nAceitar?	«{}» vuole connettersi a questo computer con Traverse.\n\nAccettare?
+Connecté à {}	Connected to {}	Conectado a {}	Verbunden mit {}	Conectado a {}	Connesso a {}
+{} a refusé la connexion	{} declined the connection	{} rechazó la conexión	{} hat die Verbindung abgelehnt	{} recusou a conexão	{} ha rifiutato la connessione
+Erreur : le code fait 8 caractères (ex. ABCD-EFGH).	Error: the code has 8 characters (e.g. ABCD-EFGH).	Error: el código tiene 8 caracteres (p. ej. ABCD-EFGH).	Fehler: Der Code hat 8 Zeichen (z. B. ABCD-EFGH).	Erro: o código tem 8 caracteres (ex. ABCD-EFGH).	Errore: il codice ha 8 caratteri (es. ABCD-EFGH).
+Erreur : c'est le code de cet ordinateur. Tape celui affiché sur l'autre.	Error: that's this computer's code. Type the one shown on the other computer.	Error: es el código de este ordenador. Escribe el que aparece en el otro.	Fehler: Das ist der Code dieses Computers. Gib den Code ein, der auf dem anderen angezeigt wird.	Erro: esse é o código deste computador. Digite o que aparece no outro.	Errore: è il codice di questo computer. Digita quello mostrato sull'altro.
+Code enregistré : connexion en cours…	Code saved: connecting…	Código guardado: conectando…	Code gespeichert: Verbindung wird hergestellt…	Código salvo: conectando…	Codice salvato: connessione in corso…
+Demande envoyée à {} : accepte sur cet ordinateur-là.	Request sent to {}: accept on that computer.	Solicitud enviada a {}: acéptala en ese ordenador.	Anfrage an {} gesendet: Bestätige sie auf diesem Computer.	Pedido enviado para {}: aceite naquele computador.	Richiesta inviata a {}: accetta su quel computer.
+Appareil introuvable : réessaie.	Device not found: try again.	Dispositivo no encontrado: inténtalo de nuevo.	Gerät nicht gefunden: Versuch es erneut.	Dispositivo não encontrado: tente de novo.	Dispositivo non trovato: riprova.
+Général	General	General	Allgemein	Geral	Generali
+Appareils	Devices	Dispositivos	Geräte	Dispositivos	Dispositivi
+Passage	Switching	Cambio	Wechsel	Passagem	Passaggio
+Mise à jour	Updates	Actualizaciones	Updates	Atualizações	Aggiornamenti
+À propos	About	Acerca de	Über	Sobre	Informazioni
+Bienvenue dans Traverse	Welcome to Traverse	Bienvenido a Traverse	Willkommen bei Traverse	Bem-vindo ao Traverse	Benvenuto in Traverse
+Une souris et un clavier pour tous tes ordinateurs. Quelques réglages et c'est parti.	One mouse and keyboard for all your computers. A few settings and you're ready.	Un ratón y un teclado para todos tus ordenadores. Unos ajustes y listo.	Eine Maus und eine Tastatur für alle deine Computer. Ein paar Einstellungen und los geht's.	Um mouse e um teclado para todos os seus computadores. Alguns ajustes e pronto.	Un mouse e una tastiera per tutti i tuoi computer. Qualche impostazione e si parte.
+Langue	Language	Idioma	Sprache	Idioma	Lingua
+Automatique (langue du système)	Automatic (system language)	Automático (idioma del sistema)	Automatisch (Systemsprache)	Automático (idioma do sistema)	Automatica (lingua di sistema)
+Choisir	Choose	Elegir	Wählen	Escolher	Scegli
+Trouve ton autre ordinateur	Find your other computer	Encuentra tu otro ordenador	Finde deinen anderen Computer	Encontre seu outro computador	Trova l'altro computer
+Installe Traverse sur l'autre ordinateur (même Wi-Fi ou même box), puis clique sur Connecter et accepte là-bas.	Install Traverse on the other computer (same Wi-Fi or router), then click Connect and accept over there.	Instala Traverse en el otro ordenador (misma Wi-Fi o router), luego pulsa Conectar y acepta allí.	Installiere Traverse auf dem anderen Computer (gleiches WLAN oder gleicher Router), klicke auf Verbinden und bestätige dort.	Instale o Traverse no outro computador (mesmo Wi-Fi ou roteador), depois clique em Conectar e aceite lá.	Installa Traverse sull'altro computer (stesso Wi-Fi o router), poi clicca Connetti e accetta lì.
+Recherche…	Searching…	Buscando…	Suche…	Procurando…	Ricerca…
+Aucun autre ordinateur avec Traverse pour l'instant.	No other computer with Traverse yet.	Todavía no hay otro ordenador con Traverse.	Noch kein anderer Computer mit Traverse.	Nenhum outro computador com Traverse por enquanto.	Nessun altro computer con Traverse per ora.
+Connecté	Connected	Conectado	Verbunden	Conectado	Connesso
+Connecter	Connect	Conectar	Verbinden	Conectar	Connetti
+Code de cet ordinateur, si besoin : {}	This computer's code, if needed: {}	Código de este ordenador, si hace falta: {}	Code dieses Computers, falls nötig: {}	Código deste computador, se precisar: {}	Codice di questo computer, se serve: {}
+Où est-il ?	Where is it?	¿Dónde está?	Wo steht er?	Onde ele está?	Dov'è?
+Clique sur le côté de ton écran où se trouve chaque ordinateur. La souris passera par ce bord.	Click the side of your screen where each computer is. The mouse will cross through that edge.	Haz clic en el lado de tu pantalla donde está cada ordenador. El ratón pasará por ese borde.	Klicke auf die Seite deines Bildschirms, an der jeder Computer steht. Die Maus wechselt über diesen Rand.	Clique no lado da tela onde está cada computador. O mouse passará por essa borda.	Clicca sul lato dello schermo dove si trova ogni computer. Il mouse passerà da quel bordo.
+Aucun ordinateur connecté	No computer connected	Ningún ordenador conectado	Kein Computer verbunden	Nenhum computador conectado	Nessun computer connesso
+Tu pourras en ajouter plus tard dans Réglages › Appareils.	You can add some later in Settings › Devices.	Podrás añadirlos más tarde en Ajustes › Dispositivos.	Du kannst später welche unter Einstellungen › Geräte hinzufügen.	Você pode adicionar depois em Configurações › Dispositivos.	Potrai aggiungerli più tardi in Impostazioni › Dispositivi.
+Retour	Back	Atrás	Zurück	Voltar	Indietro
+Terminer	Finish	Terminar	Fertig	Concluir	Fine
+Passer	Skip	Omitir	Überspringen	Pular	Salta
+Suivant	Next	Siguiente	Weiter	Próximo	Avanti
+Plus tard	Later	Más tarde	Später	Mais tarde	Più tardi
+Appuie sur la nouvelle combinaison… (Échap seul pour annuler)	Press the new combination… (Esc alone to cancel)	Pulsa la nueva combinación… (solo Esc para cancelar)	Drück die neue Kombination… (nur Esc zum Abbrechen)	Pressione a nova combinação… (só Esc para cancelar)	Premi la nuova combinazione… (solo Esc per annullare)
+Depuis n'importe quel clavier : chaque ordinateur reprend sa souris.	From any keyboard: every computer gets its own mouse back.	Desde cualquier teclado: cada ordenador recupera su ratón.	Von jeder Tastatur aus: Jeder Computer bekommt seine Maus zurück.	De qualquer teclado: cada computador recupera seu mouse.	Da qualsiasi tastiera: ogni computer riprende il suo mouse.
+Touche panique	Panic key	Tecla de pánico	Notfalltaste	Tecla de pânico	Tasto panico
+Annuler	Cancel	Cancelar	Abbrechen	Cancelar	Annulla
+Modifier	Change	Cambiar	Ändern	Alterar	Modifica
+Par défaut	Default	Por defecto	Standard	Padrão	Predefinito
+Touche panique réinitialisée	Panic key reset	Tecla de pánico restablecida	Notfalltaste zurückgesetzt	Tecla de pânico redefinida	Tasto panico ripristinato
+Erreur : cette touche n'est pas prise en charge.	Error: this key isn't supported.	Error: esta tecla no es compatible.	Fehler: Diese Taste wird nicht unterstützt.	Erro: esta tecla não é suportada.	Errore: questo tasto non è supportato.
+Erreur : ajoute au moins Ctrl, Alt ou Maj à la combinaison.	Error: add at least Ctrl, Alt or Shift to the combination.	Error: añade al menos Ctrl, Alt o Mayús a la combinación.	Fehler: Füge mindestens Strg, Alt oder Umschalt hinzu.	Erro: adicione pelo menos Ctrl, Alt ou Shift à combinação.	Errore: aggiungi almeno Ctrl, Alt o Maiusc alla combinazione.
+Touche panique enregistrée	Panic key saved	Tecla de pánico guardada	Notfalltaste gespeichert	Tecla de pânico salva	Tasto panico salvato
+Traverse n'est pas lancé	Traverse isn't running	Traverse no está en marcha	Traverse läuft nicht	O Traverse não está aberto	Traverse non è in esecuzione
+Le partage souris/clavier est arrêté.	Mouse/keyboard sharing is stopped.	El uso compartido de ratón y teclado está detenido.	Das Teilen von Maus und Tastatur ist gestoppt.	O compartilhamento de mouse e teclado está parado.	La condivisione di mouse e tastiera è ferma.
+Lancer	Start	Iniciar	Starten	Iniciar	Avvia
+Souris, clavier, presse-papier… Le basculer ici le bascule aussi sur l'autre ordinateur.	Mouse, keyboard, clipboard… Switching it here switches it on the other computer too.	Ratón, teclado, portapapeles… Cambiarlo aquí también lo cambia en el otro ordenador.	Maus, Tastatur, Zwischenablage… Hier umschalten schaltet auch den anderen Computer um.	Mouse, teclado, área de transferência… Mudar aqui também muda no outro computador.	Mouse, tastiera, appunti… Cambiarlo qui lo cambia anche sull'altro computer.
+En pause : on reste connecté mais plus rien ne passe d'un ordinateur à l'autre.	Paused: still connected, but nothing goes from one computer to the other.	En pausa: sigues conectado, pero nada pasa de un ordenador a otro.	Pausiert: weiterhin verbunden, aber nichts wechselt mehr zwischen den Computern.	Em pausa: continua conectado, mas nada passa de um computador para o outro.	In pausa: resti connesso, ma niente passa da un computer all'altro.
+Traverse activé	Traverse on	Traverse activado	Traverse aktiv	Traverse ativado	Traverse attivo
+Traverse en pause	Traverse paused	Traverse en pausa	Traverse pausiert	Traverse em pausa	Traverse in pausa
+Configuration de départ	Initial setup	Configuración inicial	Ersteinrichtung	Configuração inicial	Configurazione iniziale
+Refaire les étapes du premier lancement.	Go through the first-launch steps again.	Repetir los pasos del primer inicio.	Die Schritte des ersten Starts wiederholen.	Refazer as etapas da primeira abertura.	Ripeti i passaggi del primo avvio.
+Relancer	Restart	Reiniciar	Neu starten	Reiniciar	Riavvia
+Apparence	Appearance	Apariencia	Erscheinungsbild	Aparência	Aspetto
+Système	System	Sistema	System	Sistema	Sistema
+Clair	Light	Claro	Hell	Claro	Chiaro
+Sombre	Dark	Oscuro	Dunkel	Escuro	Scuro
+Apparence enregistrée	Appearance saved	Apariencia guardada	Erscheinungsbild gespeichert	Aparência salva	Aspetto salvato
+Lancer au démarrage	Start with Windows	Iniciar con Windows	Mit Windows starten	Iniciar com o Windows	Avvia con Windows
+Traverse démarre avec l'ordinateur.	Traverse starts with the computer.	Traverse se inicia con el ordenador.	Traverse startet mit dem Computer.	O Traverse inicia com o computador.	Traverse si avvia con il computer.
+Nom de cet appareil	This device's name	Nombre de este dispositivo	Name dieses Geräts	Nome deste dispositivo	Nome di questo dispositivo
+Affiché sur l'autre ordinateur.	Shown on the other computer.	Se muestra en el otro ordenador.	Wird auf dem anderen Computer angezeigt.	Mostrado no outro computador.	Mostrato sull'altro computer.
+Nom	Name	Nombre	Name	Nome	Nome
+Nom enregistré	Name saved	Nombre guardado	Name gespeichert	Nome salvo	Nome salvato
+Presse-papier partagé	Shared clipboard	Portapapeles compartido	Gemeinsame Zwischenablage	Área de transferência compartilhada	Appunti condivisi
+Texte, images et fichiers copiés sur un ordinateur se collent sur l'autre.	Text, images and files copied on one computer can be pasted on the other.	El texto, las imágenes y los archivos copiados en un ordenador se pegan en el otro.	Auf einem Computer kopierte Texte, Bilder und Dateien lassen sich auf dem anderen einfügen.	Textos, imagens e arquivos copiados num computador podem ser colados no outro.	Testi, immagini e file copiati su un computer si incollano sull'altro.
+Presse-papier partagé activé	Shared clipboard on	Portapapeles compartido activado	Gemeinsame Zwischenablage an	Área de transferência compartilhada ativada	Appunti condivisi attivi
+Presse-papier partagé désactivé	Shared clipboard off	Portapapeles compartido desactivado	Gemeinsame Zwischenablage aus	Área de transferência compartilhada desativada	Appunti condivisi disattivati
+Verrouillage et veille synchronisés	Synced lock and sleep	Bloqueo y reposo sincronizados	Sperre und Ruhezustand synchronisiert	Bloqueio e repouso sincronizados	Blocco e stop sincronizzati
+Verrouiller ou mettre en veille un ordinateur fait pareil sur l'autre.	Locking or sleeping one computer does the same on the other.	Bloquear o suspender un ordenador hace lo mismo en el otro.	Sperren oder Ruhezustand auf einem Computer macht das Gleiche auf dem anderen.	Bloquear ou pôr um computador em repouso faz o mesmo no outro.	Bloccare o sospendere un computer fa lo stesso sull'altro.
+Synchronisation activée	Sync on	Sincronización activada	Synchronisierung an	Sincronização ativada	Sincronizzazione attiva
+Synchronisation désactivée	Sync off	Sincronización desactivada	Synchronisierung aus	Sincronização desativada	Sincronizzazione disattivata
+Glisser des fichiers	Drag files	Arrastrar archivos	Dateien ziehen	Arrastar arquivos	Trascina file
+Un fichier glissé contre le bord arrive dans Téléchargements sur l'autre ordinateur.	A file dragged against the edge lands in Downloads on the other computer.	Un archivo arrastrado contra el borde llega a Descargas en el otro ordenador.	Eine an den Rand gezogene Datei landet im Download-Ordner des anderen Computers.	Um arquivo arrastado até a borda chega em Downloads no outro computador.	Un file trascinato contro il bordo arriva in Download sull'altro computer.
+Réglage enregistré	Setting saved	Ajuste guardado	Einstellung gespeichert	Configuração salva	Impostazione salvata
+Glisser des liens	Drag links	Arrastrar enlaces	Links ziehen	Arrastar links	Trascina link
+Un lien ou le cadenas de la barre d'adresse glissé contre le bord ouvre la page sur l'autre ordinateur.	A link, or the padlock in the address bar, dragged against the edge opens the page on the other computer.	Un enlace o el candado de la barra de direcciones arrastrado contra el borde abre la página en el otro ordenador.	Ein Link oder das Schloss in der Adressleiste, an den Rand gezogen, öffnet die Seite auf dem anderen Computer.	Um link ou o cadeado da barra de endereço arrastado até a borda abre a página no outro computador.	Un link o il lucchetto della barra degli indirizzi trascinato contro il bordo apre la pagina sull'altro computer.
+État	Status	Estado	Status	Estado	Stato
+Mes ordinateurs	My computers	Mis ordenadores	Meine Computer	Meus computadores	I miei computer
+Aucun pour l'instant	None yet	Ninguno por ahora	Noch keiner	Nenhum por enquanto	Nessuno per ora
+Connecte un ordinateur de la liste ci-dessous (jusqu'à 4, un par côté de l'écran).	Connect a computer from the list below (up to 4, one per side of the screen).	Conecta un ordenador de la lista de abajo (hasta 4, uno por lado de la pantalla).	Verbinde einen Computer aus der Liste unten (bis zu 4, einer pro Bildschirmseite).	Conecte um computador da lista abaixo (até 4, um por lado da tela).	Connetti un computer dall'elenco qui sotto (fino a 4, uno per lato dello schermo).
+Connecté — choisis de quel côté de l'écran il se trouve.	Connected — choose which side of the screen it's on.	Conectado — elige en qué lado de la pantalla está.	Verbunden — wähle, auf welcher Bildschirmseite er steht.	Conectado — escolha de que lado da tela ele está.	Connesso — scegli su quale lato dello schermo si trova.
+Hors ligne	Offline	Sin conexión	Offline	Offline	Offline
+Oublier	Forget	Olvidar	Vergessen	Esquecer	Dimentica
+Gauche	Left	Izquierda	Links	Esquerda	Sinistra
+Droite	Right	Derecha	Rechts	Direita	Destra
+Haut	Top	Arriba	Oben	Em cima	Sopra
+Bas	Bottom	Abajo	Unten	Embaixo	Sotto
+Place enregistrée (aussi sur l'autre ordinateur)	Position saved (on the other computer too)	Posición guardada (también en el otro ordenador)	Position gespeichert (auch auf dem anderen Computer)	Posição salva (também no outro computador)	Posizione salvata (anche sull'altro computer)
+Ordinateur oublié	Computer forgotten	Ordenador olvidado	Computer vergessen	Computador esquecido	Computer dimenticato
+Sur ce réseau	On this network	En esta red	In diesem Netzwerk	Nesta rede	Su questa rete
+Aucun autre ordinateur trouvé	No other computer found	No se encontró ningún otro ordenador	Kein anderer Computer gefunden	Nenhum outro computador encontrado	Nessun altro computer trovato
+Lance Traverse sur l'autre ordinateur (même Wi-Fi ou même box).	Start Traverse on the other computer (same Wi-Fi or router).	Abre Traverse en el otro ordenador (misma Wi-Fi o router).	Starte Traverse auf dem anderen Computer (gleiches WLAN oder gleicher Router).	Abra o Traverse no outro computador (mesmo Wi-Fi ou roteador).	Avvia Traverse sull'altro computer (stesso Wi-Fi o router).
+{} — clique sur Connecter, puis accepte sur cet ordinateur	{} — click Connect, then accept on that computer	{} — pulsa Conectar y acepta en ese ordenador	{} — klicke auf Verbinden und bestätige auf diesem Computer	{} — clique em Conectar e aceite naquele computador	{} — clicca Connetti, poi accetta su quel computer
+Code de cet appareil	This device's code	Código de este dispositivo	Code dieses Geräts	Código deste dispositivo	Codice di questo dispositivo
+À taper sur l'autre ordinateur.	To type on the other computer.	Para escribir en el otro ordenador.	Auf dem anderen Computer eingeben.	Para digitar no outro computador.	Da digitare sull'altro computer.
+Copier	Copy	Copiar	Kopieren	Copiar	Copia
+Code copié	Code copied	Código copiado	Code kopiert	Código copiado	Codice copiato
+Nouveau code	New code	Nuevo código	Neuer Code	Novo código	Nuovo codice
+Les appareils déjà appairés devront retaper le code.	Devices already paired will need to type the code again.	Los dispositivos ya emparejados tendrán que volver a escribir el código.	Bereits gekoppelte Geräte müssen den Code neu eingeben.	Os dispositivos já pareados precisarão digitar o código de novo.	I dispositivi già associati dovranno ridigitare il codice.
+Générer	Generate	Generar	Erzeugen	Gerar	Genera
+Nouveau code généré	New code generated	Nuevo código generado	Neuer Code erzeugt	Novo código gerado	Nuovo codice generato
+Autre méthode : tape le code affiché dans ses réglages, onglet Appareils.	Other way: type the code shown in its settings, Devices tab.	Otro método: escribe el código que aparece en sus ajustes, pestaña Dispositivos.	Andere Möglichkeit: Gib den Code aus seinen Einstellungen (Tab Geräte) ein.	Outra forma: digite o código mostrado nas configurações dele, aba Dispositivos.	Altro metodo: digita il codice mostrato nelle sue impostazioni, scheda Dispositivi.
+Code d'un autre ordinateur	Another computer's code	Código de otro ordenador	Code eines anderen Computers	Código de outro computador	Codice di un altro computer
+Ajouter	Add	Añadir	Hinzufügen	Adicionar	Aggiungi
+Facultatif, si les ordinateurs ne se trouvent pas tout seuls.	Optional, if the computers don't find each other.	Opcional, si los ordenadores no se encuentran solos.	Optional, falls sich die Computer nicht von selbst finden.	Opcional, se os computadores não se encontrarem sozinhos.	Facoltativo, se i computer non si trovano da soli.
+Facultatif, si les ordinateurs ne se trouvent pas tout seuls. Cet ordinateur : {}	Optional, if the computers don't find each other. This computer: {}	Opcional, si los ordenadores no se encuentran solos. Este ordenador: {}	Optional, falls sich die Computer nicht von selbst finden. Dieser Computer: {}	Opcional, se os computadores não se encontrarem sozinhos. Este computador: {}	Facoltativo, se i computer non si trovano da soli. Questo computer: {}
+Adresse IP de l'autre appareil	Other device's IP address	Dirección IP del otro dispositivo	IP-Adresse des anderen Geräts	Endereço IP do outro dispositivo	Indirizzo IP dell'altro dispositivo
+Adresse enregistrée	Address saved	Dirección guardada	Adresse gespeichert	Endereço salvo	Indirizzo salvato
+Adresse invalide (ex. 192.168.1.20)	Invalid address (e.g. 192.168.1.20)	Dirección no válida (p. ej. 192.168.1.20)	Ungültige Adresse (z. B. 192.168.1.20)	Endereço inválido (ex. 192.168.1.20)	Indirizzo non valido (es. 192.168.1.20)
+Côté de chaque ordinateur	Side of each computer	Lado de cada ordenador	Seite jedes Computers	Lado de cada computador	Lato di ogni computer
+Se règle dans Appareils › Mes ordinateurs.	Set in Devices › My computers.	Se ajusta en Dispositivos › Mis ordenadores.	Wird unter Geräte › Meine Computer eingestellt.	Ajuste em Dispositivos › Meus computadores.	Si imposta in Dispositivi › I miei computer.
+Ouvrir	Open	Abrir	Öffnen	Abrir	Apri
+Temps de poussée	Push time	Tiempo de empuje	Druckdauer	Tempo de empurrão	Tempo di spinta
+Durée à forcer contre le bord avant de passer (0,2 à 10 s).	How long to push against the edge before switching (0.2 to 10 s).	Tiempo empujando contra el borde antes de cambiar (0,2 a 10 s).	Wie lange gegen den Rand gedrückt werden muss (0,2 bis 10 s).	Tempo empurrando contra a borda antes de passar (0,2 a 10 s).	Quanto spingere contro il bordo prima di passare (da 0,2 a 10 s).
+Durée enregistrée	Duration saved	Duración guardada	Dauer gespeichert	Duração salva	Durata salvata
+Jeux	Games	Juegos	Spiele	Jogos	Giochi
+Désactivé quand un jeu cache ou bloque la souris.	Disabled when a game hides or locks the mouse.	Desactivado cuando un juego oculta o bloquea el ratón.	Deaktiviert, wenn ein Spiel die Maus versteckt oder festhält.	Desativado quando um jogo esconde ou trava o mouse.	Disattivato quando un gioco nasconde o blocca il mouse.
+Raccourcis traduits	Translated shortcuts	Atajos traducidos	Übersetzte Tastenkürzel	Atalhos traduzidos	Scorciatoie tradotte
+Avec le clavier d'un PC sur un Mac (ou l'inverse), les raccourcis font la même chose.	Using a PC keyboard on a Mac (or the other way round), shortcuts do the same thing.	Con el teclado de un PC en un Mac (o al revés), los atajos hacen lo mismo.	Mit einer PC-Tastatur am Mac (oder umgekehrt) tun Tastenkürzel dasselbe.	Com o teclado de um PC num Mac (ou o contrário), os atalhos fazem a mesma coisa.	Con la tastiera di un PC su un Mac (o il contrario), le scorciatoie fanno la stessa cosa.
+Pas de passage en plein écran	No switching in fullscreen	Sin cambio en pantalla completa	Kein Wechsel im Vollbild	Sem passagem em tela cheia	Nessun passaggio a schermo intero
+Jeux (Roblox, Valorant…) et vidéos en plein écran : la souris ne change jamais d'ordinateur.	Fullscreen games (Roblox, Valorant…) and videos: the mouse never switches computers.	Juegos (Roblox, Valorant…) y vídeos en pantalla completa: el ratón nunca cambia de ordenador.	Spiele (Roblox, Valorant…) und Videos im Vollbild: Die Maus wechselt nie den Computer.	Jogos (Roblox, Valorant…) e vídeos em tela cheia: o mouse nunca muda de computador.	Giochi (Roblox, Valorant…) e video a schermo intero: il mouse non cambia mai computer.
+Applis exclues	Excluded apps	Apps excluidas	Ausgeschlossene Apps	Apps excluídos	App escluse
+Jamais de passage quand l'une d'elles est au premier plan. Noms séparés par des virgules.	Never switch while one of them is in front. Names separated by commas.	Nunca cambiar mientras una de ellas está en primer plano. Nombres separados por comas.	Nie wechseln, solange eine davon im Vordergrund ist. Namen durch Kommas getrennt.	Nunca passar quando um deles está em primeiro plano. Nomes separados por vírgulas.	Mai passare quando una di esse è in primo piano. Nomi separati da virgole.
+Applis exclues enregistrées	Excluded apps saved	Apps excluidas guardadas	Ausgeschlossene Apps gespeichert	Apps excluídos salvos	App escluse salvate
+Version installée	Installed version	Versión instalada	Installierte Version	Versão instalada	Versione installata
+Mises à jour automatiques	Automatic updates	Actualizaciones automáticas	Automatische Updates	Atualizações automáticas	Aggiornamenti automatici
+Vérifiées toutes les 6 heures.	Checked every 6 hours.	Se comprueban cada 6 horas.	Alle 6 Stunden geprüft.	Verificadas a cada 6 horas.	Controllati ogni 6 ore.
+Rechercher	Check now	Buscar	Jetzt prüfen	Verificar	Controlla
+Version {}	Version {}	Versión {}	Version {}	Versão {}	Versione {}
+Une souris et un clavier pour plusieurs ordinateurs. Pousse la souris contre le bord choisi : elle passe sur l'autre écran.	One mouse and keyboard for several computers. Push the mouse against the chosen edge: it moves to the other screen.	Un ratón y un teclado para varios ordenadores. Empuja el ratón contra el borde elegido: pasa a la otra pantalla.	Eine Maus und eine Tastatur für mehrere Computer. Drück die Maus gegen den gewählten Rand: Sie wechselt auf den anderen Bildschirm.	Um mouse e um teclado para vários computadores. Empurre o mouse contra a borda escolhida: ele passa para a outra tela.	Un mouse e una tastiera per più computer. Spingi il mouse contro il bordo scelto: passa all'altro schermo.
+Réglages et journal : {}	Settings and log: {}	Ajustes y registro: {}	Einstellungen und Protokoll: {}	Configurações e registro: {}	Impostazioni e registro: {}
+Cet écran	This screen	Esta pantalla	Dieser Bildschirm	Esta tela	Questo schermo
+Aucun appareil connecté	No device connected	Ningún dispositivo conectado	Kein Gerät verbunden	Nenhum dispositivo conectado	Nessun dispositivo connesso
+En pause (connecté à {})	Paused (connected to {})	En pausa (conectado a {})	Pausiert (verbunden mit {})	Em pausa (conectado a {})	In pausa (connesso a {})
+Tu pilotes {}	You're controlling {}	Estás controlando {}	Du steuerst {}	Você está controlando {}	Stai controllando {}
+Piloté par {}	Controlled by {}	Controlado por {}	Gesteuert von {}	Controlado por {}	Controllato da {}
+Désinstaller Traverse de cet ordinateur ?	Uninstall Traverse from this computer?	¿Desinstalar Traverse de este ordenador?	Traverse von diesem Computer deinstallieren?	Desinstalar o Traverse deste computador?	Disinstallare Traverse da questo computer?
+Traverse a été désinstallé.	Traverse has been uninstalled.	Traverse se ha desinstalado.	Traverse wurde deinstalliert.	O Traverse foi desinstalado.	Traverse è stato disinstallato.
+Installation impossible : {}	Installation failed: {}	No se pudo instalar: {}	Installation fehlgeschlagen: {}	Falha na instalação: {}	Installazione non riuscita: {}
+Réseau indisponible (port {} occupé ?) : {}	Network unavailable (port {} in use?): {}	Red no disponible (¿puerto {} ocupado?): {}	Netzwerk nicht verfügbar (Port {} belegt?): {}	Rede indisponível (porta {} ocupada?): {}	Rete non disponibile (porta {} occupata?): {}
+Refuser	Decline	Rechazar	Ablehnen	Recusar	Rifiuta
+Accepter	Accept	Aceptar	Annehmen	Aceitar	Accetta
+Win + Maj + S	Win + Shift + S	Win + Mayús + S	Win + Umschalt + S	Win + Shift + S	Win + Maiusc + S
+Cmd + Maj + 4	Cmd + Shift + 4	Cmd + Mayús + 4	Cmd + Umschalt + 4	Cmd + Shift + 4	Cmd + Maiusc + 4
+Impr. écran	Print Screen	Impr Pant	Druck	Print Screen	Stamp
+Cmd + Maj + 3	Cmd + Shift + 3	Cmd + Mayús + 3	Cmd + Umschalt + 3	Cmd + Shift + 3	Cmd + Maiusc + 3
+Ctrl + Maj + Échap	Ctrl + Shift + Esc	Ctrl + Mayús + Esc	Strg + Umschalt + Esc	Ctrl + Shift + Esc	Ctrl + Maiusc + Esc
+Cmd + Option + Échap	Cmd + Option + Esc	Cmd + Opción + Esc	Cmd + Wahl + Esc	Cmd + Option + Esc	Cmd + Opzione + Esc
+Cmd + Espace	Cmd + Space	Cmd + Espacio	Cmd + Leertaste	Cmd + Espaço	Cmd + Spazio
+Cmd + Option + Espace	Cmd + Option + Space	Cmd + Opción + Espacio	Cmd + Wahl + Leertaste	Cmd + Option + Espaço	Cmd + Opzione + Spazio
+Cmd + Maj + Z	Cmd + Shift + Z	Cmd + Mayús + Z	Cmd + Umschalt + Z	Cmd + Shift + Z	Cmd + Maiusc + Z
+Option + ← →	Option + ← →	Opción + ← →	Wahl + ← →	Option + ← →	Opzione + ← →
+Début / Fin	Home / End	Inicio / Fin	Pos1 / Ende	Home / End	Inizio / Fine
+Erreur : c'est le code de cet appareil. Tape celui affiché sur l'autre ordinateur.	Error: that's this device's code. Type the one shown on the other computer.	Error: es el código de este dispositivo. Escribe el que aparece en el otro ordenador.	Fehler: Das ist der Code dieses Geräts. Gib den des anderen Computers ein.	Erro: esse é o código deste dispositivo. Digite o que aparece no outro computador.	Errore: è il codice di questo dispositivo. Digita quello mostrato sull'altro computer.
+Erreur : ajoute au moins Ctrl, Option ou Maj à la combinaison.	Error: add at least Ctrl, Option or Shift to the combination.	Error: añade al menos Ctrl, Opción o Mayús a la combinación.	Fehler: Füge mindestens Ctrl, Wahl oder Umschalt hinzu.	Erro: adicione pelo menos Ctrl, Option ou Shift à combinação.	Errore: aggiungi almeno Ctrl, Opzione o Maiusc alla combinazione.
+Entrée	Return	Intro	Eingabe	Enter	Invio
+Échap	Esc	Esc	Esc	Esc	Esc
+Retour arrière	Backspace	Retroceso	Rücktaste	Backspace	Backspace
+Espace	Space	Espacio	Leertaste	Espaço	Spazio
+Début	Home	Inicio	Pos1	Home	Inizio
+Page haut	Page Up	Re Pág	Bild auf	Page Up	Pag su
+Suppr	Delete	Supr	Entf	Delete	Canc
+Fin	End	Fin	Ende	End	Fine
+Page bas	Page Down	Av Pág	Bild ab	Page Down	Pag giù
+Touche {}	Key {}	Tecla {}	Taste {}	Tecla {}	Tasto {}
+Maj	Shift	Mayús	Umschalt	Shift	Maiusc
+Option	Option	Opción	Wahl	Option	Opzione
+Ouvrir les Réglages	Open Settings	Abrir Ajustes	Einstellungen öffnen	Abrir Ajustes	Apri Impostazioni
+Autorisations	Permissions	Permisos	Berechtigungen	Permissões	Autorizzazioni
+macOS demande ton accord. Active Traverse dans les deux listes (si Traverse y est déjà, enlève-le avec − puis rajoute-le avec +).	macOS needs your OK. Turn Traverse on in both lists (if Traverse is already there, remove it with − and add it back with +).	macOS necesita tu permiso. Activa Traverse en las dos listas (si ya está, quítalo con − y vuelve a añadirlo con +).	macOS braucht deine Zustimmung. Aktiviere Traverse in beiden Listen (ist es schon drin, entferne es mit − und füge es mit + wieder hinzu).	O macOS precisa da sua permissão. Ative o Traverse nas duas listas (se já estiver lá, remova com − e adicione de novo com +).	macOS chiede il tuo consenso. Attiva Traverse in entrambe le liste (se c'è già, rimuovilo con − e aggiungilo di nuovo con +).
+Accessibilité (obligatoire)	Accessibility (required)	Accesibilidad (obligatorio)	Bedienungshilfen (erforderlich)	Acessibilidade (obrigatório)	Accessibilità (obbligatorio)
+Pour bouger la souris et taper au clavier sur ce Mac.	To move the mouse and type on this Mac.	Para mover el ratón y escribir en este Mac.	Um auf diesem Mac die Maus zu bewegen und zu tippen.	Para mover o mouse e digitar neste Mac.	Per muovere il mouse e scrivere su questo Mac.
+Enregistrement de l'écran (conseillé)	Screen Recording (recommended)	Grabación de pantalla (recomendado)	Bildschirmaufnahme (empfohlen)	Gravação de tela (recomendado)	Registrazione schermo (consigliato)
+Seulement pour l'animation de déformation au passage. Sans elle, une simple lueur s'affiche.	Only for the distortion animation when switching. Without it, a simple glow is shown.	Solo para la animación de deformación al cambiar. Sin ella, se muestra un simple brillo.	Nur für die Verzerrungsanimation beim Wechsel. Ohne sie erscheint ein einfaches Leuchten.	Só para a animação de distorção na passagem. Sem ela, aparece um brilho simples.	Solo per l'animazione di deformazione al passaggio. Senza, compare un semplice bagliore.
+Ouvrir à la connexion	Open at login	Abrir al iniciar sesión	Bei der Anmeldung öffnen	Abrir ao iniciar sessão	Apri all'accesso
+Traverse démarre avec le Mac.	Traverse starts with the Mac.	Traverse se inicia con el Mac.	Traverse startet mit dem Mac.	O Traverse inicia com o Mac.	Traverse si avvia con il Mac.
+Enregistrer	Save	Guardar	Sichern	Salvar	Salva
+Affiché sur l'autre ordinateur. Clique dans le champ pour le modifier.	Shown on the other computer. Click the field to change it.	Se muestra en el otro ordenador. Haz clic en el campo para cambiarlo.	Wird auf dem anderen Computer angezeigt. Klicke ins Feld, um ihn zu ändern.	Mostrado no outro computador. Clique no campo para alterar.	Mostrato sull'altro computer. Clicca nel campo per modificarlo.
+Aucun pour l'instant. Connecte un ordinateur de la liste ci-dessous (jusqu'à 4, un par côté de l'écran).	None yet. Connect a computer from the list below (up to 4, one per side of the screen).	Ninguno por ahora. Conecta un ordenador de la lista de abajo (hasta 4, uno por lado de la pantalla).	Noch keiner. Verbinde einen Computer aus der Liste unten (bis zu 4, einer pro Bildschirmseite).	Nenhum por enquanto. Conecte um computador da lista abaixo (até 4, um por lado da tela).	Nessuno per ora. Connetti un computer dall'elenco qui sotto (fino a 4, uno per lato dello schermo).
+Activé	On	Activado	An	Ativado	Attivo
+Effet de déformation	Distortion effect	Efecto de deformación	Verzerrungseffekt	Efeito de distorção	Effetto di deformazione
+L'écran se déforme au passage d'un ordinateur à l'autre.	The screen bends when switching from one computer to the other.	La pantalla se deforma al pasar de un ordenador a otro.	Der Bildschirm verzerrt sich beim Wechsel zwischen den Computern.	A tela se deforma ao passar de um computador para o outro.	Lo schermo si deforma passando da un computer all'altro.
+Nécessite l'autorisation « Enregistrement de l'écran » pour Traverse. Sinon, une simple lueur s'affiche.	Needs the “Screen Recording” permission for Traverse. Otherwise, a simple glow is shown.	Necesita el permiso «Grabación de pantalla» para Traverse. Si no, se muestra un simple brillo.	Benötigt die Berechtigung „Bildschirmaufnahme“ für Traverse. Sonst erscheint ein einfaches Leuchten.	Precisa da permissão “Gravação de tela” para o Traverse. Senão, aparece um brilho simples.	Richiede l'autorizzazione «Registrazione schermo» per Traverse. Altrimenti compare un semplice bagliore.
+Désactivé quand une appli cache la souris.	Disabled when an app hides the mouse.	Desactivado cuando una app oculta el ratón.	Deaktiviert, wenn eine App die Maus versteckt.	Desativado quando um app esconde o mouse.	Disattivato quando un'app nasconde il mouse.
+Raccourcis convertis	Converted shortcuts	Atajos convertidos	Umgewandelte Tastenkürzel	Atalhos convertidos	Scorciatoie convertite

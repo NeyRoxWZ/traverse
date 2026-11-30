@@ -34,6 +34,8 @@ for s in 16 32 128 256 512; do
 done
 iconutil -c icns "$ICONSET" -o build/Traverse.icns
 cp build/Traverse.icns "$APP/Contents/Resources/"; cp build/Traverse.icns "$HELPER/Contents/Resources/"
+# Traductions (même fichier que l'appli Rust).
+cp i18n/strings.tsv "$HELPER/Contents/Resources/strings.tsv"
 
 # Certificat stable si présent dans le trousseau, sinon ad-hoc.
 ID=$(security find-identity -p codesigning 2>/dev/null | awk '/Traverse Self-Signed/ {print $2; exit}')

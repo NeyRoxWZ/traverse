@@ -19,6 +19,17 @@ impl Edge {
         }
     }
 
+    pub fn name(self) -> &'static str {
+        match self {
+            Edge::Left => "left",
+            Edge::Right => "right",
+            Edge::Top => "top",
+            Edge::Bottom => "bottom",
+        }
+    }
+
+    pub const ALL: [Edge; 4] = [Edge::Right, Edge::Left, Edge::Top, Edge::Bottom];
+
     pub fn opposite(self) -> Edge {
         match self {
             Edge::Left => Edge::Right,

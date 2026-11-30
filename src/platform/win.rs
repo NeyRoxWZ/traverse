@@ -139,7 +139,7 @@ fn register_app(first_install: bool) {
 
 /// Traverse.exe --uninstall : retire tout (réglages gardés dans %APPDATA%\Traverse).
 fn uninstall() {
-    let (t, c) = (wide("Désinstaller Traverse de cet ordinateur ?"), wide("Traverse"));
+    let (t, c) = (wide(crate::i18n::tr("Désinstaller Traverse de cet ordinateur ?")), wide("Traverse"));
     let answer = unsafe { MessageBoxW(null_mut(), t.as_ptr(), c.as_ptr(), MB_YESNO | MB_ICONQUESTION | MB_TOPMOST) };
     if answer != IDYES {
         return;
@@ -162,7 +162,7 @@ fn uninstall() {
         .args(["/C", &format!("ping -n 3 127.0.0.1 >nul & rmdir /s /q \"{}\"", dir.display())])
         .creation_flags(0x0800_0000)
         .spawn();
-    message_box("Traverse a été désinstallé.");
+    message_box(crate::i18n::tr("Traverse a été désinstallé."));
 }
 
 fn install_dir() -> PathBuf {
@@ -234,7 +234,7 @@ fn ensure_installed() -> bool {
     }
     let _ = std::fs::create_dir_all(install_dir());
     if let Err(e) = std::fs::copy(&me, &target) {
-        message_box(&format!("Installation impossible : {e}"));
+        message_box(&crate::i18n::trf("Installation impossible : {}", &[&e.to_string()]));
         return true;
     }
     set_autostart(true);
@@ -685,6 +685,23 @@ pub fn ask_yes_no(message: String, done: impl FnOnce(bool) + Send + 'static) {
     });
 }
 
+/// Langue de l'interface de Windows ("fr", "en"…).
+pub fn system_language() -> String {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetUserDefaultUILanguage() -> u16;
+    }
+    match unsafe { GetUserDefaultUILanguage() } & 0x3FF {
+        0x0C => "fr",
+        0x0A => "es",
+        0x07 => "de",
+        0x16 => "pt",
+        0x10 => "it",
+        _ => "en",
+    }
+    .into()
+}
+
 /// Ouvre un lien dans le navigateur par défaut.
 pub fn open_url(url: &str) {
     let _ = std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).spawn();
@@ -975,6 +992,28 @@ impl Backend for Win {
             return Vec::new();
         }
         dnd::take_recent()
+    }
+
+    fn char_of(&self, hid: u16) -> Option<char> {
+        let scan = keymap::win_from_hid(hid)?;
+        unsafe {
+            let hkl = foreground_layout();
+            let vk = MapVirtualKeyExW(scan as u32, MAPVK_VSC_TO_VK_EX, hkl);
+            let ch = MapVirtualKeyExW(vk, MAPVK_VK_TO_CHAR, hkl) & 0x7FFF;
+            char::from_u32(ch).filter(|c| c.is_alphanumeric()).map(|c| c.to_ascii_lowercase())
+        }
+    }
+
+    fn hid_for_char(&self, c: char) -> Option<u16> {
+        unsafe {
+            let hkl = foreground_layout();
+            let r = VkKeyScanExW(c as u16, hkl);
+            if r == -1 {
+                return keymap::us_hid(c);
+            }
+            let scan = MapVirtualKeyExW((r & 0xFF) as u32, MAPVK_VK_TO_VSC, hkl);
+            keymap::hid_from_win(scan as u16).or_else(|| keymap::us_hid(c))
+        }
     }
 
     fn dragged_url(&mut self) -> Option<String> {
@@ -1573,6 +1612,12 @@ mod dnd {
 const DROP_STRIP: i32 = 6;
 const DROP_LEN: i32 = 400;
 
+/// Disposition de clavier de l'appli au premier plan.
+unsafe fn foreground_layout() -> HKL {
+    let tid = GetWindowThreadProcessId(GetForegroundWindow(), null_mut());
+    GetKeyboardLayout(tid)
+}
+
 fn left_button_down() -> bool {
     unsafe { GetAsyncKeyState(VK_LBUTTON as i32) as u16 & 0x8000 != 0 }
 }
@@ -1704,6 +1749,7 @@ pub fn main() {
         RegisterRawInputDevices(&rid, 1, size_of::<RAWINPUTDEVICE>() as u32);
 
         let cfg = Config::load();
+        crate::i18n::set_lang(&cfg.lang);
         config::log(&format!("démarrage v{} ({})", env!("CARGO_PKG_VERSION"), cfg.name));
         let tray = match Tray::new() {
             Ok(t) => Some(t),
@@ -1730,7 +1776,7 @@ pub fn main() {
                         }
                     }
                 }
-                message_box(&format!("Réseau indisponible (port UDP {} occupé ?) : {e}", crate::proto::PORT));
+                message_box(&crate::i18n::trf("Réseau indisponible (port {} occupé ?) : {}", &[&crate::proto::PORT.to_string(), &e.to_string()]));
             }
         }
 

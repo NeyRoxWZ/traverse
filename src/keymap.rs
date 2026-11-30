@@ -166,6 +166,22 @@ pub fn modifier_bit(hid: u16) -> u8 {
     }
 }
 
+/// Lettre/chiffre d'une touche sur un clavier américain (repli quand la disposition est inconnue).
+pub fn us_char(hid: u16) -> Option<char> {
+    match hid {
+        0x04..=0x1D => Some((b'a' + (hid - 0x04) as u8) as char),
+        0x1E..=0x26 => Some((b'1' + (hid - 0x1E) as u8) as char),
+        0x27 => Some('0'),
+        _ => None,
+    }
+}
+
+/// Touche qui tape ce caractère sur un clavier américain.
+pub fn us_hid(c: char) -> Option<u16> {
+    let c = c.to_ascii_lowercase();
+    (0x04..=0x27).find(|h| us_char(*h) == Some(c))
+}
+
 /// Nom lisible d'une touche (position QWERTY/AZERTY neutre : on affiche la lettre US).
 pub fn hid_name(hid: u16) -> String {
     match hid {

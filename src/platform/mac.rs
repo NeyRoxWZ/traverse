@@ -144,6 +144,62 @@ extern "C" {
     fn AXIsProcessTrusted() -> bool;
 }
 
+#[link(name = "Carbon", kind = "framework")]
+extern "C" {
+    fn TISCopyCurrentKeyboardLayoutInputSource() -> CFTypeRef;
+    fn TISGetInputSourceProperty(src: CFTypeRef, key: CFStringRef) -> CFTypeRef;
+    static kTISPropertyUnicodeKeyLayoutData: CFStringRef;
+    fn LMGetKbdType() -> u8;
+    fn UCKeyTranslate(
+        layout: *const c_void,
+        key_code: u16,
+        action: u16,
+        modifiers: u32,
+        kbd_type: u32,
+        options: u32,
+        dead_key_state: *mut u32,
+        max_len: usize,
+        actual_len: *mut usize,
+        chars: *mut u16,
+    ) -> i32;
+    fn CFDataGetBytePtr(d: CFTypeRef) -> *const u8;
+}
+
+/// Caractère tapé par une touche (code Mac) sur la disposition active.
+fn layout_char(keycode: u16) -> Option<char> {
+    unsafe {
+        let src = TISCopyCurrentKeyboardLayoutInputSource();
+        if src.is_null() {
+            return None;
+        }
+        let data = TISGetInputSourceProperty(src, kTISPropertyUnicodeKeyLayoutData);
+        let mut out = None;
+        if !data.is_null() {
+            let mut dead = 0u32;
+            let mut buf = [0u16; 4];
+            let mut len = 0usize;
+            // 3 = kUCKeyActionDisplay, 1 = sans touches mortes.
+            let r = UCKeyTranslate(
+                CFDataGetBytePtr(data) as *const c_void,
+                keycode,
+                3,
+                0,
+                LMGetKbdType() as u32,
+                1,
+                &mut dead,
+                buf.len(),
+                &mut len,
+                buf.as_mut_ptr(),
+            );
+            if r == 0 && len > 0 {
+                out = String::from_utf16_lossy(&buf[..len]).chars().next().map(|c| c.to_lowercase().next().unwrap_or(c));
+            }
+        }
+        CFRelease(src);
+        out
+    }
+}
+
 #[link(name = "IOKit", kind = "framework")]
 extern "C" {
     fn IORegisterForSystemPower(
@@ -726,22 +782,41 @@ fn watch_sleep() {
 
 /// Question Oui/Non dans une fenêtre système (sans bloquer l'appli).
 pub fn ask_yes_no(message: String, done: impl FnOnce(bool) + Send + 'static) {
+    let (no, yes) = (crate::i18n::tr("Refuser"), crate::i18n::tr("Accepter"));
     std::thread::spawn(move || {
-        // Le texte passe en argument : pas d'injection possible dans le script.
+        // Les textes passent en arguments : pas d'injection possible dans le script.
         let out = std::process::Command::new("osascript")
             .args([
                 "-e",
                 "on run argv",
                 "-e",
-                "display dialog (item 1 of argv) with title \"Traverse\" buttons {\"Refuser\", \"Accepter\"} default button \"Accepter\" giving up after 60",
+                "display dialog (item 1 of argv) with title \"Traverse\" buttons {item 2 of argv, item 3 of argv} default button (item 3 of argv) giving up after 60",
                 "-e",
                 "end run",
                 &message,
+                no,
+                yes,
             ])
             .output();
-        let yes = out.map(|o| String::from_utf8_lossy(&o.stdout).contains("Accepter")).unwrap_or(false);
-        done(yes);
+        let reply = out.map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
+        done(reply.contains(&format!("button returned:{yes}")));
     });
+}
+
+/// Langue préférée de l'utilisateur ("fr", "en"…).
+pub fn system_language() -> String {
+    objc2::rc::autoreleasepool(|_| unsafe {
+        let langs: *mut AnyObject = msg_send![class!(NSLocale), preferredLanguages];
+        if langs.is_null() {
+            return "en".into();
+        }
+        let n: usize = msg_send![langs, count];
+        if n == 0 {
+            return "en".into();
+        }
+        let first: *mut AnyObject = msg_send![langs, objectAtIndex: 0usize];
+        nsstring_to(first).map(|s| s.chars().take(2).collect()).unwrap_or_else(|| "en".into())
+    })
 }
 
 /// Ouvre un lien dans le navigateur par défaut.
@@ -872,6 +947,14 @@ impl Backend for Mac {
             return Vec::new();
         }
         objc2::rc::autoreleasepool(|_| unsafe { pasteboard_files(drag_pasteboard()) })
+    }
+
+    fn char_of(&self, hid: u16) -> Option<char> {
+        keymap::mac_from_hid(hid).and_then(layout_char).filter(|c| c.is_alphanumeric()).or_else(|| keymap::us_char(hid))
+    }
+
+    fn hid_for_char(&self, c: char) -> Option<u16> {
+        (0x04..=0x27u16).find(|h| self.char_of(*h) == Some(c)).or_else(|| keymap::us_hid(c))
     }
 
     fn dragged_url(&mut self) -> Option<String> {
@@ -1259,6 +1342,7 @@ pub fn main() {
         let _: bool = msg_send![app, setActivationPolicy: 1isize]; // pas d'icône dans le Dock
 
         let cfg = Config::load();
+        crate::i18n::set_lang(&cfg.lang);
         config::log(&format!("démarrage v{} ({})", env!("CARGO_PKG_VERSION"), cfg.name));
         if first_run {
             set_autostart(true);
@@ -1334,7 +1418,7 @@ pub fn main() {
         if !install_tap() {
             config::log("en attente de la permission Accessibilité");
             if let Some(Some(t)) = with_rt(|rt| rt.tray.as_mut().map(|t| t as *mut Tray)) {
-                (*t).set_status("Autorise Traverse : Réglages › Confidentialité › Accessibilité", crate::ui::Light::Off);
+                (*t).set_status(crate::i18n::tr("Autorise Traverse : Réglages › Confidentialité › Accessibilité"), crate::ui::Light::Off);
             }
             let timer = CFRunLoopTimerCreate(null(), CFAbsoluteTimeGetCurrent() + 2.0, 2.0, 0, 0, retry_tap, null_mut());
             CFRunLoopAddTimer(CFRunLoopGetMain(), timer, kCFRunLoopCommonModes);
@@ -1386,6 +1470,9 @@ mod tests {
         let idle = super::idle_secs();
         let locked = super::screen_locked();
         println!("inactif {idle:.1} s, verrouillé {locked:?}, plein écran {}", super::frontmost_fullscreen());
+        let q = crate::keymap::mac_from_hid(0x14).and_then(super::layout_char);
+        let a = crate::keymap::mac_from_hid(0x04).and_then(super::layout_char);
+        println!("touche US Q → {q:?}, touche US A → {a:?}");
         assert!(idle >= 0.0 && locked.is_some());
     }
 }

@@ -101,6 +101,10 @@ pub enum Msg {
     Enabled(bool),
     /// Lien glissé jusqu'au bord : à ouvrir dans le navigateur.
     OpenUrl(String),
+    /// "Je te connais : voici mon code, et tu es derrière mon bord `edge`."
+    /// Le destinataire m'ajoute derrière son bord opposé ; si `update`, il me replace
+    /// même s'il me connaissait déjà (réglage fait par l'utilisateur).
+    Introduce { edge: Edge, update: bool, code: String, name: String },
 }
 
 impl Msg {
@@ -155,6 +159,15 @@ impl Msg {
                 out.push(12);
                 out.extend_from_slice(url.as_bytes());
             }
+            Msg::Introduce { edge, update, ref code, ref name } => {
+                out.push(13);
+                out.push(edge_to_u8(edge) | if update { 0x80 } else { 0 });
+                let c = code.as_bytes();
+                out.push(c.len().min(32) as u8);
+                out.extend_from_slice(&c[..c.len().min(32)]);
+                let n = name.as_bytes();
+                out.extend_from_slice(&n[..n.len().min(64)]);
+            }
         }
     }
 
@@ -175,6 +188,14 @@ impl Msg {
             10 => Msg::Sleep,
             11 => Msg::Enabled(*r.first()? != 0),
             12 => Msg::OpenUrl(String::from_utf8(r.to_vec()).ok()?),
+            13 => {
+                let e = *r.first()?;
+                let edge = edge_from_u8(e & 0x7F)?;
+                let len = *r.get(1)? as usize;
+                let code = String::from_utf8(r.get(2..2 + len)?.to_vec()).ok()?;
+                let name = String::from_utf8_lossy(r.get(2 + len..)?).into_owned();
+                Msg::Introduce { edge, update: e & 0x80 != 0, code, name }
+            }
             _ => return None,
         })
     }
@@ -399,6 +420,8 @@ mod tests {
             Msg::Sleep,
             Msg::Enabled(false),
             Msg::OpenUrl("https://youtu.be/x?t=42".into()),
+            Msg::Introduce { edge: Edge::Left, update: true, code: "ABCD-EFGH".into(), name: "PC de Léo".into() },
+            Msg::Introduce { edge: Edge::Bottom, update: false, code: "WXYZ-2345".into(), name: String::new() },
         ];
         for (i, m) in msgs.iter().enumerate() {
             let p = encode_data(&c, 42, [1, 2, 3, 4], i as u64, m);
