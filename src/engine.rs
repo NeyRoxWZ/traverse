@@ -347,6 +347,11 @@ impl Engine {
         }
     }
 
+    /// Anti-veille : toujours si l'option est cochée, sinon seulement quand on est piloté.
+    pub fn apply_awake(&self, b: &mut dyn Backend) {
+        b.keep_awake(self.cfg.never_sleep || self.mode == Mode::Receiving);
+    }
+
     /// Relâche chez l'ordinateur piloté tout ce qu'on y a enfoncé (touches, boutons).
     pub fn release_remote(&mut self) {
         if self.mode != Mode::Sending {
@@ -746,7 +751,7 @@ impl Engine {
 
     fn end_receiving(&mut self, b: &mut dyn Backend) {
         self.release_all(b);
-        b.keep_awake(false);
+        b.keep_awake(self.cfg.never_sleep);
         self.mode = Mode::Idle;
         self.controller = None;
         self.pressure.reset();

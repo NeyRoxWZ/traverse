@@ -51,6 +51,7 @@ Traverse is a small native app (a few MB, ~0% CPU at rest) that does exactly tha
 | 🖱️ **Shared mouse & keyboard** | Up to **4 computers**, one per side of the screen (a Mac on the left, a PC in the middle, a Mac on the right…). |
 | 📋 **Shared clipboard** | Text, images (screenshots included), files and whole folders. Copy here, paste there. |
 | 📁 **Drag & drop files** | Drag a file against the edge and it lands on the other computer, in the folder you chose. |
+| 📤 **Send files, LocalSend-style** | *Send files…* from the menu-bar/tray icon, or right-click › *Send to › Traverse* in Windows Explorer. Any file, any name, any size, several at once. |
 | 🔗 **Drag links** | Drag a link (or the padlock in the address bar) across: it opens in the other computer's browser. |
 | ⌨️ **Translated shortcuts** | Windows and Mac shortcuts do the same thing on the other system, respecting your keyboard layout. |
 | 🔒 **Synced lock & sleep** | Lock or sleep one computer and the others follow. Automatic idle locks are never forwarded. |
@@ -59,6 +60,7 @@ Traverse is a small native app (a few MB, ~0% CPU at rest) that does exactly tha
 | 🤝 **Pair in one click** | Computers on your network show up automatically: click **Connect**, accept on the other one. No code to type. |
 | 🚨 **Panic key** | Ctrl+Alt+Esc (customizable) gives every computer its own mouse back, instantly. |
 | 🌍 **6 languages** | English, Français, Español, Deutsch, Português, Italiano. Follows your system language. |
+| ☕ **Never sleep** | Optionally keep a computer awake with its screen on. A controlled computer never sleeps while you use it. |
 | 🔄 **Automatic updates** | SHA-256 verified, and never applied while you're controlling another computer. |
 
 Every feature has its own switch in the settings.

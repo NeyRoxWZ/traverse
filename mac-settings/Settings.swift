@@ -68,6 +68,7 @@ final class Model: ObservableObject {
     @Published var dropFiles = true
     @Published var dropLinks = true
     @Published var shortcuts = true
+    @Published var neverSleep = false
     @Published var dropDir = ""
     @Published var dropDirShown = ""
     @Published var setupDone = true
@@ -113,6 +114,7 @@ final class Model: ObservableObject {
         dropFiles = (values["drop_files"] ?? "1") != "0"
         dropLinks = (values["drop_links"] ?? "1") != "0"
         shortcuts = (values["shortcuts"] ?? "1") != "0"
+        neverSleep = (values["never_sleep"] ?? "0") == "1"
         dropDir = values["drop_dir"] ?? ""
     }
 
@@ -132,8 +134,9 @@ final class Model: ObservableObject {
         values["drop_files"] = dropFiles ? "1" : "0"
         values["drop_links"] = dropLinks ? "1" : "0"
         values["shortcuts"] = shortcuts ? "1" : "0"
+        values["never_sleep"] = neverSleep ? "1" : "0"
         values["drop_dir"] = dropDir
-        let order = ["id", "name", "code", "pair", "edge", "hold", "theme", "panic", "enabled", "clipboard", "lock_sync", "peer_ip", "exclude", "block_fullscreen", "drop_files", "drop_links", "shortcuts", "drop_dir"]
+        let order = ["id", "name", "code", "pair", "edge", "hold", "theme", "panic", "enabled", "clipboard", "lock_sync", "peer_ip", "exclude", "block_fullscreen", "drop_files", "drop_links", "shortcuts", "drop_dir", "never_sleep"]
         // Clés connues dans l'ordre, puis celles ajoutées par une version plus récente.
         let keys = order + values.keys.filter { !order.contains($0) }.sorted()
         let text = (keys.compactMap { k in values[k].map { "\(k)=\($0)" } } + peerLines).joined(separator: "\n") + "\n"
@@ -143,8 +146,23 @@ final class Model: ObservableObject {
         show(message)
     }
 
+    private var polling = false
+
+    /// Demande l'état à l'appli en arrière-plan (la fenêtre ne se fige jamais).
     func poll() {
-        guard let reply = control("status", wantReply: true) else {
+        if polling { return }
+        polling = true
+        DispatchQueue.global(qos: .userInitiated).async {
+            let reply = control("status", wantReply: true)
+            DispatchQueue.main.async {
+                self.polling = false
+                self.apply(reply)
+            }
+        }
+    }
+
+    private func apply(_ reply: String?) {
+        guard let reply = reply else {
             running = false
             return
         }
@@ -784,6 +802,10 @@ struct ContentView: View {
                 Toggle(isOn: Binding(get: { m.lockSync }, set: { m.lockSync = $0; m.save($0 ? T("Synchronisation activée") : T("Synchronisation désactivée")) })) {
                     Text(T("Verrouillage et veille synchronisés"))
                     Text(T("Verrouiller ou mettre en veille un ordinateur fait pareil sur l'autre."))
+                }
+                Toggle(isOn: Binding(get: { m.neverSleep }, set: { m.neverSleep = $0; m.save(T("Réglage enregistré")) })) {
+                    Text(T("Ne jamais mettre en veille"))
+                    Text(T("Cet ordinateur ne se met plus en veille et l'écran ne s'éteint plus tout seul."))
                 }
                 Toggle(isOn: Binding(get: { m.dropFiles }, set: { m.dropFiles = $0; m.save(T("Réglage enregistré")) })) {
                     Text(T("Glisser des fichiers"))

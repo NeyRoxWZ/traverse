@@ -557,6 +557,28 @@ mod clip {
                 }
             }
         }
+        // Pièces jointes Outlook copiées, fichiers d'un ZIP… : fichiers "virtuels".
+        unsafe {
+            let name: Vec<u16> = "FileGroupDescriptorW".encode_utf16().chain(Some(0)).collect();
+            if IsClipboardFormatAvailable(RegisterClipboardFormatW(name.as_ptr())) != 0 {
+                #[link(name = "ole32")]
+                extern "system" {
+                    fn OleInitialize(reserved: *mut core::ffi::c_void) -> i32;
+                }
+                OleInitialize(std::ptr::null_mut());
+                let mut obj: *mut core::ffi::c_void = std::ptr::null_mut();
+                if super::dnd::OleGetClipboard(&mut obj) >= 0 && !obj.is_null() {
+                    let files = super::dnd::virtual_files(obj);
+                    // IDataObject::Release (3e entrée de la table).
+                    let vt = *(obj as *const *const [usize; 3]);
+                    let release: unsafe extern "system" fn(*mut core::ffi::c_void) -> u32 = std::mem::transmute((*vt)[2]);
+                    release(obj);
+                    if !files.is_empty() {
+                        return Some(Clip::Files(files));
+                    }
+                }
+            }
+        }
         if let Some(t) = text().filter(|t| !t.is_empty()) {
             return Some(Clip::Text(t));
         }
@@ -1509,6 +1531,7 @@ mod dnd {
 
     #[link(name = "ole32")]
     extern "system" {
+        pub(super) fn OleGetClipboard(data: *mut *mut c_void) -> HRESULT;
         fn OleInitialize(reserved: *mut c_void) -> HRESULT;
         fn RegisterDragDrop(hwnd: HWND, target: *mut c_void) -> HRESULT;
         fn ReleaseStgMedium(m: *mut StgMedium);
@@ -1587,6 +1610,117 @@ mod dnd {
     }
 
     /// Texte d'un format du glisser (UTF-16 si `wide`), ou rien.
+    unsafe fn reg_format(n: &str) -> u16 {
+        use windows_sys::Win32::System::DataExchange::RegisterClipboardFormatW;
+        let w: Vec<u16> = n.encode_utf16().chain(Some(0)).collect();
+        RegisterClipboardFormatW(w.as_ptr()) as u16
+    }
+
+    #[repr(C)]
+    struct StreamVtbl {
+        qi: usize,
+        add_ref: usize,
+        release: unsafe extern "system" fn(*mut c_void) -> u32,
+        read: unsafe extern "system" fn(*mut c_void, *mut c_void, u32, *mut u32) -> HRESULT,
+    }
+
+    /// Fichiers "virtuels" (pièces jointes Outlook, fichiers dans un ZIP, téléphone…) : ils
+    /// n'existent pas sur le disque, l'appli d'origine les fournit (FileGroupDescriptorW +
+    /// FileContents). On les écrit dans un dossier temporaire pour les envoyer comme les autres.
+    pub(super) unsafe fn virtual_files(data: *mut c_void) -> Vec<PathBuf> {
+        let mut out = Vec::new();
+        if data.is_null() {
+            return out;
+        }
+        let vtbl = *(data as *const *const DataObjectVtbl);
+        let (cf_desc, cf_contents) = (reg_format("FileGroupDescriptorW"), reg_format("FileContents"));
+        let fmt = FormatEtc { cf: cf_desc, ptd: std::ptr::null_mut(), aspect: 1, lindex: -1, tymed: 1 };
+        let mut med = StgMedium { tymed: 0, data: std::ptr::null_mut(), release: std::ptr::null_mut() };
+        if ((*vtbl).get_data)(data, &fmt, &mut med) != S_OK {
+            return out;
+        }
+        let desc = if med.tymed == 1 && !med.data.is_null() { global_bytes(med.data) } else { Vec::new() };
+        ReleaseStgMedium(&mut med);
+        let count = desc.get(..4).map(|b| u32::from_le_bytes(b.try_into().unwrap()) as usize).unwrap_or(0);
+        // Dossier temporaire (les 10 derniers gardés).
+        let base = crate::config::dir().join("virtual");
+        if let Ok(rd) = std::fs::read_dir(&base) {
+            let mut dirs: Vec<PathBuf> = rd.flatten().map(|e| e.path()).collect();
+            dirs.sort();
+            let n = dirs.len();
+            for d in dirs.into_iter().take(n.saturating_sub(10)) {
+                let _ = std::fs::remove_dir_all(d);
+            }
+        }
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis();
+        let dest = base.join(format!("{stamp:015}"));
+        let mut total: u64 = 0;
+        for i in 0..count.min(1000) {
+            // FILEDESCRIPTORW : 592 octets ; attributs à +36, taille à +64/+68, nom à +72.
+            let Some(fd) = desc.get(4 + i * 592..4 + (i + 1) * 592) else { break };
+            let attrs = u32::from_le_bytes(fd[36..40].try_into().unwrap());
+            let size = (u32::from_le_bytes(fd[64..68].try_into().unwrap()) as u64) << 32 | u32::from_le_bytes(fd[68..72].try_into().unwrap()) as u64;
+            let name: Vec<u16> = fd[72..592].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|c| *c != 0).collect();
+            let name = String::from_utf16_lossy(&name);
+            let parts: Vec<String> =
+                name.split(['\\', '/']).filter(|c| !c.is_empty() && *c != "." && *c != "..").map(crate::bulk::portable_name).collect();
+            if parts.is_empty() {
+                continue;
+            }
+            let path = parts.iter().fold(dest.clone(), |p, c| p.join(c));
+            let top = dest.join(&parts[0]);
+            if !out.contains(&top) {
+                out.push(top);
+            }
+            if attrs & 0x10 != 0 {
+                let _ = std::fs::create_dir_all(&path);
+                continue;
+            }
+            total += size;
+            if total > 500 << 20 {
+                crate::config::log("fichiers virtuels trop gros (> 500 Mo) : arrêt");
+                break;
+            }
+            if let Some(parent) = path.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            // Contenu : HGLOBAL (1) ou IStream (4).
+            let fmt = FormatEtc { cf: cf_contents, ptd: std::ptr::null_mut(), aspect: 1, lindex: i as i32, tymed: 1 | 4 };
+            let mut med = StgMedium { tymed: 0, data: std::ptr::null_mut(), release: std::ptr::null_mut() };
+            if ((*vtbl).get_data)(data, &fmt, &mut med) != S_OK {
+                continue;
+            }
+            let mut bytes = Vec::new();
+            if med.tymed == 1 && !med.data.is_null() {
+                bytes = global_bytes(med.data);
+                if size > 0 && (bytes.len() as u64) > size {
+                    bytes.truncate(size as usize);
+                }
+            } else if med.tymed == 4 && !med.data.is_null() {
+                let stream = med.data;
+                let svt = *(stream as *const *const StreamVtbl);
+                let mut buf = vec![0u8; 1 << 20];
+                loop {
+                    let mut n = 0u32;
+                    let r = ((*svt).read)(stream, buf.as_mut_ptr() as *mut c_void, buf.len() as u32, &mut n);
+                    if n == 0 || r < 0 {
+                        break;
+                    }
+                    bytes.extend_from_slice(&buf[..n as usize]);
+                    if bytes.len() as u64 > 500 << 20 {
+                        break;
+                    }
+                }
+            }
+            ReleaseStgMedium(&mut med);
+            let _ = std::fs::write(&path, &bytes);
+        }
+        if !out.is_empty() {
+            crate::config::log(&format!("{} élément(s) virtuel(s) préparé(s) pour l'envoi", out.len()));
+        }
+        out
+    }
+
     unsafe fn text_of(data: *mut c_void, cf: u16, wide: bool) -> Option<String> {
         let vtbl = *(data as *const *const DataObjectVtbl);
         let fmt = FormatEtc { cf, ptd: std::ptr::null_mut(), aspect: 1, lindex: -1, tymed: 1 };
@@ -1680,7 +1814,10 @@ mod dnd {
     }
 
     unsafe extern "system" fn drag_enter(_this: *mut Target, data: *mut c_void, _keys: u32, _pt: Pt, effect: *mut u32) -> HRESULT {
-        let files = files_of(data);
+        let mut files = files_of(data);
+        if files.is_empty() {
+            files = virtual_files(data);
+        }
         let url = if files.is_empty() { url_of(data) } else { None };
         let has = !files.is_empty() || url.is_some();
         *FILES.lock().unwrap() = (!files.is_empty()).then(|| (Instant::now(), files));

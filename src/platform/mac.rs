@@ -853,6 +853,38 @@ pub fn pick_files(done: impl FnOnce(Vec<PathBuf>) + Send + 'static) {
     done(paths);
 }
 
+/// Bascule Verr. Maj (comme la touche physique).
+fn toggle_caps_lock() {
+    #[link(name = "IOKit", kind = "framework")]
+    extern "C" {
+        fn IOServiceMatching(name: *const c_char) -> CFTypeRef;
+        fn IOServiceGetMatchingService(main_port: u32, matching: CFTypeRef) -> u32;
+        fn IOServiceOpen(service: u32, task: u32, kind: u32, connect: *mut u32) -> i32;
+        fn IOServiceClose(connect: u32) -> i32;
+        fn IOObjectRelease(obj: u32) -> i32;
+        fn IOHIDGetModifierLockState(connect: u32, selector: i32, state: *mut bool) -> i32;
+        fn IOHIDSetModifierLockState(connect: u32, selector: i32, state: bool) -> i32;
+    }
+    extern "C" {
+        static mach_task_self_: u32;
+    }
+    unsafe {
+        let service = IOServiceGetMatchingService(0, IOServiceMatching(c"IOHIDSystem".as_ptr()));
+        if service == 0 {
+            return;
+        }
+        let mut conn = 0u32;
+        // 1 = kIOHIDParamConnectType ; sélecteur 1 = kIOHIDCapsLockState.
+        if IOServiceOpen(service, mach_task_self_, 1, &mut conn) == 0 {
+            let mut on = false;
+            IOHIDGetModifierLockState(conn, 1, &mut on);
+            IOHIDSetModifierLockState(conn, 1, !on);
+            IOServiceClose(conn);
+        }
+        IOObjectRelease(service);
+    }
+}
+
 /// Notification système.
 pub fn notify(text: &str) {
     let _ = std::process::Command::new("osascript")
@@ -1002,7 +1034,7 @@ impl Backend for Mac {
             if on && self.awake == 0 {
                 let mut id = 0u32;
                 // Ordinateur piloté : ni veille, ni écran qui s'éteint.
-                if IOPMAssertionCreateWithName(cfstr("PreventUserIdleDisplaySleep"), 255, cfstr("Traverse : piloté par un autre ordinateur"), &mut id) == 0 {
+                if IOPMAssertionCreateWithName(cfstr("PreventUserIdleDisplaySleep"), 255, cfstr("Traverse"), &mut id) == 0 {
                     self.awake = id;
                 }
             } else if !on && self.awake != 0 {
@@ -1182,6 +1214,13 @@ impl Backend for Mac {
 
     fn inject_key(&mut self, hid: u16, down: bool) {
         let Some(vk) = keymap::mac_from_hid(hid) else { return };
+        if vk == 0x39 {
+            // Verr. Maj : un évènement clavier simulé ne l'active pas ; on bascule le verrou.
+            if down {
+                toggle_caps_lock();
+            }
+            return;
+        }
         let modifier = modifier_bits(vk);
         if let Some((bit, _)) = modifier {
             if down {
@@ -1637,6 +1676,15 @@ mod tests {
         if let Some(c) = saved {
             super::clipboard_write(&c);
         }
+    }
+
+    #[test]
+    #[ignore]
+    fn verr_maj_bascule_et_revient() {
+        // Deux bascules : on revient à l'état de départ.
+        super::toggle_caps_lock();
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        super::toggle_caps_lock();
     }
 
     #[test]

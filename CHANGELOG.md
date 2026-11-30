@@ -2,6 +2,12 @@
 
 All notable changes to Traverse. Versions follow [semantic versioning](https://semver.org).
 
+## 0.6.5
+- **Never sleep** option (Settings › General): the computer no longer sleeps and the screen no longer turns off on its own.
+- Windows: Outlook attachments, files inside a ZIP and other "virtual" files can be dragged or copied to the other computer.
+- Mac: Caps Lock typed from the other computer now toggles properly.
+- Mac settings window never freezes while waiting for the app.
+
 ## 0.6.4
 Reliability release, after a full Mac/Windows audit.
 - **No more random cut-offs**: computers exchange a heartbeat during a session, a short Wi-Fi hiccup (up to 8 s) no longer ends it, the "I'm coming" message is re-sent if lost, and a session that really stops is closed cleanly on both sides (all keys and buttons released).

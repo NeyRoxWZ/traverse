@@ -28,6 +28,7 @@ pub fn start_control() {
     start_clipboard_sync();
     platform::with_rt(|rt| {
         let on = rt.engine.cfg.enabled;
+        rt.engine.apply_awake(&mut rt.backend);
         {
             let mut st = ctl::STATUS.lock().unwrap();
             st.enabled = on;
@@ -606,8 +607,13 @@ impl<B: Backend> Runtime<B> {
                 cfg.lang = lang;
                 cfg.last_version = env!("CARGO_PKG_VERSION").into();
                 bulk::set_drop_dir(&cfg.drop_dir);
+                let awake_changed = cfg.never_sleep != self.engine.cfg.never_sleep;
                 self.engine.cfg = cfg;
                 self.engine.settings_changed();
+                if awake_changed {
+                    self.engine.apply_awake(&mut self.backend);
+                    config::log(if self.engine.cfg.never_sleep { "anti-veille activé" } else { "anti-veille désactivé" });
+                }
                 config::log("réglages rechargés");
             }
             "update" => check_update_in_background(),

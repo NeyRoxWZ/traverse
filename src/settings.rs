@@ -798,6 +798,15 @@ impl Settings {
                         self.save(if self.cfg.lock_sync { tr("Synchronisation activée") } else { tr("Synchronisation désactivée") });
                     }
                     separator(ui, p);
+                    let mut flip_awake = false;
+                    row(ui, p, tr("Ne jamais mettre en veille"), Some(tr("Cet ordinateur ne se met plus en veille et l'écran ne s'éteint plus tout seul.")), |ui| {
+                        flip_awake = toggle(ui, p, self.cfg.never_sleep)
+                    });
+                    if flip_awake {
+                        self.cfg.never_sleep = !self.cfg.never_sleep;
+                        self.save(tr("Réglage enregistré"));
+                    }
+                    separator(ui, p);
                     let mut flip_files = false;
                     row(ui, p, tr("Glisser des fichiers"), Some(tr("Un fichier glissé contre le bord arrive dans Téléchargements sur l'autre ordinateur.")), |ui| {
                         flip_files = toggle(ui, p, self.cfg.drop_files)
