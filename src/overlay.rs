@@ -1,10 +1,14 @@
-//! Rendu logiciel de l'animation au bord de l'écran, dans un buffer BGRA prémultiplié.
+//! Animation au bord de l'écran, rendue en logiciel (BGRA prémultiplié).
+//!
+//! Avec une capture de l'écran sous la fenêtre (`src`) : l'image est réellement déformée
+//! (aspirée vers le point de sortie, onde de choc, bombement à l'arrivée).
+//! Sans capture (permission refusée sur Mac) : simple lueur.
 
 use crate::detect::Edge;
 
-/// Profondeur (perpendiculaire au bord) et longueur (le long du bord) de l'overlay, en px.
-pub const DEPTH: i32 = 110;
-pub const LEN: i32 = 440;
+/// Profondeur (perpendiculaire au bord) et longueur (le long du bord) de l'overlay, en points.
+pub const DEPTH: i32 = 260;
+pub const LEN: i32 = 520;
 
 pub fn size(edge: Edge) -> (i32, i32) {
     if edge.is_vertical() {
@@ -16,58 +20,163 @@ pub fn size(edge: Edge) -> (i32, i32) {
 
 #[derive(Clone, Copy)]
 pub enum Fx {
-    /// Jauge de poussée, p dans [0, 1].
+    /// Poussée en cours, p dans [0, 1].
     Push(f32),
-    /// Le curseur "perce" le bord et part. k = avancement [0, 1].
+    /// Le curseur perce le bord et part. k = avancement [0, 1].
     Pop(f32),
-    /// Le curseur revient par ce bord. k = avancement [0, 1].
+    /// Le curseur arrive par ce bord. k = avancement [0, 1].
     Enter(f32),
 }
 
-fn mix(a: (f32, f32, f32), b: (f32, f32, f32), t: f32) -> (f32, f32, f32) {
-    (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t, a.2 + (b.2 - a.2) * t)
+/// Paramètres d'une image.
+pub struct Frame<'a> {
+    pub w: i32,
+    pub h: i32,
+    pub edge: Edge,
+    pub fx: Fx,
+    pub t: f32,
+    /// Position du point de sortie le long du bord, relative au centre de l'overlay (px).
+    pub s0: f32,
+    /// Pixels par point (2 sur écran Retina).
+    pub scale: f32,
+    /// Capture de l'écran sous l'overlay (même taille), ou rien.
+    pub src: Option<&'a [u32]>,
 }
 
 const BLUE: (f32, f32, f32) = (70.0, 165.0, 255.0);
 const WHITE: (f32, f32, f32) = (255.0, 255.0, 255.0);
 
-/// Remplit `buf` (w*h pixels, ligne par ligne, haut en premier).
-pub fn render(buf: &mut [u32], w: i32, h: i32, edge: Edge, fx: Fx, t: f32) {
-    let half = LEN as f32 / 2.0;
-    for y in 0..h {
-        for x in 0..w {
-            // d : distance au bord, s : décalage le long du bord depuis le centre.
-            let (d, s) = match edge {
-                Edge::Right => ((w - 1 - x) as f32, y as f32 - half),
-                Edge::Left => (x as f32, y as f32 - half),
-                Edge::Bottom => ((h - 1 - y) as f32, x as f32 - half),
-                Edge::Top => (y as f32, x as f32 - half),
+fn mix(a: (f32, f32, f32), b: (f32, f32, f32), t: f32) -> (f32, f32, f32) {
+    (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t, a.2 + (b.2 - a.2) * t)
+}
+
+/// (x, y) → (distance au bord, position le long du bord depuis le centre).
+fn to_local(edge: Edge, w: i32, h: i32, x: f32, y: f32) -> (f32, f32) {
+    let (wf, hf) = (w as f32, h as f32);
+    match edge {
+        Edge::Right => (wf - 1.0 - x, y - hf / 2.0),
+        Edge::Left => (x, y - hf / 2.0),
+        Edge::Bottom => (hf - 1.0 - y, x - wf / 2.0),
+        Edge::Top => (y, x - wf / 2.0),
+    }
+}
+
+fn to_xy(edge: Edge, w: i32, h: i32, d: f32, s: f32) -> (f32, f32) {
+    let (wf, hf) = (w as f32, h as f32);
+    match edge {
+        Edge::Right => (wf - 1.0 - d, s + hf / 2.0),
+        Edge::Left => (d, s + hf / 2.0),
+        Edge::Bottom => (s + wf / 2.0, hf - 1.0 - d),
+        Edge::Top => (s + wf / 2.0, d),
+    }
+}
+
+/// Lecture bilinéaire (r, g, b) dans la capture.
+fn sample(src: &[u32], w: i32, h: i32, x: f32, y: f32) -> (f32, f32, f32) {
+    let x = x.clamp(0.0, (w - 1) as f32);
+    let y = y.clamp(0.0, (h - 1) as f32);
+    let (x0, y0) = (x.floor() as i32, y.floor() as i32);
+    let (x1, y1) = ((x0 + 1).min(w - 1), (y0 + 1).min(h - 1));
+    let (fx, fy) = (x - x0 as f32, y - y0 as f32);
+    let px = |xx: i32, yy: i32| {
+        let v = src[(yy * w + xx) as usize];
+        (((v >> 16) & 0xFF) as f32, ((v >> 8) & 0xFF) as f32, (v & 0xFF) as f32)
+    };
+    let (a, b, c, d) = (px(x0, y0), px(x1, y0), px(x0, y1), px(x1, y1));
+    let l = |p: f32, q: f32, r: f32, s: f32| (p * (1.0 - fx) + q * fx) * (1.0 - fy) + (r * (1.0 - fx) + s * fx) * fy;
+    (l(a.0, b.0, c.0, d.0), l(a.1, b.1, c.1, d.1), l(a.2, b.2, c.2, d.2))
+}
+
+fn pack(a: f32, (r, g, b): (f32, f32, f32)) -> u32 {
+    let a = a.clamp(0.0, 1.0);
+    let ai = (a * 255.0) as u32;
+    let c = |v: f32| (v.clamp(0.0, 255.0) * a) as u32;
+    (ai << 24) | (c(r) << 16) | (c(g) << 8) | c(b)
+}
+
+pub fn render(buf: &mut [u32], f: &Frame) {
+    for y in 0..f.h {
+        for x in 0..f.w {
+            let (d, s) = to_local(f.edge, f.w, f.h, x as f32, y as f32);
+            // Coordonnées en points, centrées sur le point de sortie.
+            let (dp, sp) = (d / f.scale, (s - f.s0) / f.scale);
+            let px = match f.src {
+                Some(src) => warp(src, f, dp, sp),
+                None => glow(f.fx, dp, sp, f.t),
             };
-            let (a, c) = shade(fx, d, s, t);
-            buf[(y * w + x) as usize] = pack(a, c);
+            buf[(y * f.w + x) as usize] = px;
         }
     }
 }
 
-fn shade(fx: Fx, d: f32, s: f32, t: f32) -> (f32, (f32, f32, f32)) {
-    match fx {
+/// Déformation réelle de l'image.
+fn warp(src: &[u32], f: &Frame, d: f32, s: f32) -> u32 {
+    let r = (d * d + s * s).sqrt().max(0.001);
+    let (ud, us) = (d / r, s / r);
+    // Nouvelle distance au point de sortie à laquelle on va lire l'image.
+    let (read_r, alpha, tint) = match f.fx {
         Fx::Push(p) => {
-            // Le bord "gonfle" : demi-ellipse qui grossit, vibre et blanchit avec la pression.
-            let tremble = (t * 55.0).sin() * p * p * 3.0;
-            let s = s + tremble;
-            let rd = 8.0 + 70.0 * p;
-            let rs = 50.0 + 130.0 * p;
+            // Aspiration : l'image est tirée vers le point de sortie, comme un tissu.
+            let big_r = 70.0 + 190.0 * p;
+            if r >= big_r {
+                return 0;
+            }
+            let fall = (1.0 - r / big_r).powi(2);
+            let tremble = (f.t * 50.0).sin() * p * p * 1.5 * fall;
+            let rr = r * (1.0 + 1.25 * p * fall) + tremble;
+            let glow = p * (-(r / 22.0).powi(2)).exp();
+            (rr, (fall * 5.0).min(1.0), glow * 0.85 - 0.28 * p * fall)
+        }
+        Fx::Pop(k) => {
+            // Onde de choc qui part du trou et se calme.
+            let big_r = 320.0;
+            if r >= big_r {
+                return 0;
+            }
+            let amp = 18.0 * (1.0 - k);
+            let rr = r + amp * (r * 0.07 - k * 20.0).sin() * (-r / 110.0).exp();
+            let flash = (1.0 - k) * (-(r / 30.0).powi(2)).exp();
+            (rr, ((1.0 - r / big_r) * 6.0).min(1.0), flash)
+        }
+        Fx::Enter(k) => {
+            // Bombement : l'image est poussée vers l'intérieur puis reprend sa place.
+            let big_r = 240.0;
+            if r >= big_r {
+                return 0;
+            }
+            let fall = (1.0 - r / big_r).powi(2);
+            let amp = 0.6 * (1.0 - k).powi(2);
+            let rr = r * (1.0 - amp * fall) + 6.0 * (1.0 - k) * (r * 0.08 - k * 16.0).sin() * fall;
+            (rr, (fall * 5.0).min(1.0), (1.0 - k) * (-(r / 26.0).powi(2)).exp() * 0.8)
+        }
+    };
+    let (rd, rs) = (ud * read_r * f.scale, us * read_r * f.scale + f.s0);
+    let (sx, sy) = to_xy(f.edge, f.w, f.h, rd.max(0.0), rs);
+    let mut c = sample(src, f.w, f.h, sx, sy);
+    if tint > 0.0 {
+        c = mix(c, mix(BLUE, WHITE, tint), tint.min(1.0));
+    } else if tint < 0.0 {
+        let k = 1.0 + tint; // assombrit : impression de profondeur
+        c = (c.0 * k, c.1 * k, c.2 * k);
+    }
+    pack(alpha, c)
+}
+
+/// Repli sans capture d'écran : lueur au bord.
+fn glow(fx: Fx, d: f32, s: f32, t: f32) -> u32 {
+    let (a, c) = match fx {
+        Fx::Push(p) => {
+            let s = s + (t * 55.0).sin() * p * p * 3.0;
+            let (rd, rs) = (8.0 + 70.0 * p, 50.0 + 130.0 * p);
             let v = 1.0 - (d / rd).powi(2) - (s / rs).powi(2);
             let mut a = if v > 0.0 { v.powf(1.6) * (0.25 + 0.75 * p) } else { 0.0 };
             a *= 0.78 + 0.22 * (d * 0.35 - t * 14.0).sin();
             if d < 3.0 {
-                let line = (1.0 - s.abs() / (rs * 1.1)).max(0.0) * p;
-                a = a.max(line);
+                a = a.max((1.0 - s.abs() / (rs * 1.1)).max(0.0) * p);
             }
             (a, mix(BLUE, WHITE, p * p))
         }
         Fx::Pop(k) => {
-            // Onde de choc qui part du bord + flash.
             let r = 20.0 + 220.0 * k;
             let dist = (d * d + s * s * 0.5).sqrt();
             let ring = (-((dist - r) / 14.0).powi(2)).exp() * (1.0 - k);
@@ -75,21 +184,34 @@ fn shade(fx: Fx, d: f32, s: f32, t: f32) -> (f32, (f32, f32, f32)) {
             (ring.max(flash), mix(WHITE, BLUE, k))
         }
         Fx::Enter(k) => {
-            // Lueur qui se résorbe là où le curseur rentre.
-            let rd = 5.0 + 70.0 * (1.0 - k);
-            let rs = 20.0 + 160.0 * (1.0 - k);
+            let (rd, rs) = (5.0 + 70.0 * (1.0 - k), 20.0 + 160.0 * (1.0 - k));
             let v = 1.0 - (d / rd).powi(2) - (s / rs).powi(2);
-            let a = if v > 0.0 { v.powf(1.5) * (1.0 - k) } else { 0.0 };
-            (a, mix(WHITE, BLUE, k))
+            (if v > 0.0 { v.powf(1.5) * (1.0 - k) } else { 0.0 }, mix(WHITE, BLUE, k))
         }
-    }
+    };
+    pack(a, c)
 }
 
-fn pack(a: f32, (r, g, b): (f32, f32, f32)) -> u32 {
-    let a = a.clamp(0.0, 1.0);
-    let ai = (a * 255.0) as u32;
-    let r = (r * a) as u32;
-    let g = (g * a) as u32;
-    let b = (b * a) as u32;
-    (ai << 24) | (r << 16) | (g << 8) | b
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn local_roundtrip() {
+        for e in [Edge::Left, Edge::Right, Edge::Top, Edge::Bottom] {
+            let (d, s) = to_local(e, 200, 100, 37.0, 12.0);
+            let (x, y) = to_xy(e, 200, 100, d, s);
+            assert!((x - 37.0).abs() < 1e-3 && (y - 12.0).abs() < 1e-3, "{e:?}");
+        }
+    }
+
+    #[test]
+    fn warp_is_identity_far_away() {
+        let src: Vec<u32> = (0..(260 * 520)).map(|i| i as u32 & 0xFFFFFF).collect();
+        let mut out = vec![0u32; src.len()];
+        let f = Frame { w: 260, h: 520, edge: Edge::Right, fx: Fx::Push(0.0), t: 0.0, s0: 0.0, scale: 1.0, src: Some(&src) };
+        render(&mut out, &f);
+        // Loin du point de sortie : rien n'est dessiné (transparent).
+        assert_eq!(out[0], 0);
+    }
 }

@@ -126,10 +126,12 @@ extern "C" {
     fn CGMainDisplayID() -> u32;
     fn CGGetActiveDisplayList(max: u32, displays: *mut u32, count: *mut u32) -> i32;
     fn CGDisplayBounds(d: u32) -> CGRect;
-    fn CGCursorIsVisible() -> u32;
     fn CGColorSpaceCreateDeviceRGB() -> *mut c_void;
     fn CGBitmapContextCreate(data: *mut c_void, w: usize, h: usize, bpc: usize, bpr: usize, cs: *mut c_void, info: u32) -> CGContextRef;
     fn CGBitmapContextCreateImage(ctx: CGContextRef) -> CGImageRef;
+    fn CGContextDrawImage(ctx: CGContextRef, rect: CGRect, img: CGImageRef);
+    fn CGPreflightScreenCaptureAccess() -> bool;
+    fn CGRequestScreenCaptureAccess() -> bool;
     fn _CGSDefaultConnection() -> i32;
     fn CGSSetConnectionProperty(cid: i32, target: i32, key: CFStringRef, value: CFTypeRef) -> i32;
 }
@@ -138,9 +140,11 @@ extern "C" {
 extern "C" {
     static kAXTrustedCheckOptionPrompt: CFStringRef;
     fn AXIsProcessTrustedWithOptions(opts: CFTypeRef) -> bool;
+    fn AXIsProcessTrusted() -> bool;
 }
 
 extern "C" {
+    fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
     static _dispatch_main_q: c_void;
     fn dispatch_async_f(queue: *const c_void, ctx: *mut c_void, work: extern "C" fn(*mut c_void));
 }
@@ -375,6 +379,8 @@ pub struct Mac {
     held: [bool; 5],
     flags: u64,
     last_click: (u8, f64, i64),
+    cap: Vec<u32>,
+    cap_ctx: CGContextRef,
 }
 
 impl Mac {
@@ -394,6 +400,54 @@ impl Mac {
             }
         }
         f
+    }
+}
+
+type WindowListCreateImage = unsafe extern "C" fn(CGRect, u32, u32, u32) -> CGImageRef;
+
+/// CGWindowListCreateImage, cherché à l'exécution (déprécié par Apple mais toujours présent).
+fn window_capture_fn() -> Option<WindowListCreateImage> {
+    let p = unsafe { dlsym(-2isize as *mut c_void, c"CGWindowListCreateImage".as_ptr()) };
+    (!p.is_null()).then(|| unsafe { std::mem::transmute::<*mut c_void, WindowListCreateImage>(p) })
+}
+
+/// Accessibilité accordée (sinon macOS ignore la souris/clavier injectés et le tap).
+pub fn input_allowed() -> bool {
+    unsafe { AXIsProcessTrusted() }
+}
+
+/// L'effet de déformation a besoin de l'autorisation "Enregistrement de l'écran".
+pub fn screen_capture_allowed() -> bool {
+    unsafe { CGPreflightScreenCaptureAccess() }
+}
+
+pub fn request_screen_capture() {
+    unsafe {
+        CGRequestScreenCaptureAccess();
+    }
+}
+
+impl Mac {
+    /// Copie l'écran sous l'overlay (sans l'overlay) dans `cap`. Faux si impossible.
+    unsafe fn capture_below(&mut self, x: i32, y: i32, w: i32, h: i32, pw: i32, ph: i32) -> bool {
+        if !screen_capture_allowed() {
+            return false;
+        }
+        let Some(create) = window_capture_fn() else { return false };
+        let rect = CGRect { origin: CGPoint { x: x as f64, y: y as f64 }, size: CGSize { width: w as f64, height: h as f64 } };
+        let img = if self.visible {
+            let wid: isize = msg_send![self.window, windowNumber];
+            create(rect, 4, wid as u32, 0) // tout ce qui est sous notre fenêtre
+        } else {
+            create(rect, 1, 0, 0) // tout l'écran visible
+        };
+        if img.is_null() {
+            return false;
+        }
+        let full = CGRect { origin: CGPoint { x: 0.0, y: 0.0 }, size: CGSize { width: pw as f64, height: ph as f64 } };
+        CGContextDrawImage(self.cap_ctx, full, img);
+        CFRelease(img as CFTypeRef);
+        true
     }
 }
 
@@ -440,7 +494,8 @@ impl Backend for Mac {
     }
 
     fn input_free(&self) -> bool {
-        unsafe { CGCursorIsVisible() != 0 }
+        // CGCursorIsVisible n'est pas fiable pour une appli en arrière-plan : pas de test sur Mac.
+        true
     }
 
     fn set_capture(&mut self, on: bool) {
@@ -463,6 +518,10 @@ impl Backend for Mac {
     }
 
     fn inject_motion(&mut self, dx: i32, dy: i32) {
+        static FIRST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+        if FIRST.swap(false, std::sync::atomic::Ordering::Relaxed) {
+            config::log(&format!("premier mouvement injecté (accessibilité : {})", input_allowed()));
+        }
         let c = cursor_f();
         let (mut x, mut y) = (c.x + dx as f64, c.y + dy as f64);
         if !on_screen(x as i32, y as i32) {
@@ -555,18 +614,29 @@ impl Backend for Mac {
             return;
         };
         let (w, h) = overlay::size(edge);
-        if self.ov != (w, h) || self.ctx.is_null() {
-            self.buf = vec![0u32; (w * h) as usize];
+        // Rendu en pixels réels (×2 sur Retina) pour une image nette.
+        let sc: f64 = unsafe {
+            let screen: *mut AnyObject = msg_send![class!(NSScreen), mainScreen];
+            if screen.is_null() { 1.0 } else { msg_send![screen, backingScaleFactor] }
+        };
+        let (pw, ph) = ((w as f64 * sc) as i32, (h as f64 * sc) as i32);
+        if self.ov != (pw, ph) || self.ctx.is_null() {
+            self.buf = vec![0u32; (pw * ph) as usize];
+            self.cap = vec![0u32; (pw * ph) as usize];
             unsafe {
-                if !self.ctx.is_null() {
-                    CFRelease(self.ctx as CFTypeRef);
+                for c in [self.ctx, self.cap_ctx] {
+                    if !c.is_null() {
+                        CFRelease(c as CFTypeRef);
+                    }
                 }
                 let cs = CGColorSpaceCreateDeviceRGB();
                 // BGRA prémultiplié little-endian = notre format 0xAARRGGBB.
-                self.ctx = CGBitmapContextCreate(self.buf.as_mut_ptr() as *mut c_void, w as usize, h as usize, 8, w as usize * 4, cs, 0x2002);
+                let mk = |p: *mut u32| CGBitmapContextCreate(p as *mut c_void, pw as usize, ph as usize, 8, pw as usize * 4, cs, 0x2002);
+                self.ctx = mk(self.buf.as_mut_ptr());
+                self.cap_ctx = mk(self.cap.as_mut_ptr());
                 CFRelease(cs as CFTypeRef);
             }
-            self.ov = (w, h);
+            self.ov = (pw, ph);
         }
         let m = display_for(at);
         let (x, y) = match edge {
@@ -575,8 +645,22 @@ impl Backend for Mac {
             Edge::Bottom => ((at.0 - w / 2).clamp(m.l, m.r - w), m.b - h),
             Edge::Top => ((at.0 - w / 2).clamp(m.l, m.r - w), m.t),
         };
+        let captured = unsafe { self.capture_below(x, y, w, h, pw, ph) };
         let t = unsafe { CFAbsoluteTimeGetCurrent() } % 100_000.0;
-        overlay::render(&mut self.buf, w, h, edge, fx, t as f32);
+        let s0 = if edge.is_vertical() { at.1 - (y + h / 2) } else { at.0 - (x + w / 2) };
+        overlay::render(
+            &mut self.buf,
+            &overlay::Frame {
+                w: pw,
+                h: ph,
+                edge,
+                fx,
+                t: t as f32,
+                s0: s0 as f32 * sc as f32,
+                scale: sc as f32,
+                src: if captured { Some(&self.cap) } else { None },
+            },
+        );
         unsafe {
             let img = CGBitmapContextCreateImage(self.ctx);
             let _: () = msg_send![self.layer, setContents: img as *mut AnyObject];
@@ -636,6 +720,10 @@ extern "C" fn tap_cb(_proxy: *mut c_void, ty: u32, ev: CGEventRef, _user: *mut c
 unsafe fn handle_event(rt: &mut Rt, ty: u32, ev: CGEventRef) -> bool {
     let capturing = rt.backend.capturing;
     let field = |f| CGEventGetIntegerValueField(ev, f);
+    static FIRST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+    if FIRST.swap(false, std::sync::atomic::Ordering::Relaxed) {
+        config::log(&format!("premier évènement capté (type {ty})"));
+    }
     let r = match ty {
         MOVED | LDRAG | RDRAG | ODRAG => {
             let (dx, dy) = (field(F_DELTA_X) as i32, field(F_DELTA_Y) as i32);
@@ -711,7 +799,10 @@ extern "C" fn retry_tap(timer: CFRunLoopTimerRef, _ctx: *mut c_void) {
         unsafe {
             CFRunLoopTimerInvalidate(timer);
         }
-        with_rt(|rt| rt.after());
+        with_rt(|rt| {
+            rt.engine.mark_status_dirty();
+            rt.after();
+        });
     }
 }
 
@@ -780,6 +871,8 @@ pub fn main() {
             held: [false; 5],
             flags: 0,
             last_click: (0, 0.0, 0),
+            cap: Vec::new(),
+            cap_ctx: null_mut(),
         };
         RT.with(|r| *r.borrow_mut() = Some(Runtime { engine, backend, tray }));
         with_rt(|rt| rt.after());
@@ -802,6 +895,7 @@ pub fn main() {
             &kCFTypeDictionaryValueCallBacks as *const c_void,
         );
         AXIsProcessTrustedWithOptions(opts);
+        config::log(&format!("accessibilité accordée : {}", AXIsProcessTrusted()));
         CFRelease(opts);
         if !install_tap() {
             config::log("en attente de la permission Accessibilité");

@@ -45,6 +45,7 @@ final class Model: ObservableObject {
     @Published var statusText = ""
     @Published var updateText = ""
     @Published var autostart = false
+    @Published var screenAllowed = true
     @Published var otherCode = ""
     @Published var flash = ""
     @Published var pairMessage = ""
@@ -111,6 +112,7 @@ final class Model: ObservableObject {
             case "text": statusText = parts[1]
             case "update": updateText = parts[1]
             case "autostart": autostart = parts[1] == "1"
+            case "screen": screenAllowed = parts[1] == "1"
             default: break
             }
         }
@@ -446,6 +448,20 @@ struct ContentView: View {
                 } label: {
                     Text("Temps de poussée")
                     Text("Durée à forcer contre le bord avant de passer (0,2 à 10 s).")
+                }
+            }
+            Section {
+                LabeledContent {
+                    if m.screenAllowed {
+                        Text("Activé").foregroundStyle(.secondary)
+                    } else {
+                        Button("Autoriser") { _ = control("screen-permission") }
+                    }
+                } label: {
+                    Text("Effet de déformation")
+                    Text(m.screenAllowed
+                         ? "L'écran se déforme au passage d'un ordinateur à l'autre."
+                         : "Nécessite l'autorisation « Enregistrement de l'écran » pour Traverse. Sinon, une simple lueur s'affiche.")
                 }
             }
             Section {

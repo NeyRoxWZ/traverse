@@ -48,7 +48,10 @@ impl<B: Backend> Runtime<B> {
     /// À appeler après chaque évènement : répercute l'état dans le menu et les réglages.
     pub fn after(&mut self) {
         BUSY.store(self.engine.mode() != Mode::Idle, Ordering::Relaxed);
-        if let Some((text, connected)) = self.engine.take_status() {
+        if let Some((mut text, connected)) = self.engine.take_status() {
+            if !platform::input_allowed() {
+                text = "Autorise Traverse : Réglages › Confidentialité › Accessibilité".into();
+            }
             if let Some(t) = self.tray.as_mut() {
                 t.set_status(&text, connected);
             }
@@ -98,6 +101,7 @@ impl<B: Backend> Runtime<B> {
                 config::log("réglages rechargés");
             }
             "update" => check_update_in_background(),
+            "screen-permission" => platform::request_screen_capture(),
             "open-settings" => platform::open_settings(),
             "autostart=1" | "autostart=0" => {
                 platform::set_autostart(cmd.ends_with('1'));

@@ -30,12 +30,13 @@ pub static STATUS: Mutex<Snapshot> = Mutex::new(Snapshot {
 impl Snapshot {
     pub fn encode(&self) -> String {
         format!(
-            "connected={}\ntext={}\nupdate={}\nautostart={}\nversion={}\n",
+            "connected={}\ntext={}\nupdate={}\nautostart={}\nversion={}\nscreen={}\n",
             self.connected as u8,
             self.text,
             self.update,
             self.autostart as u8,
-            env!("CARGO_PKG_VERSION")
+            env!("CARGO_PKG_VERSION"),
+            crate::platform::screen_capture_allowed() as u8
         )
     }
 

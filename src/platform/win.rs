@@ -160,6 +160,17 @@ pub fn install_update(file: &Path) -> Result<(), String> {
     Ok(())
 }
 
+pub fn input_allowed() -> bool {
+    true
+}
+
+/// Sur Windows, la capture d'écran ne demande pas d'autorisation.
+pub fn screen_capture_allowed() -> bool {
+    true
+}
+
+pub fn request_screen_capture() {}
+
 /// Ouvre la fenêtre de réglages (processus séparé), ou la ramène devant si déjà ouverte.
 pub fn open_settings() {
     open_settings_page(false);
@@ -238,6 +249,13 @@ pub struct Win {
     kb_hook: HHOOK,
     center: POINT,
     capturing: bool,
+    /// Capture de l'écran sous l'overlay (pour la déformation).
+    cap_dc: HDC,
+    cap_dib: HBITMAP,
+    cap_bits: *mut u32,
+    /// L'overlay est exclu des captures (Windows 10 2004+) : on peut capturer à chaque image.
+    live_capture: bool,
+    last_pos: (i32, i32),
 }
 
 impl Win {
@@ -259,6 +277,13 @@ impl Win {
             self.dib = CreateDIBSection(self.mem_dc, &bmi, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
             SelectObject(self.mem_dc, self.dib);
             self.bits = bits as *mut u32;
+            if !self.cap_dib.is_null() {
+                DeleteObject(self.cap_dib);
+            }
+            let mut cbits: *mut core::ffi::c_void = null_mut();
+            self.cap_dib = CreateDIBSection(self.cap_dc, &bmi, DIB_RGB_COLORS, &mut cbits, null_mut(), 0);
+            SelectObject(self.cap_dc, self.cap_dib);
+            self.cap_bits = cbits as *mut u32;
         }
         self.ov = (w, h);
     }
@@ -436,9 +461,25 @@ impl Backend for Win {
             Edge::Bottom => ((at.0 - w / 2).clamp(m.left, m.right - w), m.bottom - h),
             Edge::Top => ((at.0 - w / 2).clamp(m.left, m.right - w), m.top),
         };
+        // Capture de ce qu'il y a sous l'overlay, pour le déformer.
+        if self.live_capture || !self.overlay_visible || self.last_pos != (x, y) {
+            if self.live_capture || !self.overlay_visible {
+                unsafe {
+                    let screen = GetDC(null_mut());
+                    BitBlt(self.cap_dc, 0, 0, w, h, screen, x, y, SRCCOPY | CAPTUREBLT);
+                    ReleaseDC(null_mut(), screen);
+                }
+            }
+            self.last_pos = (x, y);
+        }
         let buf = unsafe { std::slice::from_raw_parts_mut(self.bits, (w * h) as usize) };
+        let src = unsafe { std::slice::from_raw_parts(self.cap_bits, (w * h) as usize) };
         let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
-        overlay::render(buf, w, h, edge, fx, (t.as_millis() % 100_000) as f32 / 1000.0);
+        let s0 = if edge.is_vertical() { at.1 - (y + h / 2) } else { at.0 - (x + w / 2) };
+        overlay::render(
+            buf,
+            &overlay::Frame { w, h, edge, fx, t: (t.as_millis() % 100_000) as f32 / 1000.0, s0: s0 as f32, scale: 1.0, src: Some(src) },
+        );
         unsafe {
             let dst = POINT { x, y };
             let size = SIZE { cx: w, cy: h };
@@ -665,6 +706,8 @@ pub fn main() {
             null(),
         );
         SetLayeredWindowAttributes(blank, 0, 1, LWA_ALPHA);
+        // WDA_EXCLUDEFROMCAPTURE : l'overlay n'apparaît pas dans ses propres captures.
+        let live_capture = SetWindowDisplayAffinity(overlay, 0x11) != 0;
         MAIN_HWND.store(overlay, Ordering::Relaxed);
 
         // Mouvements bruts de la souris, même sans le focus.
@@ -703,6 +746,11 @@ pub fn main() {
             kb_hook: null_mut(),
             center: POINT { x: 0, y: 0 },
             capturing: false,
+            cap_dc: CreateCompatibleDC(null_mut()),
+            cap_dib: null_mut(),
+            cap_bits: null_mut(),
+            live_capture,
+            last_pos: (i32::MIN, 0),
         };
         RT.with(|r| *r.borrow_mut() = Some(Runtime { engine, backend, tray }));
         with_rt(|rt| rt.after());

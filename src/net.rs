@@ -121,11 +121,16 @@ fn run(sock: UdpSocket, shared: Arc<Mutex<Shared>>, notify: impl Fn(NetEvent)) {
     let mut buf = [0u8; 1500];
     let mut last_beacon = Instant::now() - BEACON_EVERY;
     let mut reported: Option<PeerInfo> = None;
+    let mut rx_count: u64 = 0;
     loop {
         if last_beacon.elapsed() >= BEACON_EVERY {
             last_beacon = Instant::now();
-            let pkt = proto::encode_beacon(&shared.lock().unwrap().me);
-            for t in broadcast_targets() {
+            let (pkt, direct) = {
+                let s = shared.lock().unwrap();
+                (proto::encode_beacon(&s.me), s.peer.as_ref().map(|p| p.addr))
+            };
+            // Broadcast + envoi direct au pair connu : marche même si le broadcast ne passe que dans un sens.
+            for t in broadcast_targets().into_iter().chain(direct) {
                 if let Err(e) = sock.send_to(&pkt, t) {
                     config::log(&format!("annonce impossible : {e}"));
                 }
@@ -154,7 +159,24 @@ fn run(sock: UdpSocket, shared: Arc<Mutex<Shared>>, notify: impl Fn(NetEvent)) {
                         s.peer = Some(Peer { beacon: b, addr: from, last_seen: Instant::now(), last_rx });
                     }
                 }
-                Some(Packet::Data { id, salt, counter, msg: m }) => {
+                Some(Packet::Data { id, salt, counter, msg: m }) if id != s.me.id => {
+                    // Message déchiffré avec notre code = appareil appairé, même si on n'a
+                    // jamais reçu ses annonces (broadcast bloqué dans un sens).
+                    if s.peer.as_ref().is_none_or(|p| p.beacon.id != id && !s.paired(&p.beacon)) {
+                        config::log(&format!("appareil appairé connu par ses messages ({from})"));
+                        let tag = s.me.tag;
+                        let edge = s.me.edge.opposite();
+                        s.peer = Some(Peer {
+                            beacon: Beacon { id, version: PROTO_VERSION, os: Os::Linux, edge, tag, name: "Autre appareil".into() },
+                            addr: from,
+                            last_seen: Instant::now(),
+                            last_rx: None,
+                        });
+                    }
+                    rx_count += 1;
+                    if rx_count == 1 || rx_count % 2000 == 0 {
+                        config::log(&format!("messages reçus : {rx_count} (dernier : {m:?})"));
+                    }
                     if let Some(p) = s.peer.as_mut().filter(|p| p.beacon.id == id) {
                         let fresh = match p.last_rx {
                             Some((ls, lc)) if ls == salt => counter > lc,

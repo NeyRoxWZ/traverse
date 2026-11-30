@@ -173,6 +173,11 @@ impl Engine {
         Some((text, self.connected()))
     }
 
+    #[allow(dead_code)]
+    pub fn mark_status_dirty(&mut self) {
+        self.status_dirty = true;
+    }
+
     pub fn settings_changed(&mut self) {
         self.pressure = Pressure::new(self.cfg.hold);
         if self.mode == Mode::Idle {
@@ -429,6 +434,7 @@ impl Engine {
     fn on_msg(&mut self, b: &mut dyn Backend, m: Msg) {
         match m {
             Msg::Enter { edge, frac } => {
+                config::log(&format!("le curseur arrive de l'autre appareil (bord {edge:?}, {frac:.2})"));
                 if self.mode == Mode::Sending {
                     // Les deux ont poussé en même temps : on lâche le nôtre.
                     self.stop_sending(b, None);
