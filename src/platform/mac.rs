@@ -381,6 +381,8 @@ pub struct Mac {
     last_click: (u8, f64, i64),
     cap: Vec<u32>,
     cap_ctx: CGContextRef,
+    /// Touche panique à surveiller sur le clavier du Mac pendant qu'il est piloté.
+    watch_panic: Option<(u8, u16)>,
 }
 
 impl Mac {
@@ -678,6 +680,10 @@ impl Backend for Mac {
         }
     }
 
+    fn set_panic_hotkey(&mut self, on: bool, mods: u8, hid: u16) {
+        self.watch_panic = on.then_some((mods, hid));
+    }
+
     fn set_ticking(&mut self, on: bool) {
         unsafe {
             if on && self.timer.is_null() {
@@ -732,6 +738,20 @@ unsafe fn handle_event(rt: &mut Rt, ty: u32, ev: CGEventRef) -> bool {
                 true
             } else {
                 rt.on_local_motion(dx, dy);
+                false
+            }
+        }
+        KEYDOWN if !capturing && rt.backend.watch_panic.is_some() => {
+            let (mods, key) = rt.backend.watch_panic.unwrap();
+            let f = CGEventGetFlags(ev);
+            let pressed = (f & M_CTRL != 0) as u8
+                | ((f & M_ALT != 0) as u8) << 1
+                | ((f & M_SHIFT != 0) as u8) << 2
+                | ((f & M_CMD != 0) as u8) << 3;
+            if keymap::hid_from_mac(field(F_KEYCODE) as u16) == Some(key) && pressed == mods {
+                rt.engine.local_panic(&mut rt.backend);
+                true
+            } else {
                 false
             }
         }
@@ -873,6 +893,7 @@ pub fn main() {
             last_click: (0, 0.0, 0),
             cap: Vec::new(),
             cap_ctx: null_mut(),
+            watch_panic: None,
         };
         RT.with(|r| *r.borrow_mut() = Some(Runtime { engine, backend, tray }));
         with_rt(|rt| rt.after());

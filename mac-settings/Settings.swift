@@ -506,7 +506,7 @@ struct ContentView: View {
                     } else if m.recording {
                         Text("Appuie sur la nouvelle combinaison… (Échap seul pour annuler)").foregroundStyle(Color.accentColor)
                     } else {
-                        Text("Rend la main à l'ordinateur où tu es.")
+                        Text("Depuis n'importe quel clavier : chaque ordinateur reprend sa souris.")
                     }
                 }
                 LabeledContent {

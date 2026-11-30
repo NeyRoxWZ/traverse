@@ -42,6 +42,9 @@ pub trait Backend {
     fn inject_key(&mut self, hid: u16, down: bool);
     fn show_fx(&mut self, fx: Option<(Fx, Edge, (i32, i32))>);
     fn set_ticking(&mut self, on: bool);
+    /// Pendant qu'on est piloté : surveiller la touche panique sur le clavier local
+    /// (appel de Engine::local_panic).
+    fn set_panic_hotkey(&mut self, on: bool, mods: u8, hid: u16);
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -386,14 +389,37 @@ impl Engine {
         let r = b.screen_at(self.anchor);
         let f = frac_along(self.return_edge, &r, self.anchor);
         self.send(Msg::Leave { frac: f });
-        self.release_all(b);
-        self.mode = Mode::Idle;
-        self.pressure.reset();
+        self.end_receiving(b);
         // Le curseur local reste un peu en retrait, pour ne pas re-déclencher.
         b.warp(point_on_edge(self.return_edge, &r, f, ENTRY_INSET));
         let (edge, at) = (self.return_edge, self.anchor);
         self.start_anim(b, Fx::Pop, POP_SECS, edge, at);
         self.status_dirty = true;
+    }
+
+    fn end_receiving(&mut self, b: &mut dyn Backend) {
+        self.release_all(b);
+        self.mode = Mode::Idle;
+        self.pressure.reset();
+        b.set_panic_hotkey(false, 0, 0);
+        self.status_dirty = true;
+    }
+
+    /// Touche panique tapée sur le clavier de CETTE machine, quel que soit le sens :
+    /// chacun reprend sa souris.
+    pub fn local_panic(&mut self, b: &mut dyn Backend) {
+        match self.mode {
+            Mode::Receiving => {
+                config::log("touche panique (machine pilotée)");
+                self.send(Msg::Abort);
+                self.end_receiving(b);
+            }
+            Mode::Sending => {
+                self.panic = true;
+                self.tick_on(b);
+            }
+            Mode::Idle => {}
+        }
     }
 
     fn release_all(&mut self, b: &mut dyn Backend) {
@@ -419,10 +445,7 @@ impl Engine {
                 if !self.connected() {
                     match self.mode {
                         Mode::Sending => self.stop_sending(b, None),
-                        Mode::Receiving => {
-                            self.release_all(b);
-                            self.mode = Mode::Idle;
-                        }
+                        Mode::Receiving => self.end_receiving(b),
                         Mode::Idle => self.pressure.reset(),
                     }
                 }
@@ -448,19 +471,22 @@ impl Engine {
                 b.warp(point_on_edge(self.return_edge, &screen, frac, ENTRY_INSET));
                 self.mode = Mode::Receiving;
                 self.pressure.reset();
+                b.set_panic_hotkey(true, self.cfg.panic_mods, self.cfg.panic_key);
                 let at = point_on_edge(self.return_edge, &screen, frac, 0);
                 let re = self.return_edge;
                 self.start_anim(b, Fx::Enter, ENTER_SECS, re, at);
                 self.status_dirty = true;
             }
             Msg::Leave { frac } => self.stop_sending(b, Some(frac)),
-            Msg::Abort => {
-                if self.mode == Mode::Receiving {
-                    self.release_all(b);
-                    self.mode = Mode::Idle;
-                    self.status_dirty = true;
+            Msg::Abort => match self.mode {
+                Mode::Receiving => self.end_receiving(b),
+                Mode::Sending => {
+                    // Touche panique tapée sur l'autre clavier : on reprend notre souris.
+                    config::log("touche panique reçue de l'autre appareil");
+                    self.stop_sending(b, None);
                 }
-            }
+                Mode::Idle => {}
+            },
             _ if self.mode != Mode::Receiving => {}
             Msg::Motion { dx, dy } => {
                 let (dx, dy) = (dx as i32, dy as i32);

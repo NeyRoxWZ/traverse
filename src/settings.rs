@@ -423,7 +423,7 @@ impl Settings {
         let (sub, color) = match (&self.panic_err, self.recording) {
             (Some(e), _) => (e.clone(), RED),
             (None, true) => ("Appuie sur la nouvelle combinaison… (Échap seul pour annuler)".to_string(), p.accent),
-            (None, false) => ("Rend la main à l'ordinateur où tu es.".to_string(), p.sub),
+            (None, false) => ("Depuis n'importe quel clavier : chaque ordinateur reprend sa souris.".to_string(), p.sub),
         };
         let mut clicked = false;
         let mut reset = false;

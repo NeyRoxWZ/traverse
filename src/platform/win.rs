@@ -498,6 +498,33 @@ impl Backend for Win {
         }
     }
 
+    fn set_panic_hotkey(&mut self, on: bool, mods: u8, hid: u16) {
+        unsafe {
+            UnregisterHotKey(self.overlay, 1);
+            if !on {
+                return;
+            }
+            let Some(scan) = keymap::win_from_hid(hid) else { return };
+            let vk = MapVirtualKeyW(scan as u32, MAPVK_VSC_TO_VK_EX);
+            let mut m = MOD_NOREPEAT;
+            if mods & 1 != 0 {
+                m |= MOD_CONTROL;
+            }
+            if mods & 2 != 0 {
+                m |= MOD_ALT;
+            }
+            if mods & 4 != 0 {
+                m |= MOD_SHIFT;
+            }
+            if mods & 8 != 0 {
+                m |= MOD_WIN;
+            }
+            if RegisterHotKey(self.overlay, 1, m, vk) == 0 {
+                config::log("touche panique locale indisponible (déjà prise par une autre appli)");
+            }
+        }
+    }
+
     fn set_ticking(&mut self, on: bool) {
         unsafe {
             if on {
@@ -593,6 +620,13 @@ unsafe extern "system" fn main_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
         }
         WM_TIMER => {
             with_rt(|rt| rt.on_tick());
+            0
+        }
+        WM_HOTKEY => {
+            with_rt(|rt| {
+                rt.engine.local_panic(&mut rt.backend);
+                rt.after();
+            });
             0
         }
         WM_APP_RUN => {
