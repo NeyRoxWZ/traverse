@@ -892,7 +892,7 @@ impl Engine {
                 b.inject_key(hid, down);
             }
             // Traités par app::Runtime::on_net.
-            Msg::Clipboard(_) | Msg::Lock | Msg::Sleep | Msg::Enabled(_) | Msg::OpenUrl(_) | Msg::Introduce { .. } => {}
+            Msg::Clipboard(_) | Msg::Lock | Msg::Sleep | Msg::Enabled(_) | Msg::OpenUrl(_) | Msg::Introduce { .. } | Msg::Shared(_) => {}
             Msg::Ping | Msg::Forget { .. } => {}
         }
     }

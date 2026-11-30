@@ -142,14 +142,35 @@ final class Model: ObservableObject {
         let text = (keys.compactMap { k in values[k].map { "\(k)=\($0)" } } + peerLines).joined(separator: "\n") + "\n"
         try? FileManager.default.createDirectory(at: configURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? text.write(to: configURL, atomically: true, encoding: .utf8)
+        configDate = (try? FileManager.default.attributesOfItem(atPath: configURL.path))?[.modificationDate] as? Date
         _ = control("reload")
         show(message)
     }
 
     private var polling = false
+    private var configDate: Date?
+
+    /// Réglages communs changés par un autre ordinateur : relus depuis le disque.
+    func refreshShared() {
+        guard let d = (try? FileManager.default.attributesOfItem(atPath: configURL.path))?[.modificationDate] as? Date else { return }
+        if configDate == d { return }
+        configDate = d
+        guard let text = try? String(contentsOf: configURL, encoding: .utf8) else { return }
+        var v: [String: String] = [:]
+        for line in text.split(separator: "\n") {
+            let parts = line.split(separator: "=", maxSplits: 1).map(String.init)
+            if parts.count == 2 { v[parts[0]] = parts[1] }
+        }
+        clipboard = (v["clipboard"] ?? "1") != "0"
+        lockSync = (v["lock_sync"] ?? "1") != "0"
+        dropFiles = (v["drop_files"] ?? "1") != "0"
+        dropLinks = (v["drop_links"] ?? "1") != "0"
+        for k in ["clipboard", "lock_sync", "drop_files", "drop_links"] { values[k] = v[k] }
+    }
 
     /// Demande l'état à l'appli en arrière-plan (la fenêtre ne se fige jamais).
     func poll() {
+        refreshShared()
         if polling { return }
         polling = true
         DispatchQueue.global(qos: .userInitiated).async {
@@ -620,15 +641,19 @@ struct WizardView: View {
     var options: some View {
         VStack(spacing: 8) {
             header(T("Tes options"), T("Choisis ce que Traverse partage. Tout reste modifiable dans les réglages."))
-            option(T("Ouvrir à la connexion"), T("Traverse démarre avec le Mac."), Binding(get: { m.autostart }, set: { m.setAutostart($0) }))
+            groupTitle(T("Sur tous tes ordinateurs"), T("Changé ici, changé sur chaque ordinateur connecté."))
             option(T("Presse-papier partagé"), T("Texte, images et fichiers copiés sur un ordinateur se collent sur l'autre."),
                    Binding(get: { m.clipboard }, set: { m.clipboard = $0; m.save(T("Réglage enregistré")) }))
             option(T("Verrouillage et veille synchronisés"), T("Verrouiller ou mettre en veille un ordinateur fait pareil sur l'autre."),
                    Binding(get: { m.lockSync }, set: { m.lockSync = $0; m.save(T("Réglage enregistré")) }))
-            option(T("Ne jamais mettre en veille"), T("Cet ordinateur ne se met plus en veille et l'écran ne s'éteint plus tout seul."),
-                   Binding(get: { m.neverSleep }, set: { m.neverSleep = $0; m.save(T("Réglage enregistré")) }))
             option(T("Glisser des fichiers"), T("Un fichier glissé contre le bord arrive dans Téléchargements sur l'autre ordinateur."),
                    Binding(get: { m.dropFiles }, set: { m.dropFiles = $0; m.save(T("Réglage enregistré")) }))
+            option(T("Glisser des liens"), T("Un lien ou le cadenas de la barre d'adresse glissé contre le bord ouvre la page sur l'autre ordinateur."),
+                   Binding(get: { m.dropLinks }, set: { m.dropLinks = $0; m.save(T("Réglage enregistré")) }))
+            groupTitle(T("Sur cet ordinateur seulement"), T("Chaque ordinateur garde son propre choix."))
+            option(T("Ouvrir à la connexion"), T("Traverse démarre avec le Mac."), Binding(get: { m.autostart }, set: { m.setAutostart($0) }))
+            option(T("Ne jamais mettre en veille"), T("Cet ordinateur ne se met plus en veille et l'écran ne s'éteint plus tout seul."),
+                   Binding(get: { m.neverSleep }, set: { m.neverSleep = $0; m.save(T("Réglage enregistré")) }))
             if m.dropFiles {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(T("Dossier des fichiers reçus"))
@@ -656,9 +681,16 @@ struct WizardView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(RoundedRectangle(cornerRadius: 10).fill(Color.secondary.opacity(0.08)))
             }
-            option(T("Glisser des liens"), T("Un lien ou le cadenas de la barre d'adresse glissé contre le bord ouvre la page sur l'autre ordinateur."),
-                   Binding(get: { m.dropLinks }, set: { m.dropLinks = $0; m.save(T("Réglage enregistré")) }))
         }
+    }
+
+    func groupTitle(_ t: String, _ sub: String) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(t).font(.subheadline.weight(.semibold))
+            Text(sub).font(.caption).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, 6)
     }
 
     var place: some View {
@@ -670,7 +702,7 @@ struct WizardView: View {
             ForEach(m.peers, id: \.code) { p in
                 VStack(spacing: 8) {
                     Text(p.name).font(.headline).lineLimit(1).truncationMode(.tail)
-                    EdgePicker(current: p.edge, label: p.name) { m.setEdge(p.code, $0) }
+                    EdgePicker(current: p.edge, label: p.name, here: m.name) { m.setEdge(p.code, $0) }
                 }
                 .padding(12)
                 .frame(maxWidth: .infinity)
@@ -684,6 +716,7 @@ struct WizardView: View {
 struct EdgePicker: View {
     let current: String
     let label: String
+    var here: String = ""
     let pick: (String) -> Void
 
     func spot(_ edge: String, _ w: CGFloat, _ h: CGFloat) -> some View {
@@ -702,8 +735,13 @@ struct EdgePicker: View {
             spot("top", 110, 30)
             HStack(spacing: 8) {
                 spot("left", 78, 56)
-                Text(T("Cet écran")).font(.callout).frame(width: 110, height: 68)
-                    .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.18)))
+                VStack(spacing: 2) {
+                    Text(here.isEmpty ? T("Cet écran") : here).font(.callout.weight(.semibold)).lineLimit(1).truncationMode(.tail)
+                    Text(T("Ordinateur central")).font(.caption2).foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 6)
+                .frame(width: 110, height: 68)
+                .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.18)))
                 spot("right", 78, 56)
             }
             spot("bottom", 110, 30)
@@ -872,17 +910,34 @@ struct ContentView: View {
                     Text(T("Verrouillage et veille synchronisés"))
                     Text(T("Verrouiller ou mettre en veille un ordinateur fait pareil sur l'autre."))
                 }
-                Toggle(isOn: Binding(get: { m.neverSleep }, set: { m.neverSleep = $0; m.save(T("Réglage enregistré")) })) {
-                    Text(T("Ne jamais mettre en veille"))
-                    Text(T("Cet ordinateur ne se met plus en veille et l'écran ne s'éteint plus tout seul."))
-                }
                 Toggle(isOn: Binding(get: { m.dropFiles }, set: { m.dropFiles = $0; m.save(T("Réglage enregistré")) })) {
                     Text(T("Glisser des fichiers"))
                     Text(T("Un fichier glissé contre le bord arrive dans Téléchargements sur l'autre ordinateur."))
                 }
+                Toggle(isOn: Binding(get: { m.dropLinks }, set: { m.dropLinks = $0; m.save(T("Réglage enregistré")) })) {
+                    Text(T("Glisser des liens"))
+                    Text(T("Un lien ou le cadenas de la barre d'adresse glissé contre le bord ouvre la page sur l'autre ordinateur."))
+                }
+            } header: {
+                Text(T("Sur tous tes ordinateurs"))
+            } footer: {
+                Text(T("Changé ici, changé sur chaque ordinateur connecté.")).foregroundStyle(.secondary)
+            }
+            Section {
+                Toggle(isOn: Binding(get: { m.neverSleep }, set: { m.neverSleep = $0; m.save(T("Réglage enregistré")) })) {
+                    Text(T("Ne jamais mettre en veille"))
+                    Text(T("Cet ordinateur ne se met plus en veille et l'écran ne s'éteint plus tout seul."))
+                }
                 if m.dropFiles {
-                    LabeledContent {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(T("Dossier des fichiers reçus"))
+                        Text(m.dropDirShown).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                         HStack(spacing: 8) {
+                            Button(T("Téléchargements")) { m.dropDir = ""; m.save(T("Dossier enregistré")) }
+                            Button(T("Bureau")) {
+                                m.dropDir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Desktop").path
+                                m.save(T("Dossier enregistré"))
+                            }
                             Button(T("Choisir…")) {
                                 let panel = NSOpenPanel()
                                 panel.canChooseDirectories = true
@@ -894,21 +949,13 @@ struct ContentView: View {
                                     m.save(T("Dossier enregistré"))
                                 }
                             }
-                            Button(T("Bureau")) {
-                                m.dropDir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Desktop").path
-                                m.save(T("Dossier enregistré"))
-                            }
-                            Button(T("Téléchargements")) { m.dropDir = ""; m.save(T("Dossier enregistré")) }
                         }
-                    } label: {
-                        Text(T("Dossier des fichiers reçus"))
-                        Text(m.dropDirShown).lineLimit(1).truncationMode(.middle)
                     }
                 }
-                Toggle(isOn: Binding(get: { m.dropLinks }, set: { m.dropLinks = $0; m.save(T("Réglage enregistré")) })) {
-                    Text(T("Glisser des liens"))
-                    Text(T("Un lien ou le cadenas de la barre d'adresse glissé contre le bord ouvre la page sur l'autre ordinateur."))
-                }
+            } header: {
+                Text(T("Sur cet ordinateur seulement"))
+            } footer: {
+                Text(T("Chaque ordinateur garde son propre choix.")).foregroundStyle(.secondary)
             }
         }
     }

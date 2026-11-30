@@ -110,6 +110,9 @@ pub enum Msg {
     Ping,
     /// "Oublie-moi" : l'expéditeur (de ce code) a été retiré de la liste de l'autre.
     Forget { code: String },
+    /// Réglages communs à tous les ordinateurs connectés (bits : presse-papier, verrouillage
+    /// synchronisé, fichiers glissés, liens glissés).
+    Shared(u8),
 }
 
 impl Msg {
@@ -165,6 +168,10 @@ impl Msg {
                 out.extend_from_slice(url.as_bytes());
             }
             Msg::Ping => out.push(14),
+            Msg::Shared(bits) => {
+                out.push(16);
+                out.push(bits);
+            }
             Msg::Forget { ref code } => {
                 out.push(15);
                 out.extend_from_slice(code.as_bytes());
@@ -199,6 +206,7 @@ impl Msg {
             11 => Msg::Enabled(*r.first()? != 0),
             12 => Msg::OpenUrl(String::from_utf8(r.to_vec()).ok()?),
             14 => Msg::Ping,
+            16 => Msg::Shared(*r.first()?),
             15 => Msg::Forget { code: String::from_utf8(r.to_vec()).ok()? },
             13 => {
                 let e = *r.first()?;
@@ -436,6 +444,7 @@ mod tests {
             Msg::Lock,
             Msg::Sleep,
             Msg::Enabled(false),
+            Msg::Shared(0b1010),
             Msg::OpenUrl("https://youtu.be/x?t=42".into()),
             Msg::Introduce { edge: Edge::Left, update: true, code: "ABCD-EFGH".into(), name: "PC de Léo".into() },
             Msg::Introduce { edge: Edge::Bottom, update: false, code: "WXYZ-2345".into(), name: String::new() },

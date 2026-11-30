@@ -385,6 +385,8 @@ struct Settings {
     narrow: Option<bool>,
     /// Dernier défilement (la barre ne s'affiche que pendant).
     scrolled_at: Option<Instant>,
+    /// Date du config.txt déjà lu (réglages partagés changés par un autre ordinateur).
+    cfg_mtime: Option<std::time::SystemTime>,
     status: Arc<Mutex<Option<Snapshot>>>,
     flash: Option<(String, Instant)>,
     last_dark: Option<bool>,
@@ -598,6 +600,7 @@ impl Settings {
                                 ui.label(RichText::new(tr("Tu pourras en ajouter plus tard dans Réglages › Appareils.")).color(p.sub));
                             });
                         }
+                        let here = self.cfg.name.clone();
                         for (edge, code, _, name) in &st.peers {
                             card(ui, p, |ui| {
                                 ui.add_space(10.0);
@@ -606,7 +609,7 @@ impl Settings {
                                 let (r, _) = ui.allocate_exact_size(Vec2::new(w, g.size().y), Sense::hover());
                                 ui.painter().galley(Pos2::new(r.center().x - g.size().x / 2.0, r.top()), g, p.text);
                                 let cur = Edge::parse(edge).unwrap_or(Edge::Right);
-                                if let Some(e) = edge_picker(ui, p, cur, name, code) {
+                                if let Some(e) = edge_picker(ui, p, cur, name, code, &here) {
                                     cmd(&format!("peer-edge={code}|{}", e.name()));
                                 }
                                 ui.add_space(6.0);
@@ -629,7 +632,9 @@ impl Settings {
         column(ui, side, width, |ui| {
             if wide_button(ui, p, label) {
                 if last {
-                    if !std::env::args().any(|a| a == "--wizard" || a.starts_with("--wizard=")) {
+                    if std::env::args().any(|a| a == "--wizard" || a.starts_with("--wizard=")) {
+                        ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                    } else {
                         cmd("setup-done");
                     }
                 } else {
@@ -647,17 +652,11 @@ impl Settings {
         });
     }
 
-    /// Options de partage (page Général et dernière étape de l'assistant).
+    /// Options de partage (page Général et dernière étape de l'assistant), en deux blocs :
+    /// ce qui vaut pour tous les ordinateurs connectés, et ce qui reste propre à celui-ci.
     fn sharing_card(&mut self, ui: &mut Ui, p: &Pal, st: &Snapshot, with_autostart: bool) {
         card(ui, p, |ui| {
-            if with_autostart {
-                let mut flip = false;
-                row(ui, p, tr("Lancer au démarrage"), Some(tr("Traverse démarre avec l'ordinateur.")), |ui| flip = toggle(ui, p, st.autostart));
-                if flip {
-                    cmd(if st.autostart { "autostart=0" } else { "autostart=1" });
-                }
-                separator(ui, p);
-            }
+            card_header(ui, p, tr("Sur tous tes ordinateurs"), tr("Changé ici, changé sur chaque ordinateur connecté."));
             let mut flip_clip = false;
             row(ui, p, tr("Presse-papier partagé"), Some(tr("Texte, images et fichiers copiés sur un ordinateur se collent sur l'autre.")), |ui| {
                 flip_clip = toggle(ui, p, self.cfg.clipboard)
@@ -676,15 +675,6 @@ impl Settings {
                 self.save(if self.cfg.lock_sync { tr("Synchronisation activée") } else { tr("Synchronisation désactivée") });
             }
             separator(ui, p);
-            let mut flip_awake = false;
-            row(ui, p, tr("Ne jamais mettre en veille"), Some(tr("Cet ordinateur ne se met plus en veille et l'écran ne s'éteint plus tout seul.")), |ui| {
-                flip_awake = toggle(ui, p, self.cfg.never_sleep)
-            });
-            if flip_awake {
-                self.cfg.never_sleep = !self.cfg.never_sleep;
-                self.save(tr("Réglage enregistré"));
-            }
-            separator(ui, p);
             let mut flip_files = false;
             row(ui, p, tr("Glisser des fichiers"), Some(tr("Un fichier glissé contre le bord arrive dans Téléchargements sur l'autre ordinateur.")), |ui| {
                 flip_files = toggle(ui, p, self.cfg.drop_files)
@@ -693,20 +683,50 @@ impl Settings {
                 self.cfg.drop_files = !self.cfg.drop_files;
                 self.save(tr("Réglage enregistré"));
             }
+            separator(ui, p);
+            let mut flip_links = false;
+            row(ui, p, tr("Glisser des liens"), Some(tr("Un lien ou le cadenas de la barre d'adresse glissé contre le bord ouvre la page sur l'autre ordinateur.")), |ui| {
+                flip_links = toggle(ui, p, self.cfg.drop_links)
+            });
+            if flip_links {
+                self.cfg.drop_links = !self.cfg.drop_links;
+                self.save(tr("Réglage enregistré"));
+            }
+        });
+        card(ui, p, |ui| {
+            card_header(ui, p, tr("Sur cet ordinateur seulement"), tr("Chaque ordinateur garde son propre choix."));
+            if with_autostart {
+                let mut flip = false;
+                row(ui, p, tr("Lancer au démarrage"), Some(tr("Traverse démarre avec l'ordinateur.")), |ui| flip = toggle(ui, p, st.autostart));
+                if flip {
+                    cmd(if st.autostart { "autostart=0" } else { "autostart=1" });
+                }
+                separator(ui, p);
+            }
+            let mut flip_awake = false;
+            row(ui, p, tr("Ne jamais mettre en veille"), Some(tr("Cet ordinateur ne se met plus en veille et l'écran ne s'éteint plus tout seul.")), |ui| {
+                flip_awake = toggle(ui, p, self.cfg.never_sleep)
+            });
+            if flip_awake {
+                self.cfg.never_sleep = !self.cfg.never_sleep;
+                self.save(tr("Réglage enregistré"));
+            }
             if self.cfg.drop_files {
                 separator(ui, p);
+                row(ui, p, tr("Dossier des fichiers reçus"), Some(&st.drop_dir), |_| {});
                 let mut choice = None;
-                row(ui, p, tr("Dossier des fichiers reçus"), Some(&st.drop_dir), |ui| {
-                    if button(ui, p, tr("Choisir…"), false).clicked() {
-                        choice = Some("pick");
+                ui.horizontal(|ui| {
+                    if button(ui, p, tr("Téléchargements"), false).clicked() {
+                        choice = Some("");
                     }
                     if button(ui, p, tr("Bureau"), false).clicked() {
                         choice = Some("desktop");
                     }
-                    if button(ui, p, tr("Téléchargements"), false).clicked() {
-                        choice = Some("");
+                    if button(ui, p, tr("Choisir…"), false).clicked() {
+                        choice = Some("pick");
                     }
                 });
+                ui.add_space(12.0);
                 match choice {
                     Some("pick") => {
                         let out = self.picked.clone();
@@ -734,11 +754,7 @@ impl Settings {
                         });
                     }
                     Some(d) => {
-                        self.cfg.drop_dir = if d == "desktop" {
-                            config::home().join("Desktop").display().to_string()
-                        } else {
-                            String::new()
-                        };
+                        self.cfg.drop_dir = if d == "desktop" { config::home().join("Desktop").display().to_string() } else { String::new() };
                         self.save(tr("Dossier enregistré"));
                     }
                     None => {}
@@ -749,16 +765,21 @@ impl Settings {
                     self.save(tr("Dossier enregistré"));
                 }
             }
-            separator(ui, p);
-            let mut flip_links = false;
-            row(ui, p, tr("Glisser des liens"), Some(tr("Un lien ou le cadenas de la barre d'adresse glissé contre le bord ouvre la page sur l'autre ordinateur.")), |ui| {
-                flip_links = toggle(ui, p, self.cfg.drop_links)
-            });
-            if flip_links {
-                self.cfg.drop_links = !self.cfg.drop_links;
-                self.save(tr("Réglage enregistré"));
-            }
         });
+    }
+
+    /// Réglages partagés reçus d'un autre ordinateur : on reprend ce qu'il y a sur le disque.
+    fn refresh_shared(&mut self) {
+        let Ok(t) = std::fs::metadata(config::dir().join("config.txt")).and_then(|m| m.modified()) else { return };
+        if self.cfg_mtime == Some(t) {
+            return;
+        }
+        self.cfg_mtime = Some(t);
+        let disk = Config::load();
+        self.cfg.clipboard = disk.clipboard;
+        self.cfg.lock_sync = disk.lock_sync;
+        self.cfg.drop_files = disk.drop_files;
+        self.cfg.drop_links = disk.drop_links;
     }
 
     fn panic_row(&mut self, ui: &mut Ui, p: &Pal) {
@@ -821,6 +842,7 @@ impl Settings {
 
     fn save(&mut self, msg: &str) {
         self.cfg.save();
+        self.cfg_mtime = std::fs::metadata(config::dir().join("config.txt")).and_then(|m| m.modified()).ok();
         cmd("reload");
         self.flash = Some((msg.to_string(), Instant::now()));
     }
@@ -1240,6 +1262,15 @@ impl Settings {
     }
 }
 
+/// En-tête de bloc : titre discret + précision.
+fn card_header(ui: &mut Ui, p: &Pal, title: &str, sub: &str) {
+    ui.add_space(12.0);
+    ui.label(RichText::new(title).family(semibold()).color(p.text).size(13.0));
+    ui.add_space(1.0);
+    ui.label(RichText::new(sub).color(p.sub).size(12.0));
+    ui.add_space(4.0);
+}
+
 /// Colonne centrée de largeur fixe.
 fn column(ui: &mut Ui, side: f32, width: f32, add: impl FnOnce(&mut Ui)) {
     ui.horizontal(|ui| {
@@ -1447,7 +1478,7 @@ fn wide_button(ui: &mut Ui, p: &Pal, text: &str) -> bool {
 }
 
 /// Schéma cliquable : l'écran de cet ordinateur au centre, l'autre autour.
-fn edge_picker(ui: &mut Ui, p: &Pal, current: Edge, label: &str, id: &str) -> Option<Edge> {
+fn edge_picker(ui: &mut Ui, p: &Pal, current: Edge, label: &str, id: &str, here: &str) -> Option<Edge> {
     let w = ui.available_width();
     let (area, _) = ui.allocate_exact_size(Vec2::new(w, 200.0), Sense::hover());
     let c = area.center();
@@ -1481,7 +1512,9 @@ fn edge_picker(ui: &mut Ui, p: &Pal, current: Edge, label: &str, id: &str) -> Op
     }
     ui.painter().rect_filled(me.translate(Vec2::new(0.0, 1.0)), 8.0, Color32::from_black_alpha(25));
     ui.painter().rect_filled(me, 8.0, p.ctrl);
-    ui.painter().text(me.center(), Align2::CENTER_CENTER, tr("Cet écran"), FontId::proportional(13.0), p.text);
+    let g = elided(ui, here, FontId::new(13.0, semibold()), p.text, me.width() - 12.0);
+    ui.painter().galley(Pos2::new(me.center().x - g.size().x / 2.0, me.center().y - g.size().y + 2.0), g, p.text);
+    ui.painter().text(Pos2::new(me.center().x, me.center().y + 10.0), Align2::CENTER_CENTER, tr("Ordinateur central"), FontId::proportional(11.0), p.sub);
     out
 }
 
@@ -1513,6 +1546,7 @@ impl eframe::App for Settings {
             ctx.request_repaint();
         }
         thin_scroll(ui, alpha);
+        self.refresh_shared();
 
         let st = self.status.lock().unwrap().clone();
         // `--wizard` : aperçu de l'assistant sans toucher à la configuration.
@@ -1790,6 +1824,7 @@ pub fn run() {
                 picked: Default::default(),
                 narrow: Some(!setup_done),
                 scrolled_at: None,
+                cfg_mtime: None,
                 exclude: cfg.exclude.clone(),
                 cfg,
                 page: start_page,

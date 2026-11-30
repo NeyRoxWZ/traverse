@@ -195,6 +195,12 @@ impl<B: Backend> Runtime<B> {
                 let edge = self.engine.cfg.add_peer(&code, &name, None);
                 config::log(&format!("appairé avec {name}, placé à {edge:?}"));
                 self.engine.settings_changed();
+                if PAIR_ASKED.lock().unwrap().take() == Some(id) {
+                    // C'est nous qui l'avons ajouté : il prend nos réglages communs.
+                    if let Some(n) = &self.engine.net {
+                        n.send_to(id, Msg::Shared(shared_bits(&self.engine.cfg)));
+                    }
+                }
                 // Qu'il nous connaisse aussi, et sache où il est.
                 self.introduce(id, &code, true);
                 ctl::STATUS.lock().unwrap().pair_msg = crate::i18n::trf("Connecté à {}", &[&name]);
@@ -273,6 +279,15 @@ impl<B: Backend> Runtime<B> {
                         platform::open_url(u);
                     }
                 }
+                return;
+            }
+            NetEvent::Msg(_, Msg::Shared(bits)) => {
+                if shared_bits(&self.engine.cfg) != bits {
+                    set_shared_bits(&mut self.engine.cfg, bits);
+                    self.engine.settings_changed();
+                    config::log("réglages communs reçus de l'autre ordinateur");
+                }
+                self.after();
                 return;
             }
             NetEvent::Msg(_, Msg::Enabled(on)) => {
@@ -608,11 +623,16 @@ impl<B: Backend> Runtime<B> {
                 cfg.last_version = env!("CARGO_PKG_VERSION").into();
                 bulk::set_drop_dir(&cfg.drop_dir);
                 let awake_changed = cfg.never_sleep != self.engine.cfg.never_sleep;
+                let shared_changed = shared_bits(&cfg) != shared_bits(&self.engine.cfg);
                 self.engine.cfg = cfg;
                 self.engine.settings_changed();
                 if awake_changed {
                     self.engine.apply_awake(&mut self.backend);
                     config::log(if self.engine.cfg.never_sleep { "anti-veille activé" } else { "anti-veille désactivé" });
+                }
+                if shared_changed {
+                    // Réglage commun changé ici : pareil sur chaque ordinateur connecté.
+                    self.engine.send_all(Msg::Shared(shared_bits(&self.engine.cfg)));
                 }
                 config::log("réglages rechargés");
             }
@@ -703,6 +723,7 @@ impl<B: Backend> Runtime<B> {
             }
             _ if cmd.starts_with("pair-request=") => {
                 let id = cmd["pair-request=".len()..].parse::<u64>().ok();
+                *PAIR_ASKED.lock().unwrap() = id;
                 let name = id.and_then(|id| self.engine.net.as_ref().and_then(|n| n.request_pair(id)));
                 let msg = match &name {
                     Some(n) => crate::i18n::trf("Demande envoyée à {} : accepte sur cet ordinateur-là.", &[n]),
@@ -728,4 +749,19 @@ impl<B: Backend> Runtime<B> {
         }
         self.after();
     }
+}
+
+/// Ordinateur à qui on vient de demander l'appairage (il prendra nos réglages communs).
+static PAIR_ASKED: std::sync::Mutex<Option<u64>> = std::sync::Mutex::new(None);
+
+/// Réglages communs à tous les ordinateurs connectés, en bits.
+fn shared_bits(c: &Config) -> u8 {
+    c.clipboard as u8 | (c.lock_sync as u8) << 1 | (c.drop_files as u8) << 2 | (c.drop_links as u8) << 3
+}
+
+fn set_shared_bits(c: &mut Config, b: u8) {
+    c.clipboard = b & 1 != 0;
+    c.lock_sync = b & 2 != 0;
+    c.drop_files = b & 4 != 0;
+    c.drop_links = b & 8 != 0;
 }
