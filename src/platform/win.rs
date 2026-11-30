@@ -1716,6 +1716,14 @@ pub fn main() {
             }
             std::thread::sleep(std::time::Duration::from_millis(200));
         };
+        if after_update {
+            // Fenêtre de réglages de l'ancienne version : fermée (elle se rouvre à jour).
+            let title = wide(crate::settings::WINDOW_TITLE);
+            let h = FindWindowW(null(), title.as_ptr());
+            if !h.is_null() {
+                PostMessageW(h, WM_CLOSE, 0, 0);
+            }
+        }
         if let Ok(me) = std::env::current_exe() {
             let _ = std::fs::remove_file(me.with_extension("old"));
             if same_path(&me, &install_path()) {

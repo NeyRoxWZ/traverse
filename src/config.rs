@@ -48,6 +48,8 @@ pub struct Config {
     pub lang: String,
     /// Configuration du premier lancement terminée (ou passée).
     pub setup_done: bool,
+    /// Dossier où arrivent les fichiers glissés depuis un autre ordinateur (vide = Téléchargements).
+    pub drop_dir: String,
     /// Glisser un lien/une page vers l'autre ordinateur l'ouvre dans son navigateur.
     pub drop_links: bool,
 }
@@ -138,6 +140,7 @@ impl Config {
             translate_shortcuts: true,
             lang: "auto".into(),
             setup_done: false,
+            drop_dir: String::new(),
         };
         let mut found = false;
         // Ancien format (un seul appareil) : pair= + edge=.
@@ -191,6 +194,7 @@ impl Config {
                     "shortcuts" => c.translate_shortcuts = v != "0",
                     "lang" if !v.is_empty() => c.lang = v.into(),
                     "setup" => c.setup_done = v == "1",
+                    "drop_dir" => c.drop_dir = v.into(),
                     _ => {}
                 }
             }
@@ -212,7 +216,7 @@ impl Config {
     pub fn save(&self) {
         let _ = std::fs::create_dir_all(dir());
         let mut text = format!(
-            "id={}\nname={}\ncode={}\nhold={}\ntheme={}\npanic={}:{}\nenabled={}\nclipboard={}\nlock_sync={}\npeer_ip={}\nexclude={}\nblock_fullscreen={}\ndrop_files={}\ndrop_links={}\nshortcuts={}\nlang={}\nsetup={}\n",
+            "id={}\nname={}\ncode={}\nhold={}\ntheme={}\npanic={}:{}\nenabled={}\nclipboard={}\nlock_sync={}\npeer_ip={}\nexclude={}\nblock_fullscreen={}\ndrop_files={}\ndrop_links={}\nshortcuts={}\nlang={}\nsetup={}\ndrop_dir={}\n",
             self.id,
             self.name,
             self.code,
@@ -231,6 +235,7 @@ impl Config {
             self.translate_shortcuts as u8,
             self.lang,
             self.setup_done as u8,
+            self.drop_dir.replace('\n', "").trim(),
         );
         for p in &self.peers {
             text.push_str(&format!("peer={}|{}|{}\n", p.edge.name(), p.code, p.name.replace(['|', '\n'], " ")));

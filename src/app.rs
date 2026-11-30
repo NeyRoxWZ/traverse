@@ -85,6 +85,7 @@ fn clip_hash(c: &Clip) -> u64 {
 /// Surveille le presse-papier (le travail se fait sur le thread principal) et écoute
 /// les transferts de l'autre appareil.
 pub fn start_clipboard_sync() {
+    platform::with_rt(|rt| bulk::set_drop_dir(&rt.engine.cfg.drop_dir));
     if let Some(Some(opener)) = platform::with_rt(|rt| rt.engine.net.as_ref().map(|n| n.bulk_opener())) {
         bulk::serve(opener, |inc| {
             platform::run_on_main(move || {
@@ -503,6 +504,7 @@ impl<B: Backend> Runtime<B> {
                 cfg.peers = peers;
                 cfg.setup_done = setup;
                 cfg.lang = lang;
+                bulk::set_drop_dir(&cfg.drop_dir);
                 self.engine.cfg = cfg;
                 self.engine.settings_changed();
                 config::log("réglages rechargés");

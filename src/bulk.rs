@@ -233,8 +233,19 @@ pub fn send_drop(target: Target, paths: Vec<PathBuf>) {
 
 // ---------------------------------------------------------------- réception
 
-/// Dossier Téléchargements de l'utilisateur.
+static DROP_DIR: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+/// Dossier choisi dans les réglages pour les fichiers glissés (vide = Téléchargements).
+pub fn set_drop_dir(dir: &str) {
+    *DROP_DIR.lock().unwrap() = dir.trim().to_string();
+}
+
+/// Où arrivent les fichiers glissés : le dossier choisi s'il existe, sinon Téléchargements.
 pub fn downloads_dir() -> PathBuf {
+    let chosen = DROP_DIR.lock().unwrap().clone();
+    if !chosen.is_empty() && Path::new(&chosen).is_dir() {
+        return PathBuf::from(chosen);
+    }
     config::home().join("Downloads")
 }
 

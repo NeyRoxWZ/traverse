@@ -68,6 +68,8 @@ final class Model: ObservableObject {
     @Published var dropFiles = true
     @Published var dropLinks = true
     @Published var shortcuts = true
+    @Published var dropDir = ""
+    @Published var dropDirShown = ""
     @Published var setupDone = true
     @Published var accessAllowed = true
     @Published var lang = "auto"
@@ -107,6 +109,7 @@ final class Model: ObservableObject {
         dropFiles = (values["drop_files"] ?? "1") != "0"
         dropLinks = (values["drop_links"] ?? "1") != "0"
         shortcuts = (values["shortcuts"] ?? "1") != "0"
+        dropDir = values["drop_dir"] ?? ""
     }
 
     func save(_ message: String) {
@@ -125,7 +128,8 @@ final class Model: ObservableObject {
         values["drop_files"] = dropFiles ? "1" : "0"
         values["drop_links"] = dropLinks ? "1" : "0"
         values["shortcuts"] = shortcuts ? "1" : "0"
-        let order = ["id", "name", "code", "pair", "edge", "hold", "theme", "panic", "enabled", "clipboard", "lock_sync", "peer_ip", "exclude", "block_fullscreen", "drop_files", "drop_links", "shortcuts"]
+        values["drop_dir"] = dropDir
+        let order = ["id", "name", "code", "pair", "edge", "hold", "theme", "panic", "enabled", "clipboard", "lock_sync", "peer_ip", "exclude", "block_fullscreen", "drop_files", "drop_links", "shortcuts", "drop_dir"]
         // Clés connues dans l'ordre, puis celles ajoutées par une version plus récente.
         let keys = order + values.keys.filter { !order.contains($0) }.sorted()
         let text = keys.compactMap { k in values[k].map { "\(k)=\($0)" } }.joined(separator: "\n") + "\n"
@@ -160,6 +164,7 @@ final class Model: ObservableObject {
             case "lang":
                 if lang != parts[1] { lang = parts[1]; Translator.shared.setLang(parts[1]) }
             case "pairmsg": pairMsg = parts[1]
+            case "dropdir": dropDirShown = parts[1]
             case "peer":
                 let d = parts[1].split(separator: "|", maxSplits: 3).map(String.init)
                 if d.count == 4 { mine.append((edge: d[0], code: d[1], online: d[2] == "1", name: d[3])) }
@@ -779,6 +784,31 @@ struct ContentView: View {
                 Toggle(isOn: Binding(get: { m.dropFiles }, set: { m.dropFiles = $0; m.save(T("Réglage enregistré")) })) {
                     Text(T("Glisser des fichiers"))
                     Text(T("Un fichier glissé contre le bord arrive dans Téléchargements sur l'autre ordinateur."))
+                }
+                if m.dropFiles {
+                    LabeledContent {
+                        HStack(spacing: 8) {
+                            Button(T("Choisir…")) {
+                                let panel = NSOpenPanel()
+                                panel.canChooseDirectories = true
+                                panel.canChooseFiles = false
+                                panel.canCreateDirectories = true
+                                panel.message = T("Où ranger les fichiers reçus ?")
+                                if panel.runModal() == .OK, let url = panel.url {
+                                    m.dropDir = url.path
+                                    m.save(T("Dossier enregistré"))
+                                }
+                            }
+                            Button(T("Bureau")) {
+                                m.dropDir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Desktop").path
+                                m.save(T("Dossier enregistré"))
+                            }
+                            Button(T("Téléchargements")) { m.dropDir = ""; m.save(T("Dossier enregistré")) }
+                        }
+                    } label: {
+                        Text(T("Dossier des fichiers reçus"))
+                        Text(m.dropDirShown).lineLimit(1).truncationMode(.middle)
+                    }
                 }
                 Toggle(isOn: Binding(get: { m.dropLinks }, set: { m.dropLinks = $0; m.save(T("Réglage enregistré")) })) {
                     Text(T("Glisser des liens"))

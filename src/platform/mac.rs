@@ -1361,6 +1361,8 @@ pub fn main() {
         }
         return;
     }
+    // Une fenêtre de réglages d'une version précédente (mise à jour) : on la ferme.
+    let _ = std::process::Command::new("pkill").args(["-x", "TraverseSettings"]).status();
     unsafe {
         let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
         let _: bool = msg_send![app, setActivationPolicy: 1isize]; // pas d'icône dans le Dock

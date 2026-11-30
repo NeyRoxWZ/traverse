@@ -373,6 +373,8 @@ struct Settings {
     wizard_step: usize,
     lang_seen: String,
     logo: Option<egui::TextureHandle>,
+    /// Dossier choisi dans la fenêtre de sélection (rempli par un autre fil).
+    picked: Arc<Mutex<Option<String>>>,
     /// Taille de fenêtre appliquée : Some(vrai) = assistant (étroite).
     narrow: Option<bool>,
     status: Arc<Mutex<Option<Snapshot>>>,
@@ -792,6 +794,59 @@ impl Settings {
                         self.cfg.drop_files = !self.cfg.drop_files;
                         self.save(tr("Réglage enregistré"));
                     }
+                    if self.cfg.drop_files {
+                        separator(ui, p);
+                        let mut choice = None;
+                        row(ui, p, tr("Dossier des fichiers reçus"), Some(&st.drop_dir), |ui| {
+                            if button(ui, p, tr("Choisir…"), false).clicked() {
+                                choice = Some("pick");
+                            }
+                            if button(ui, p, tr("Bureau"), false).clicked() {
+                                choice = Some("desktop");
+                            }
+                            if button(ui, p, tr("Téléchargements"), false).clicked() {
+                                choice = Some("");
+                            }
+                        });
+                        match choice {
+                            Some("pick") => {
+                                let out = self.picked.clone();
+                                let title = tr("Où ranger les fichiers reçus ?").replace('\'', "''");
+                                std::thread::spawn(move || {
+                                    use std::os::windows::process::CommandExt;
+                                    let script = format!(
+                                        "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms; \
+                                         $d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description = '{title}'; \
+                                         if ($d.ShowDialog() -eq 'OK') {{ [Console]::Out.Write($d.SelectedPath) }}"
+                                    );
+                                    let r = std::process::Command::new("powershell")
+                                        .args(["-NoProfile", "-STA", "-Command", &script])
+                                        .creation_flags(0x0800_0000)
+                                        .output();
+                                    if let Ok(o) = r {
+                                        let path = String::from_utf8_lossy(&o.stdout).trim().to_string();
+                                        if !path.is_empty() {
+                                            *out.lock().unwrap() = Some(path);
+                                        }
+                                    }
+                                });
+                            }
+                            Some(d) => {
+                                self.cfg.drop_dir = if d == "desktop" {
+                                    config::home().join("Desktop").display().to_string()
+                                } else {
+                                    String::new()
+                                };
+                                self.save(tr("Dossier enregistré"));
+                            }
+                            None => {}
+                        }
+                        let picked = self.picked.lock().unwrap().take();
+                        if let Some(path) = picked {
+                            self.cfg.drop_dir = path;
+                            self.save(tr("Dossier enregistré"));
+                        }
+                    }
                     separator(ui, p);
                     let mut flip_links = false;
                     row(ui, p, tr("Glisser des liens"), Some(tr("Un lien ou le cadenas de la barre d'adresse glissé contre le bord ouvre la page sur l'autre ordinateur.")), |ui| {
@@ -1197,6 +1252,7 @@ pub fn run() {
                 wizard_step: 0,
                 lang_seen: String::new(),
                 logo: None,
+                picked: Default::default(),
                 narrow: None,
                 exclude: cfg.exclude.clone(),
                 cfg,

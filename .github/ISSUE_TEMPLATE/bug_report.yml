@@ -1,0 +1,29 @@
+name: Bug report
+description: Something doesn't work as expected
+labels: [bug]
+body:
+  - type: textarea
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, what happened instead?
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Traverse version
+      description: Settings › Updates › Installed version, on each computer.
+      placeholder: "Mac 0.6.1, Windows 0.6.1"
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Systems
+      placeholder: "macOS 15.2 (M2), Windows 11 24H2"
+  - type: textarea
+    attributes:
+      label: Log
+      description: |
+        The end of `traverse.log` from each computer:
+        Mac: `~/Library/Application Support/Traverse/traverse.log`
+        Windows: `%APPDATA%\Traverse\traverse.log`
+      render: text

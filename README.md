@@ -1,45 +1,89 @@
 <p align="center">
-  <img src="assets/logo-color.png" width="120" alt="Traverse logo">
+  <img src="assets/logo-color.png" width="112" alt="Traverse logo">
 </p>
 
 <h1 align="center">Traverse</h1>
 
 <p align="center">
   <b>One mouse and one keyboard for your Mac and your Windows PC.</b><br>
-  Free and open-source software KVM: share mouse, keyboard, clipboard and files between computers over your local network.
+  Push the cursor against the edge of the screen and it crosses to the next computer, with your keyboard, your clipboard and your files.
+</p>
+
+<p align="center">
+  <a href="https://github.com/NeyRoxWZ/traverse/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/NeyRoxWZ/traverse?label=download&color=0a84ff"></a>
+  <a href="https://github.com/NeyRoxWZ/traverse/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/NeyRoxWZ/traverse/total?color=34c759"></a>
+  <img alt="Platforms" src="https://img.shields.io/badge/platforms-macOS%20%7C%20Windows-lightgrey">
+  <a href="LICENSE"><img alt="License: GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-blue"></a>
+  <img alt="Written in Rust" src="https://img.shields.io/badge/written%20in-Rust-orange">
 </p>
 
 <p align="center">
   <a href="https://github.com/NeyRoxWZ/traverse/releases/latest"><b>⬇ Download</b></a> ·
-  <a href="README.fr.md">🇫🇷 Français</a> ·
   <a href="#features">Features</a> ·
+  <a href="#how-it-works">How it works</a> ·
   <a href="#install">Install</a> ·
-  <a href="#faq">FAQ</a>
+  <a href="#faq">FAQ</a> ·
+  <a href="docs/ARCHITECTURE.md">Architecture</a> ·
+  <a href="README.fr.md">🇫🇷 Français</a>
+</p>
+
+<p align="center">
+  <img src="assets/how-it-works.svg" width="820" alt="Push the mouse against the edge of the PC screen and it appears on the Mac">
 </p>
 
 ---
 
-Push your mouse against the edge of the screen for a moment, the screen bends, and the cursor **traverses** to the other computer. Your keyboard follows it. Copy on one, paste on the other. Drag a file across the edge and it lands on the other machine.
+## Why Traverse?
 
-Traverse is a lightweight, free alternative to **Synergy**, **Barrier**, **Input Leap**, **ShareMouse** and **Mouse Without Borders**, built in Rust for **macOS ↔ Windows**, **Windows ↔ Windows** and **Mac ↔ Mac**.
+You have a desk with a Windows PC and a Mac, or two laptops, or three computers. You want **one** mouse and **one** keyboard for all of them, plus copy on one and paste on the other, without a cable, a cloud account or a subscription.
+
+Traverse is a small native app (a few MB, ~0% CPU at rest) that does exactly that on your local network. A few things make it different:
+
+- **Intentional crossing.** The cursor only switches computers when you *push* against the edge for a moment, so it never jumps by accident. A short screen-bending animation shows the push building up.
+- **Game-aware.** No switching while a game or video is fullscreen, while an app hides or locks the cursor, or while an app from your exclusion list is in front.
+- **Mac ↔ Windows done right.** Keys are sent by physical position, so AZERTY, QWERTZ and QWERTY just work. Ctrl ↔ Cmd is swapped and everyday shortcuts are translated (Alt+Tab → Cmd+Tab, Alt+F4 → Cmd+Q, Win+Shift+S → Cmd+Shift+4…).
+- **Private by design.** Everything stays on your network and is encrypted end to end. No account, no server, no telemetry.
 
 ## Features
 
-- 🖱️ **Mouse and keyboard sharing**: push against the edge you chose (left, right, top or bottom) and the cursor moves to the other computer, with a smooth "screen distortion" animation.
-- 🎯 **Intentional crossing**: you have to push for a moment (0.2 s – 10 s, adjustable), so you never switch computers by accident.
-- 🎮 **Game-friendly**: no crossing while a game or video is fullscreen, or while an app hides or locks the cursor. You can also exclude any app by name.
-- ⌨️ **Any keyboard layout**: keys are sent by physical position, so AZERTY, QWERTZ and QWERTY all just work. **Ctrl ↔ Cmd** is swapped automatically between Windows and Mac.
-- 📋 **Shared clipboard**: text, images (screenshots included) and files or folders. Copy on one computer, paste on the other.
-- 📁 **Drag and drop files** across the edge. They arrive in the other computer's Downloads folder.
-- 🔗 **Drag a link** (or the padlock in the address bar) across the edge to open the page in the other computer's default browser.
-- 🔒 **Synced lock and sleep**: lock or sleep one computer and the other follows. Automatic idle locks are never forwarded.
-- ⏸️ **One-click pause**, synced on both computers, from the settings or the menu-bar/tray icon.
-- 🟢 **Status at a glance**: a green dot on the icon means you're controlling the other computer, an orange dot means this one is being controlled.
-- 🤝 **Easy pairing**: click "Connect" on a computer found on your network and accept on the other one. No code to type (pairing codes still work too).
-- 🔐 **Encrypted**: everything (input, clipboard, files) is encrypted with ChaCha20-Poly1305. Pairing uses an X25519 key exchange. Nothing goes through the internet.
-- 🚨 **Panic key** (Ctrl+Alt+Esc by default): every computer gets its own mouse back instantly.
-- 🔄 **Automatic updates**, SHA-256 checked, never while you are controlling the other computer.
-- 🪶 **Tiny**: a few MB, near-zero CPU when idle, and inactive until a paired computer is connected.
+| | |
+|---|---|
+| 🖱️ **Shared mouse & keyboard** | Up to **4 computers**, one per side of the screen (a Mac on the left, a PC in the middle, a Mac on the right…). |
+| 📋 **Shared clipboard** | Text, images (screenshots included), files and whole folders. Copy here, paste there. |
+| 📁 **Drag & drop files** | Drag a file against the edge and it lands on the other computer, in the folder you chose. |
+| 🔗 **Drag links** | Drag a link (or the padlock in the address bar) across: it opens in the other computer's browser. |
+| ⌨️ **Translated shortcuts** | Windows and Mac shortcuts do the same thing on the other system, respecting your keyboard layout. |
+| 🔒 **Synced lock & sleep** | Lock or sleep one computer and the others follow. Automatic idle locks are never forwarded. |
+| ⏸️ **One-click pause** | Pause everything from the menu-bar/tray icon, synced on every computer. |
+| 🟢 **Status at a glance** | A green dot on the icon means you're controlling another computer, an orange dot means this one is being controlled. |
+| 🤝 **Pair in one click** | Computers on your network show up automatically: click **Connect**, accept on the other one. No code to type. |
+| 🚨 **Panic key** | Ctrl+Alt+Esc (customizable) gives every computer its own mouse back, instantly. |
+| 🌍 **6 languages** | English, Français, Español, Deutsch, Português, Italiano. Follows your system language. |
+| 🔄 **Automatic updates** | SHA-256 verified, and never applied while you're controlling another computer. |
+
+Every feature has its own switch in the settings.
+
+## How it works
+
+```mermaid
+flowchart LR
+    subgraph PC["Windows PC (keyboard + mouse)"]
+        H[Low-level hooks<br/>raw mouse input] --> E1[Engine<br/>edge push detection]
+    end
+    subgraph Mac["Mac"]
+        E2[Engine] --> I[CGEventPost<br/>injects mouse & keys]
+    end
+    E1 -- "UDP · ChaCha20-Poly1305<br/>mouse, keys, control" --> E2
+    E1 -- "TCP · ChaCha20-Poly1305<br/>clipboard, files" --> E2
+    E1 <-. "UDP broadcast<br/>discovery (port 24842)" .-> E2
+```
+
+1. Each computer announces itself on the local network once per second.
+2. When you push against an edge with a paired computer behind it, the local computer **captures** the mouse and keyboard (the cursor is hidden here) and forwards every movement and key as small encrypted UDP packets.
+3. The other computer **injects** them as if they came from its own devices. Pushing against the opposite edge sends control back.
+4. Clipboard content and files travel over a separate encrypted TCP connection, so a 2 GB folder never slows the mouse down.
+
+The full technical description is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/PROTOCOL.md](docs/PROTOCOL.md).
 
 ## Install
 
@@ -47,41 +91,70 @@ Download the latest version from **[Releases](https://github.com/NeyRoxWZ/traver
 
 | System | File | How |
 |---|---|---|
-| **Windows 10/11** | `Traverse-windows-x64.exe` | Run it. Traverse installs itself (Start menu, desktop shortcut, *Installed apps* entry) and starts with Windows. |
+| **Windows 10 / 11** | `Traverse-windows-x64.exe` | Run it. Traverse installs itself (Start menu, desktop shortcut, *Installed apps* entry with uninstall) and starts with Windows. |
 | **macOS 13+** (Apple Silicon & Intel) | `Traverse-macos.dmg` | Open it and drag **Traverse** into **Applications**. |
 
-> The interface is in French for now. English and other languages are coming soon.
+On first launch, a short **setup assistant** guides you:
 
-On first launch, macOS asks for two permissions in **System Settings › Privacy & Security**:
-- **Accessibility**: required to move the mouse and type.
-- **Screen Recording**: optional, only for the distortion animation (otherwise a simple glow is shown).
+1. **Language**
+2. **Permissions** (Mac only): *Accessibility* is required to move the mouse and type. *Screen Recording* is optional and only used for the edge animation.
+3. **Find your other computer**: click **Connect**, then accept on the other computer.
+4. **Where is it?** Click the side of your screen where it sits.
 
-Then put both computers on the same network (same Wi-Fi or router), open **Settings › Devices** on one of them, click **Connect** next to the other computer, and accept on the other one. Done.
+That's it. Install Traverse on each computer, all on the same Wi-Fi or router.
+
+## Comparison
+
+| | Traverse | Synergy | Barrier / Input Leap | Mouse Without Borders | ShareMouse |
+|---|:-:|:-:|:-:|:-:|:-:|
+| Free & open source | ✅ | ❌ (paid) | ✅ | ✅ (Windows only) | ❌ (paid) |
+| Mac ↔ Windows | ✅ | ✅ | ✅ | ❌ | ✅ |
+| No server/client setup | ✅ | ❌ | ❌ | ✅ | ✅ |
+| One-click pairing | ✅ | ❌ | ❌ | code | ✅ |
+| Intentional (push) crossing | ✅ | ❌ | ❌ | ❌ | ❌ |
+| Game / fullscreen aware | ✅ | partial | partial | ❌ | partial |
+| Translated shortcuts | ✅ | ❌ | ❌ | ❌ | partial |
+| Clipboard: images & files | ✅ | ✅ | text only | ✅ | ✅ |
+| End-to-end encryption | ✅ | ✅ | TLS | ✅ | ✅ |
+
+*Comparison as we understand each project; corrections are welcome.*
 
 ## FAQ
 
-**Is it free?** Yes, free and open source (GPL-3.0). No account, no cloud, no telemetry.
+**Is it really free?** Yes. Free and open source under the GPL-3.0. No account, no cloud, no telemetry.
 
-**Does it work over the internet?** No, only on your local network (same Wi-Fi or router). That keeps it fast (about 1 ms) and private.
+**Does it work over the internet?** No, only on your local network (same Wi-Fi or router). That keeps it fast (around 1 ms) and private.
 
-**Does it work with games?** Traverse never switches computers while a fullscreen app is in front, or while a game hides or locks the cursor. For a game that keeps a visible cursor in a window, add it to *Excluded apps*.
+**Can I use it with games?** Yes. Traverse never switches computers while a fullscreen app is in front, or while a game hides or locks the cursor. For a game that keeps a visible cursor in a window, add it to *Settings › Switching › Excluded apps*.
 
-**The two computers don't see each other.** Check that they are on the same network and that the firewall allows Traverse (Windows asks on first launch). You can also type the other computer's IP address in *Settings › Devices*.
+**The computers don't see each other.** Make sure they're on the same network and that the firewall allows Traverse (Windows asks on first launch). You can also type the other computer's IP address in *Settings › Devices*.
 
-**Linux?** Not supported for now: we only ship what we can test.
+**macOS asks for permission again after an update.** Open *System Settings › Privacy & Security › Accessibility*, remove Traverse with **−** and add it back with **+**.
+
+**Is my data safe?** Input and clipboard never leave your network, and everything is encrypted with a key only your paired computers know. See [SECURITY.md](SECURITY.md).
+
+**Linux?** Not for now: we only ship what we can test on real machines.
 
 ## Build from source
 
+Requirements: [Rust](https://rustup.rs) (stable). On macOS, the Xcode **Command Line Tools** (`xcode-select --install`).
+
 ```bash
+git clone https://github.com/NeyRoxWZ/traverse.git
+cd traverse
 cargo test
-cargo build --release              # Windows
-./scripts/build-mac.sh             # macOS: universal .app + .dmg (needs Xcode Command Line Tools)
+cargo build --release            # Windows: target/release/traverse.exe
+./scripts/build-mac.sh           # macOS: universal Traverse.app + .dmg in dist/
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for the project layout and how releases are made.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the project layout, translations and how releases are made.
+
+## Project status
+
+Traverse is young and moves fast. See [CHANGELOG.md](CHANGELOG.md) for what changed. Bug reports and ideas are very welcome in [Issues](https://github.com/NeyRoxWZ/traverse/issues).
 
 ## License
 
-[GPL-3.0](LICENSE) © NeyRox. You can use, study, modify and share Traverse. Modified versions you distribute must stay open source under the same license.
+[GPL-3.0](LICENSE) © NeyRox. You can use, study, modify and share Traverse. Versions you distribute must stay open source under the same license.
 
 <sub>Keywords: share mouse and keyboard between Mac and Windows, software KVM switch, Synergy alternative, Barrier alternative, Input Leap alternative, Mouse Without Borders for Mac, ShareMouse alternative, shared clipboard Mac Windows, multi-computer mouse, cross-platform KVM, Rust.</sub>

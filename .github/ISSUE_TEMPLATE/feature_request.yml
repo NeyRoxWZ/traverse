@@ -1,0 +1,12 @@
+name: Feature idea
+description: Suggest something that would make Traverse better
+labels: [enhancement]
+body:
+  - type: textarea
+    attributes:
+      label: What would you like?
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Why would it help you?

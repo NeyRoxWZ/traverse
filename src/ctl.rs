@@ -22,6 +22,7 @@ pub struct Snapshot {
     pub enabled: bool,
     pub setup_done: bool,
     pub lang: String,
+    pub drop_dir: String,
     /// Ordinateurs vus : (id, système, appairé ?, nom).
     pub devices: Vec<(u64, String, bool, String)>,
     /// Ordinateurs appairés (réglages) : (bord, code, connecté ?, nom).
@@ -39,6 +40,7 @@ pub static STATUS: Mutex<Snapshot> = Mutex::new(Snapshot {
     enabled: true,
     setup_done: true,
     lang: String::new(),
+    drop_dir: String::new(),
     devices: Vec::new(),
     peers: Vec::new(),
     pair_msg: String::new(),
@@ -55,7 +57,7 @@ impl Snapshot {
         }
         extra.push_str(&format!("pairmsg={}\n", self.pair_msg.replace('\n', " ")));
         extra + &format!(
-            "connected={}\ntext={}\nupdate={}\nautostart={}\nversion={}\nscreen={}\nip={}\nenabled={}\nsetup={}\naccess={}\nlang={}\n",
+            "connected={}\ntext={}\nupdate={}\nautostart={}\nversion={}\nscreen={}\nip={}\nenabled={}\nsetup={}\naccess={}\nlang={}\ndropdir={}\n",
             self.connected as u8,
             self.text,
             self.update,
@@ -66,7 +68,8 @@ impl Snapshot {
             self.enabled as u8,
             self.setup_done as u8,
             crate::platform::input_allowed() as u8,
-            self.lang
+            self.lang,
+            crate::bulk::downloads_dir().display()
         )
     }
 
@@ -84,6 +87,7 @@ impl Snapshot {
                 "enabled" => out.enabled = v == "1",
                 "setup" => out.setup_done = v == "1",
                 "lang" => out.lang = v.into(),
+                "dropdir" => out.drop_dir = v.into(),
                 "pairmsg" => out.pair_msg = v.into(),
                 "peer" => {
                     let p: Vec<&str> = v.splitn(4, '|').collect();

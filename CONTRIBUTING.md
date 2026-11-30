@@ -15,6 +15,10 @@ Thanks for your interest! Bug reports, ideas and pull requests are welcome.
 | `src/settings.rs` | Windows settings window (egui) |
 | `mac-settings/Settings.swift` | macOS settings window (SwiftUI) |
 | `src/overlay.rs` | Edge animation (software rendered) |
+| `src/shortcuts.rs` | Windows ↔ Mac shortcut translation |
+| `src/i18n.rs` | Translations (`i18n/strings.tsv`) |
+
+More details in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/PROTOCOL.md](docs/PROTOCOL.md).
 
 The background app and the settings window talk over `127.0.0.1:24843` (see `src/ctl.rs`).
 
@@ -34,6 +38,10 @@ macOS: the Xcode **Command Line Tools** are enough (no full Xcode), but they lac
 1. Bump `version` in `Cargo.toml`, commit.
 2. Push a tag `vX.Y.Z`: GitHub Actions builds Windows and attaches it to the release.
 3. On a Mac: `./scripts/build-mac.sh --publish` attaches the Mac `.zip` (used by auto-update) and `.dmg`.
+
+## Translations
+
+All texts live in [`i18n/strings.tsv`](i18n/strings.tsv): one line per text, columns `fr en es de pt it` separated by tabs, French being the key. Both the Rust app and the SwiftUI settings read this file. To fix or add a translation, edit the matching column. `{}` placeholders must stay. `cargo test` checks the file is well formed.
 
 ## Guidelines
 

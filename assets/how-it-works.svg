@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 300" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">
+  <title>Traverse: push the mouse against the edge and it moves to the next computer</title>
+  <defs>
+    <linearGradient id="glow" x1="0" x2="1">
+      <stop offset="0" stop-color="#0a84ff" stop-opacity="0"/>
+      <stop offset="1" stop-color="#0a84ff" stop-opacity="0.55"/>
+    </linearGradient>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#0a84ff"/>
+    </marker>
+  </defs>
+  <style>
+    .screen { fill: #f5f5f7; stroke: #c7c7cc; stroke-width: 2; }
+    .bezel { fill: #1c1c1e; }
+    .label { font-size: 15px; font-weight: 600; fill: #1c1c1e; }
+    .sub { font-size: 12.5px; fill: #6e6e73; }
+    .step { font-size: 13px; fill: #0a84ff; font-weight: 600; }
+    @media (prefers-color-scheme: dark) {
+      .screen { fill: #2c2c2e; stroke: #48484a; }
+      .label { fill: #f5f5f7; }
+      .sub { fill: #a1a1a6; }
+    }
+  </style>
+
+  <!-- PC -->
+  <rect x="40" y="40" width="300" height="190" rx="12" class="bezel"/>
+  <rect x="52" y="52" width="276" height="160" rx="6" class="screen"/>
+  <rect x="300" y="52" width="28" height="160" fill="url(#glow)"/>
+  <path d="M312 120 l0 22 l6 -6 l5 11 l4 -2 l-5 -11 l8 0 z" fill="#1c1c1e" stroke="#fff" stroke-width="1.2"/>
+  <text x="190" y="258" text-anchor="middle" class="label">Windows PC</text>
+  <text x="190" y="278" text-anchor="middle" class="sub">keyboard + mouse plugged in here</text>
+
+  <!-- arrow -->
+  <path d="M352 135 C 420 95, 500 95, 568 135" fill="none" stroke="#0a84ff" stroke-width="3" stroke-dasharray="7 6" marker-end="url(#arrow)"/>
+  <text x="460" y="78" text-anchor="middle" class="step">push → traverse</text>
+  <text x="460" y="170" text-anchor="middle" class="sub">encrypted, local network only</text>
+  <text x="460" y="188" text-anchor="middle" class="sub">mouse · keyboard · clipboard · files</text>
+
+  <!-- Mac -->
+  <rect x="580" y="40" width="300" height="190" rx="12" class="bezel"/>
+  <rect x="592" y="52" width="276" height="160" rx="6" class="screen"/>
+  <path d="M618 120 l0 22 l6 -6 l5 11 l4 -2 l-5 -11 l8 0 z" fill="#1c1c1e" stroke="#fff" stroke-width="1.2"/>
+  <text x="730" y="258" text-anchor="middle" class="label">Mac</text>
+  <text x="730" y="278" text-anchor="middle" class="sub">the cursor and keyboard arrive here</text>
+</svg>
