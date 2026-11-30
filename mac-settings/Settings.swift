@@ -405,73 +405,116 @@ struct WizardView: View {
     @EnvironmentObject var m: Model
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(spacing: 0) {
+            // En-tête : logo, étape, pastilles.
+            Image(nsImage: NSApp.applicationIconImage)
+                .resizable()
+                .frame(width: 64, height: 64)
+                .padding(.top, 28)
+            Text(T("Étape {} sur {}", String(m.wizardStep + 1), "4"))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .padding(.top, 10)
             HStack(spacing: 6) {
                 ForEach(0..<4) { i in
-                    Capsule().fill(i <= m.wizardStep ? Color.accentColor : Color.secondary.opacity(0.25)).frame(width: 26, height: 6)
+                    Capsule().fill(i <= m.wizardStep ? Color.accentColor : Color.secondary.opacity(0.25)).frame(width: 22, height: 5)
                 }
             }
-            .padding(.bottom, 22)
-            Group {
-                switch m.wizardStep {
-                case 0: language
-                case 1: permissions
-                case 2: find
-                default: place
+            .padding(.top, 6)
+
+            ScrollView {
+                VStack(spacing: 14) {
+                    switch m.wizardStep {
+                    case 0: language
+                    case 1: permissions
+                    case 2: find
+                    default: place
+                    }
+                }
+                .padding(.horizontal, 32)
+                .padding(.top, 18)
+                .padding(.bottom, 12)
+            }
+
+            // Bas : grand bouton, puis Retour / Plus tard.
+            VStack(spacing: 10) {
+                Button {
+                    if m.wizardStep < 3 { m.wizardStep += 1 } else { _ = control("setup-done") }
+                } label: {
+                    Text(m.wizardStep == 3 ? T("Terminer") : (m.wizardStep == 2 && m.peers.isEmpty ? T("Passer") : T("Suivant")))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 4)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .keyboardShortcut(.defaultAction)
+                HStack {
+                    if m.wizardStep > 0 {
+                        Button(T("Retour")) { m.wizardStep -= 1 }.buttonStyle(.link)
+                    }
+                    Spacer()
+                    if m.wizardStep < 3 {
+                        Button(T("Plus tard")) { _ = control("setup-done") }.buttonStyle(.link).foregroundStyle(.secondary)
+                    }
                 }
             }
-            Spacer(minLength: 16)
-            HStack {
-                if m.wizardStep > 0 { Button(T("Retour")) { m.wizardStep -= 1 } }
-                Spacer()
-                if m.wizardStep < 3 {
-                    Button(T("Plus tard")) { _ = control("setup-done") }
-                    Button(m.wizardStep == 2 && m.peers.isEmpty ? T("Passer") : T("Suivant")) { m.wizardStep += 1 }
-                        .buttonStyle(.borderedProminent)
-                        .keyboardShortcut(.defaultAction)
-                } else {
-                    Button(T("Terminer")) { _ = control("setup-done") }
-                        .buttonStyle(.borderedProminent)
-                        .keyboardShortcut(.defaultAction)
-                }
-            }
+            .padding(.horizontal, 32)
+            .padding(.bottom, 24)
         }
-        .padding(40)
-        .frame(minWidth: 620, minHeight: 480)
+        .frame(width: 460, height: 640)
     }
 
-    func title(_ t: String, _ sub: String) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(t).font(.system(size: 26, weight: .semibold))
-            Text(sub).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    func header(_ t: String, _ sub: String) -> some View {
+        VStack(spacing: 8) {
+            Text(t).font(.system(size: 22, weight: .semibold)).multilineTextAlignment(.center)
+            Text(sub).foregroundStyle(.secondary).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.bottom, 18)
+        .frame(maxWidth: .infinity)
+        .padding(.bottom, 6)
+    }
+
+    /// Ligne cliquable pleine largeur, cochée si choisie.
+    func choice(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack {
+                Text(title)
+                Spacer()
+                if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor) }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .contentShape(Rectangle())
+            .background(RoundedRectangle(cornerRadius: 9).fill(selected ? Color.accentColor.opacity(0.12) : Color.secondary.opacity(0.08)))
+        }
+        .buttonStyle(.plain)
     }
 
     var language: some View {
-        VStack(alignment: .leading) {
-            title(T("Bienvenue dans Traverse"), T("Une souris et un clavier pour tous tes ordinateurs. Quelques réglages et c'est parti."))
-            Picker(T("Langue"), selection: Binding(get: { m.lang.isEmpty ? "auto" : m.lang }, set: { l in
-                m.lang = l
-                Translator.shared.setLang(l)
-                _ = control("lang=\(l)")
-            })) {
-                Text(T("Automatique (langue du système)")).tag("auto")
-                ForEach(Translator.langs, id: \.0) { l in Text(l.1).tag(l.0) }
+        VStack(spacing: 8) {
+            header(T("Bienvenue dans Traverse"), T("Une souris et un clavier pour tous tes ordinateurs. Quelques réglages et c'est parti."))
+            let cur = m.lang.isEmpty ? "auto" : m.lang
+            choice(T("Automatique (langue du système)"), selected: cur == "auto") { pick("auto") }
+            ForEach(Translator.langs, id: \.0) { l in
+                choice(l.1, selected: cur == l.0) { pick(l.0) }
             }
-            .pickerStyle(.radioGroup)
         }
     }
 
+    func pick(_ l: String) {
+        m.lang = l
+        Translator.shared.setLang(l)
+        _ = control("lang=\(l)")
+    }
+
     func permission(_ ok: Bool, _ name: String, _ why: String, _ pane: String) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: ok ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
-                .foregroundStyle(ok ? Color.green : Color.orange).font(.title2)
-            VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Image(systemName: ok ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                    .foregroundStyle(ok ? Color.green : Color.orange).font(.title3)
                 Text(name).font(.headline)
-                Text(why).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Spacer()
             }
-            Spacer()
+            Text(why).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if !ok {
                 Button(T("Ouvrir les Réglages")) {
                     if pane == "ScreenCapture" { _ = control("screen-permission") }
@@ -480,26 +523,31 @@ struct WizardView: View {
             }
         }
         .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 10).fill(Color.secondary.opacity(0.08)))
     }
 
     var permissions: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            title(T("Autorisations"), T("macOS demande ton accord. Active Traverse dans les deux listes (si Traverse y est déjà, enlève-le avec − puis rajoute-le avec +)."))
+        VStack(spacing: 10) {
+            header(T("Autorisations"), T("macOS demande ton accord. Active Traverse dans les deux listes (si Traverse y est déjà, enlève-le avec − puis rajoute-le avec +)."))
             permission(m.accessAllowed, T("Accessibilité (obligatoire)"), T("Pour bouger la souris et taper au clavier sur ce Mac."), "Accessibility")
             permission(m.screenAllowed, T("Enregistrement de l'écran (conseillé)"), T("Seulement pour l'animation de déformation au passage. Sans elle, une simple lueur s'affiche."), "ScreenCapture")
         }
     }
 
     var find: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            title(T("Trouve ton autre ordinateur"), T("Installe Traverse sur l'autre ordinateur (même Wi-Fi ou même box), puis clique sur Connecter et accepte là-bas."))
+        VStack(spacing: 10) {
+            header(T("Trouve ton autre ordinateur"), T("Installe Traverse sur l'autre ordinateur (même Wi-Fi ou même box), puis clique sur Connecter et accepte là-bas."))
             if m.devices.isEmpty {
-                HStack { ProgressView().controlSize(.small); Text(T("Aucun autre ordinateur avec Traverse pour l'instant.")).foregroundStyle(.secondary) }
+                VStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text(T("Aucun autre ordinateur avec Traverse pour l'instant.")).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                }
+                .padding(.vertical, 18)
             }
             ForEach(m.devices, id: \.id) { d in
                 HStack {
-                    Image(systemName: d.os == "Mac" ? "laptopcomputer" : "pc")
+                    Image(systemName: d.os == "Mac" ? "laptopcomputer" : "pc").font(.title3)
                     VStack(alignment: .leading) { Text(d.name); Text(d.os).foregroundStyle(.secondary).font(.caption) }
                     Spacer()
                     if d.paired {
@@ -508,26 +556,28 @@ struct WizardView: View {
                         Button(T("Connecter")) { _ = control("pair-request=\(d.id)") }.buttonStyle(.borderedProminent)
                     }
                 }
-                .padding(10)
+                .padding(12)
                 .background(RoundedRectangle(cornerRadius: 10).fill(Color.secondary.opacity(0.08)))
             }
-            if !m.pairMsg.isEmpty { Text(m.pairMsg).foregroundStyle(Color.accentColor) }
-            Text(T("Code de cet ordinateur, si besoin : {}", Model.display(m.code))).foregroundStyle(.secondary).font(.callout)
+            if !m.pairMsg.isEmpty { Text(m.pairMsg).foregroundStyle(Color.accentColor).multilineTextAlignment(.center) }
+            Text(T("Code de cet ordinateur, si besoin : {}", Model.display(m.code)))
+                .foregroundStyle(.secondary).font(.callout).padding(.top, 4)
         }
     }
 
     var place: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            title(T("Où est-il ?"), T("Clique sur le côté de ton écran où se trouve chaque ordinateur. La souris passera par ce bord."))
+        VStack(spacing: 12) {
+            header(T("Où est-il ?"), T("Clique sur le côté de ton écran où se trouve chaque ordinateur. La souris passera par ce bord."))
             if m.peers.isEmpty {
-                Text(T("Tu pourras en ajouter plus tard dans Réglages › Appareils.")).foregroundStyle(.secondary)
+                Text(T("Tu pourras en ajouter plus tard dans Réglages › Appareils.")).foregroundStyle(.secondary).multilineTextAlignment(.center)
             }
             ForEach(m.peers, id: \.code) { p in
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(spacing: 8) {
                     Text(p.name).font(.headline)
                     EdgePicker(current: p.edge, label: p.name) { m.setEdge(p.code, $0) }
                 }
                 .padding(12)
+                .frame(maxWidth: .infinity)
                 .background(RoundedRectangle(cornerRadius: 10).fill(Color.secondary.opacity(0.08)))
             }
         }
@@ -553,14 +603,14 @@ struct EdgePicker: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            spot("top", 110, 34)
+            spot("top", 110, 30)
             HStack(spacing: 8) {
-                spot("left", 90, 64)
-                Text(T("Cet écran")).font(.callout).frame(width: 120, height: 76)
+                spot("left", 78, 56)
+                Text(T("Cet écran")).font(.callout).frame(width: 110, height: 68)
                     .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.18)))
-                spot("right", 90, 64)
+                spot("right", 78, 56)
             }
-            spot("bottom", 110, 34)
+            spot("bottom", 110, 30)
         }
         .frame(maxWidth: .infinity)
     }
@@ -618,7 +668,7 @@ struct ContentView: View {
             WizardView()
                 .preferredColorScheme(m.theme == "dark" ? .dark : (m.theme == "light" ? .light : nil))
         } else {
-            mainView
+            mainView.frame(minWidth: 700, idealWidth: 780, minHeight: 460, idealHeight: 560)
         }
     }
 
@@ -1004,8 +1054,8 @@ struct TraverseSettingsApp: App {
         Window("Réglages Traverse", id: "settings") {
             ContentView()
                 .environmentObject(model)
-                .frame(minWidth: 700, minHeight: 460)
         }
-        .windowResizability(.contentMinSize)
+        // La fenêtre prend la taille du contenu : étroite pour l'assistant, large pour les réglages.
+        .windowResizability(.contentSize)
     }
 }

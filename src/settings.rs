@@ -372,6 +372,9 @@ struct Settings {
     /// Configuration du premier lancement : écran en cours (0 langue … 3 place).
     wizard_step: usize,
     lang_seen: String,
+    logo: Option<egui::TextureHandle>,
+    /// Taille de fenêtre appliquée : Some(vrai) = assistant (étroite).
+    narrow: Option<bool>,
     status: Arc<Mutex<Option<Snapshot>>>,
     flash: Option<(String, Instant)>,
     last_dark: Option<bool>,
@@ -422,137 +425,146 @@ fn egui_key_hid(k: egui::Key) -> Option<u16> {
 }
 
 impl Settings {
-    /// Configuration du premier lancement, en 4 écrans.
+    /// Configuration du premier lancement : petit assistant vertical (langue → ordinateur → place).
     fn wizard(&mut self, ui: &mut Ui, p: &Pal, st: &Snapshot) {
-        // Windows : pas d'autorisation à donner, on saute l'écran 2.
+        // Windows : pas d'autorisation à donner, l'écran 2 est sauté.
         if self.wizard_step == 1 {
             self.wizard_step = 2;
         }
-        let steps = 3usize;
-        let shown = if self.wizard_step == 0 { 0 } else { self.wizard_step - 1 };
-        ui.horizontal(|ui| {
-            for i in 0..steps {
-                let (r, _) = ui.allocate_exact_size(Vec2::new(26.0, 6.0), Sense::hover());
-                ui.painter().rect_filled(r, 3.0, if i <= shown { p.accent } else { p.ctrl });
-            }
-        });
-        ui.add_space(18.0);
-        let mut next = false;
-        let mut back = false;
-        match self.wizard_step {
-            0 => {
-                ui.label(RichText::new(tr("Bienvenue dans Traverse")).family(semibold()).size(26.0));
-                ui.add_space(6.0);
-                ui.label(RichText::new(tr("Une souris et un clavier pour tous tes ordinateurs. Quelques réglages et c'est parti.")).color(p.sub).size(14.0));
-                ui.add_space(18.0);
-                ui.label(RichText::new(tr("Langue")).color(p.sub).size(12.5));
-                ui.add_space(6.0);
-                card(ui, p, |ui| {
-                    let mut choices = vec![("auto", tr("Automatique (langue du système)"))];
-                    choices.extend(crate::i18n::LANGS.iter().map(|(c, n)| (*c, *n)));
-                    for (i, (code, name)) in choices.iter().enumerate() {
-                        if i > 0 {
-                            separator(ui, p);
-                        }
-                        let selected = if st.lang.is_empty() { *code == "auto" } else { st.lang == *code };
-                        let mut pick = false;
-                        row(ui, p, name, None, |ui| {
-                            if selected {
-                                ui.label(RichText::new("✓").color(p.accent).size(16.0));
-                            } else if button(ui, p, tr("Choisir"), false).clicked() {
-                                pick = true;
-                            }
-                        });
-                        if pick {
-                            ctl::request(&format!("lang={code}"));
-                        }
-                    }
-                });
-                next = true;
-            }
-            2 => {
-                ui.label(RichText::new(tr("Trouve ton autre ordinateur")).family(semibold()).size(26.0));
-                ui.add_space(6.0);
-                ui.label(RichText::new(tr("Installe Traverse sur l'autre ordinateur (même Wi-Fi ou même box), puis clique sur Connecter et accepte là-bas.")).color(p.sub).size(14.0));
-                ui.add_space(18.0);
-                card(ui, p, |ui| {
-                    if st.devices.is_empty() {
-                        row(ui, p, tr("Recherche…"), Some(tr("Aucun autre ordinateur avec Traverse pour l'instant.")), |ui| {
-                            ui.add(egui::Spinner::new());
-                        });
-                    }
-                    let mut ask = None;
-                    for (i, (id, os, paired, name)) in st.devices.iter().enumerate() {
-                        if i > 0 {
-                            separator(ui, p);
-                        }
-                        row(ui, p, name, Some(os), |ui| {
-                            if *paired {
-                                ui.label(RichText::new(tr("Connecté")).color(Color32::from_rgb(52, 199, 89)));
-                            } else if button(ui, p, tr("Connecter"), true).clicked() {
-                                ask = Some(*id);
-                            }
-                        });
-                    }
-                    if let Some(id) = ask {
-                        ctl::request(&format!("pair-request={id}"));
-                    }
-                });
-                if !st.pair_msg.is_empty() {
-                    ui.label(RichText::new(&st.pair_msg).color(p.accent).size(13.0));
-                }
-                ui.add_space(8.0);
-                ui.label(
-                    RichText::new(crate::i18n::trf("Code de cet ordinateur, si besoin : {}", &[&display_code(&self.cfg.code)]))
-                        .color(p.sub)
-                        .size(12.5),
-                );
-                next = true;
-                back = true;
-            }
-            _ => {
-                ui.label(RichText::new(tr("Où est-il ?")).family(semibold()).size(26.0));
-                ui.add_space(6.0);
-                ui.label(RichText::new(tr("Clique sur le côté de ton écran où se trouve chaque ordinateur. La souris passera par ce bord.")).color(p.sub).size(14.0));
-                ui.add_space(14.0);
-                if st.peers.is_empty() {
-                    card(ui, p, |ui| {
-                        row(ui, p, tr("Aucun ordinateur connecté"), Some(tr("Tu pourras en ajouter plus tard dans Réglages › Appareils.")), |_| {});
-                    });
-                }
-                for (edge, code, _, name) in &st.peers {
-                    card(ui, p, |ui| {
-                        ui.add_space(8.0);
-                        ui.label(RichText::new(name).family(semibold()).size(15.0));
-                        let cur = Edge::parse(edge).unwrap_or(Edge::Right);
-                        if let Some(e) = edge_picker(ui, p, cur, name, code) {
-                            ctl::request(&format!("peer-edge={code}|{}", e.name()));
-                        }
-                        ui.add_space(6.0);
-                    });
-                }
-                back = true;
-            }
+        let (n, total) = match self.wizard_step {
+            0 => (1, 3),
+            2 => (2, 3),
+            _ => (3, 3),
+        };
+        if self.logo.is_none() {
+            let img = egui::ColorImage::from_rgba_unmultiplied([64, 64], APP_ICON_64);
+            self.logo = Some(ui.ctx().load_texture("logo", img, Default::default()));
         }
-        ui.add_space(18.0);
+        let width = ui.available_width().min(400.0);
+        let side = ((ui.available_width() - width) / 2.0).max(0.0);
         ui.horizontal(|ui| {
-            if back && button(ui, p, tr("Retour"), false).clicked() {
-                self.wizard_step = if self.wizard_step == 2 { 0 } else { self.wizard_step - 1 };
-            }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if self.wizard_step >= 3 {
-                    if button(ui, p, tr("Terminer"), true).clicked() {
-                        ctl::request("setup-done");
+            ui.add_space(side);
+            ui.vertical(|ui| {
+                ui.set_width(width);
+                ui.vertical_centered(|ui| {
+                    if let Some(t) = &self.logo {
+                        ui.add(egui::Image::new(t).fit_to_exact_size(Vec2::splat(56.0)));
                     }
-                } else if next {
-                    let label = if self.wizard_step == 2 && st.peers.is_empty() { tr("Passer") } else { tr("Suivant") };
-                    if button(ui, p, label, true).clicked() {
+                    ui.add_space(8.0);
+                    ui.label(RichText::new(crate::i18n::trf("Étape {} sur {}", &[&n.to_string(), &total.to_string()])).color(p.sub).size(12.0));
+                    ui.add_space(4.0);
+                    let dots = total as f32 * 28.0;
+                    let (r, _) = ui.allocate_exact_size(Vec2::new(dots, 6.0), Sense::hover());
+                    for i in 0..total {
+                        let d = Rect::from_min_size(Pos2::new(r.left() + i as f32 * 28.0 + 3.0, r.top()), Vec2::new(22.0, 5.0));
+                        ui.painter().rect_filled(d, 2.5, if i < n { p.accent } else { p.ctrl });
+                    }
+                    ui.add_space(16.0);
+                });
+                let header = |ui: &mut Ui, title: &str, sub: &str| {
+                    ui.vertical_centered(|ui| {
+                        ui.label(RichText::new(title).family(semibold()).size(22.0));
+                        ui.add_space(6.0);
+                        ui.label(RichText::new(sub).color(p.sub).size(13.5));
+                        ui.add_space(14.0);
+                    });
+                };
+                match self.wizard_step {
+                    0 => {
+                        header(ui, tr("Bienvenue dans Traverse"), tr("Une souris et un clavier pour tous tes ordinateurs. Quelques réglages et c'est parti."));
+                        let cur = if st.lang.is_empty() { "auto" } else { st.lang.as_str() };
+                        let mut choices = vec![("auto", tr("Automatique (langue du système)"))];
+                        choices.extend(crate::i18n::LANGS.iter().map(|(c, n)| (*c, *n)));
+                        for (code, name) in choices {
+                            if choice_row(ui, p, name, cur == code) {
+                                ctl::request(&format!("lang={code}"));
+                            }
+                            ui.add_space(6.0);
+                        }
+                    }
+                    2 => {
+                        header(ui, tr("Trouve ton autre ordinateur"), tr("Installe Traverse sur l'autre ordinateur (même Wi-Fi ou même box), puis clique sur Connecter et accepte là-bas."));
+                        if st.devices.is_empty() {
+                            ui.vertical_centered(|ui| {
+                                ui.add(egui::Spinner::new());
+                                ui.label(RichText::new(tr("Aucun autre ordinateur avec Traverse pour l'instant.")).color(p.sub));
+                            });
+                            ui.add_space(10.0);
+                        }
+                        let mut ask = None;
+                        for (id, os, paired, name) in &st.devices {
+                            card(ui, p, |ui| {
+                                row(ui, p, name, Some(os), |ui| {
+                                    if *paired {
+                                        ui.label(RichText::new(tr("Connecté")).color(Color32::from_rgb(52, 199, 89)));
+                                    } else if button(ui, p, tr("Connecter"), true).clicked() {
+                                        ask = Some(*id);
+                                    }
+                                });
+                            });
+                        }
+                        if let Some(id) = ask {
+                            ctl::request(&format!("pair-request={id}"));
+                        }
+                        ui.vertical_centered(|ui| {
+                            if !st.pair_msg.is_empty() {
+                                ui.label(RichText::new(&st.pair_msg).color(p.accent).size(13.0));
+                            }
+                            ui.add_space(6.0);
+                            ui.label(
+                                RichText::new(crate::i18n::trf("Code de cet ordinateur, si besoin : {}", &[&display_code(&self.cfg.code)]))
+                                    .color(p.sub)
+                                    .size(12.5),
+                            );
+                        });
+                    }
+                    _ => {
+                        header(ui, tr("Où est-il ?"), tr("Clique sur le côté de ton écran où se trouve chaque ordinateur. La souris passera par ce bord."));
+                        if st.peers.is_empty() {
+                            ui.vertical_centered(|ui| {
+                                ui.label(RichText::new(tr("Tu pourras en ajouter plus tard dans Réglages › Appareils.")).color(p.sub));
+                            });
+                        }
+                        for (edge, code, _, name) in &st.peers {
+                            card(ui, p, |ui| {
+                                ui.add_space(8.0);
+                                ui.vertical_centered(|ui| ui.label(RichText::new(name).family(semibold()).size(15.0)));
+                                let cur = Edge::parse(edge).unwrap_or(Edge::Right);
+                                if let Some(e) = edge_picker(ui, p, cur, name, code) {
+                                    ctl::request(&format!("peer-edge={code}|{}", e.name()));
+                                }
+                                ui.add_space(6.0);
+                            });
+                        }
+                    }
+                }
+                ui.add_space(18.0);
+                let last = self.wizard_step >= 3;
+                let label = if last {
+                    tr("Terminer")
+                } else if self.wizard_step == 2 && st.peers.is_empty() {
+                    tr("Passer")
+                } else {
+                    tr("Suivant")
+                };
+                if wide_button(ui, p, label) {
+                    if last {
+                        ctl::request("setup-done");
+                    } else {
                         self.wizard_step += 1;
                     }
                 }
-                if self.wizard_step < 3 && button(ui, p, tr("Plus tard"), false).clicked() {
-                    ctl::request("setup-done");
-                }
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if self.wizard_step > 0 && ui.link(RichText::new(tr("Retour")).color(p.accent)).clicked() {
+                        self.wizard_step = if self.wizard_step == 2 { 0 } else { self.wizard_step - 1 };
+                    }
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if !last && ui.link(RichText::new(tr("Plus tard")).color(p.sub)).clicked() {
+                            ctl::request("setup-done");
+                        }
+                    });
+                });
             });
         });
     }
@@ -1035,6 +1047,36 @@ impl Settings {
     }
 }
 
+/// Ligne de choix pleine largeur (cochée si choisie). Renvoie vrai si cliquée.
+fn choice_row(ui: &mut Ui, p: &Pal, text: &str, selected: bool) -> bool {
+    let (r, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 38.0), Sense::click());
+    let fill = if selected {
+        p.accent.gamma_multiply(0.16)
+    } else if resp.hovered() {
+        p.hover
+    } else {
+        p.card
+    };
+    ui.painter().rect_filled(r, 9.0, fill);
+    if selected {
+        ui.painter().rect_stroke(r, 9.0, Stroke::new(1.2, p.accent), egui::StrokeKind::Inside);
+    }
+    ui.painter().text(Pos2::new(r.left() + 14.0, r.center().y), Align2::LEFT_CENTER, text, FontId::proportional(14.0), p.text);
+    if selected {
+        ui.painter().text(Pos2::new(r.right() - 14.0, r.center().y), Align2::RIGHT_CENTER, "✓", FontId::proportional(15.0), p.accent);
+    }
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+}
+
+/// Grand bouton principal sur toute la largeur.
+fn wide_button(ui: &mut Ui, p: &Pal, text: &str) -> bool {
+    let (r, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 40.0), Sense::click());
+    let fill = if resp.hovered() { p.accent.gamma_multiply(0.88) } else { p.accent };
+    ui.painter().rect_filled(r, 9.0, fill);
+    ui.painter().text(r.center(), Align2::CENTER_CENTER, text, FontId::proportional(15.0), Color32::WHITE);
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+}
+
 /// Schéma cliquable : l'écran de cet ordinateur au centre, l'autre autour.
 fn edge_picker(ui: &mut Ui, p: &Pal, current: Edge, label: &str, id: &str) -> Option<Edge> {
     let w = ui.available_width();
@@ -1094,9 +1136,14 @@ impl eframe::App for Settings {
                 self.lang_seen = s.lang.clone();
                 crate::i18n::set_lang(&s.lang);
             }
+            if self.narrow != Some(!s.setup_done) {
+                self.narrow = Some(!s.setup_done);
+                let size = if s.setup_done { [780.0, 520.0] } else { [480.0, 700.0] };
+                ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size.into()));
+            }
             if !s.setup_done {
                 egui::CentralPanel::default()
-                    .frame(Frame::default().fill(p.bg).inner_margin(Margin { left: 60, right: 60, top: 40, bottom: 24 }))
+                    .frame(Frame::default().fill(p.bg).inner_margin(Margin { left: 24, right: 24, top: 24, bottom: 20 }))
                     .show(ui, |ui| egui::ScrollArea::vertical().show(ui, |ui| self.wizard(ui, &p, s)));
                 return;
             }
@@ -1125,7 +1172,7 @@ pub fn run() {
         viewport: egui::ViewportBuilder::default()
             .with_title(WINDOW_TITLE)
             .with_inner_size([780.0, 520.0])
-            .with_min_inner_size([680.0, 440.0])
+            .with_min_inner_size([460.0, 440.0])
             .with_icon(Arc::new(icon)),
         ..Default::default()
     };
@@ -1149,6 +1196,8 @@ pub fn run() {
                 peer_ip: cfg.peer_ip.clone(),
                 wizard_step: 0,
                 lang_seen: String::new(),
+                logo: None,
+                narrow: None,
                 exclude: cfg.exclude.clone(),
                 cfg,
                 page: start_page,

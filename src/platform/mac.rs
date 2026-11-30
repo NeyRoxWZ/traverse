@@ -339,7 +339,7 @@ pub fn set_autostart(on: bool) {
 <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
 <plist version=\"1.0\"><dict>\n\
 <key>Label</key><string>app.traverse.Traverse</string>\n\
-<key>ProgramArguments</key><array><string>{}</string></array>\n\
+<key>ProgramArguments</key><array><string>{}</string><string>--autostart</string></array>\n\
 <key>RunAtLoad</key><true/>\n\
 </dict></plist>\n",
         exe.display()
@@ -1335,8 +1335,32 @@ unsafe fn make_overlay_window() -> (*mut AnyObject, *mut AnyObject) {
     (w, layer)
 }
 
+/// Une seule instance : verrou sur un fichier, tenu jusqu'à la fin du processus.
+/// On attend quelques secondes (après une mise à jour, l'ancienne version se ferme).
+fn single_instance() -> bool {
+    let _ = std::fs::create_dir_all(config::dir());
+    let Ok(f) = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(config::dir().join("traverse.lock")) else {
+        return true;
+    };
+    for _ in 0..30 {
+        if f.try_lock().is_ok() {
+            Box::leak(Box::new(f));
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+    false
+}
+
 pub fn main() {
     let first_run = !config::dir().join("config.txt").exists();
+    if !single_instance() {
+        // Déjà lancé : au démarrage on ne fait rien, sinon on montre les réglages.
+        if !std::env::args().any(|a| a == "--autostart") {
+            crate::ctl::request("open-settings");
+        }
+        return;
+    }
     unsafe {
         let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
         let _: bool = msg_send![app, setActivationPolicy: 1isize]; // pas d'icône dans le Dock
@@ -1344,7 +1368,8 @@ pub fn main() {
         let cfg = Config::load();
         crate::i18n::set_lang(&cfg.lang);
         config::log(&format!("démarrage v{} ({})", env!("CARGO_PKG_VERSION"), cfg.name));
-        if first_run {
+        if first_run || autostart_enabled() {
+            // (Re)écrit le lanceur : bon chemin, option --autostart.
             set_autostart(true);
         }
 

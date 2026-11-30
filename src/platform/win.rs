@@ -137,6 +137,55 @@ fn register_app(first_install: bool) {
     powershell(&script);
 }
 
+/// Un seul lancement au démarrage : retire les autres entrées qui lancent un Traverse
+/// (anciennes copies, raccourcis du dossier Démarrage), garde la nôtre à jour.
+fn clean_autostart() {
+    unsafe {
+        let key = wide(RUN_KEY);
+        let mut hkey: HKEY = null_mut();
+        if RegOpenKeyExW(HKEY_CURRENT_USER, key.as_ptr(), 0, KEY_READ | KEY_SET_VALUE, &mut hkey) == ERROR_SUCCESS {
+            let mut stale: Vec<Vec<u16>> = Vec::new();
+            let mut i = 0;
+            loop {
+                let mut name = [0u16; 256];
+                let mut name_len = name.len() as u32;
+                let mut data = [0u8; 2048];
+                let mut data_len = data.len() as u32;
+                let mut ty = 0u32;
+                let r = RegEnumValueW(hkey, i, name.as_mut_ptr(), &mut name_len, null(), &mut ty, data.as_mut_ptr(), &mut data_len);
+                if r != ERROR_SUCCESS {
+                    break;
+                }
+                i += 1;
+                let n = String::from_utf16_lossy(&name[..name_len as usize]);
+                let words: Vec<u16> = data[..data_len as usize].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+                let v = String::from_utf16_lossy(&words).to_lowercase();
+                if n != "Traverse" && v.contains("traverse") && v.contains(".exe") {
+                    stale.push(name[..=name_len as usize].to_vec());
+                }
+            }
+            for n in stale {
+                config::log(&format!("démarrage en double retiré : {}", String::from_utf16_lossy(&n[..n.len() - 1])));
+                RegDeleteValueW(hkey, n.as_ptr());
+            }
+            RegCloseKey(hkey);
+        }
+    }
+    let startup = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_default().join("Microsoft\\Windows\\Start Menu\\Programs\\Startup");
+    if let Ok(rd) = std::fs::read_dir(&startup) {
+        for e in rd.flatten() {
+            let n = e.file_name().to_string_lossy().to_lowercase();
+            if n.contains("traverse") && n.ends_with(".lnk") {
+                config::log(&format!("raccourci de démarrage en double retiré : {n}"));
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+    }
+    if autostart_enabled() {
+        set_autostart(true); // ajoute --autostart aux anciennes entrées
+    }
+}
+
 /// Traverse.exe --uninstall : retire tout (réglages gardés dans %APPDATA%\Traverse).
 fn uninstall() {
     let (t, c) = (wide(crate::i18n::tr("Désinstaller Traverse de cet ordinateur ?")), wide("Traverse"));
@@ -187,7 +236,7 @@ pub fn set_autostart(on: bool) {
     let (key, name) = (wide(RUN_KEY), wide("Traverse"));
     unsafe {
         if on {
-            let value = wide(&format!("\"{}\"", install_path().display()));
+            let value = wide(&format!("\"{}\" --autostart", install_path().display()));
             RegSetKeyValueW(
                 HKEY_CURRENT_USER,
                 key.as_ptr(),
@@ -228,8 +277,10 @@ fn ensure_installed() -> bool {
         return false;
     }
     if mutex_exists() {
-        // Déjà lancé : on ouvre simplement les réglages.
-        crate::ctl::request("open-settings");
+        // Déjà lancé : au démarrage de Windows on ne fait rien, sinon on ouvre les réglages.
+        if !std::env::args().any(|a| a == "--autostart") {
+            crate::ctl::request("open-settings");
+        }
         return true;
     }
     let _ = std::fs::create_dir_all(install_dir());
@@ -1658,7 +1709,9 @@ pub fn main() {
             CloseHandle(h);
             tries += 1;
             if !after_update || tries > 50 {
-                crate::ctl::request("open-settings");
+                if !std::env::args().any(|a| a == "--autostart") {
+                    crate::ctl::request("open-settings");
+                }
                 return;
             }
             std::thread::sleep(std::time::Duration::from_millis(200));
@@ -1666,7 +1719,10 @@ pub fn main() {
         if let Ok(me) = std::env::current_exe() {
             let _ = std::fs::remove_file(me.with_extension("old"));
             if same_path(&me, &install_path()) {
-                std::thread::spawn(|| register_app(false));
+                std::thread::spawn(|| {
+                    clean_autostart();
+                    register_app(false);
+                });
             }
         }
 
