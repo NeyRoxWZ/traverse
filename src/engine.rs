@@ -85,8 +85,8 @@ pub struct Engine {
     /// Receiving : ce qu'on a enfoncé pour l'autre, à relâcher si la connexion tombe.
     held_keys: [bool; 256],
     held_buttons: [bool; 5],
-    ctrl: bool,
-    alt: bool,
+    /// Modificateurs locaux enfoncés pendant le pilotage (pour la touche panique).
+    mods: u8,
     panic: bool,
     status_dirty: bool,
 }
@@ -135,8 +135,7 @@ impl Engine {
             sent_buttons: [false; 5],
             held_keys: [false; 256],
             held_buttons: [false; 5],
-            ctrl: false,
-            alt: false,
+            mods: 0,
             panic: false,
             status_dirty: true,
         }
@@ -258,10 +257,11 @@ impl Engine {
         if self.mode != Mode::Sending {
             return false;
         }
-        match hid {
-            keymap::HID_LCTRL | keymap::HID_RCTRL => self.ctrl = down,
-            keymap::HID_LALT | keymap::HID_RALT => self.alt = down,
-            _ => {}
+        let bit = keymap::modifier_bit(hid);
+        if down {
+            self.mods |= bit;
+        } else {
+            self.mods &= !bit;
         }
         let i = (hid & 0xFF) as usize;
         if down {
@@ -271,8 +271,8 @@ impl Engine {
         } else {
             return false;
         }
-        // Touche panique : Ctrl+Alt+Échap (Ctrl+Option+Échap sur Mac).
-        if down && hid == keymap::HID_ESCAPE && self.ctrl && self.alt {
+        // Touche panique (réglable, Ctrl+Alt+Échap par défaut).
+        if down && hid == self.cfg.panic_key && self.mods == self.cfg.panic_mods {
             self.panic = true; // traité au prochain tick, hors du hook
             self.tick_on(b);
             return true;
@@ -348,8 +348,7 @@ impl Engine {
         self.depart_frac = frac_along(edge, &self.home, self.anchor);
         self.sent_keys = [false; 256];
         self.sent_buttons = [false; 5];
-        self.ctrl = false;
-        self.alt = false;
+        self.mods = 0;
         self.pressure.reset();
         self.mode = Mode::Sending;
         b.set_capture(true);

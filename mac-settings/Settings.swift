@@ -47,6 +47,13 @@ final class Model: ObservableObject {
     @Published var autostart = false
     @Published var otherCode = ""
     @Published var flash = ""
+    @Published var pairMessage = ""
+    @Published var pairError = false
+    @Published var panicMods = 3
+    @Published var panicKey = 0x29
+    @Published var recording = false
+    @Published var panicError = ""
+    private var monitor: Any?
 
     private var values: [String: String] = [:]
     private var timer: Timer?
@@ -71,6 +78,8 @@ final class Model: ObservableObject {
         edge = values["edge"] ?? "left"
         hold = Double(values["hold"] ?? "1") ?? 1
         theme = values["theme"] ?? "system"
+        let panic = (values["panic"] ?? "3:41").split(separator: ":").compactMap { Int($0) }
+        if panic.count == 2 { panicMods = panic[0]; panicKey = panic[1] }
     }
 
     func save(_ message: String) {
@@ -79,7 +88,8 @@ final class Model: ObservableObject {
         values["edge"] = edge
         values["hold"] = String(hold)
         values["theme"] = theme
-        let order = ["id", "name", "code", "edge", "hold", "theme"]
+        values["panic"] = "\(panicMods):\(panicKey)"
+        let order = ["id", "name", "code", "edge", "hold", "theme", "panic"]
         let text = order.compactMap { k in values[k].map { "\(k)=\($0)" } }.joined(separator: "\n") + "\n"
         try? FileManager.default.createDirectory(at: configURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? text.write(to: configURL, atomically: true, encoding: .utf8)
@@ -125,10 +135,112 @@ final class Model: ObservableObject {
 
     func pair() {
         let c = Model.normalize(otherCode)
-        guard c.count >= 4 else { show("Code trop court"); return }
-        code = Model.display(c)
-        otherCode = ""
-        save("Code enregistré : connexion en cours…")
+        if c.count < 4 {
+            pairError = true; pairMessage = "Erreur : code trop court."
+        } else if c == Model.normalize(code) {
+            pairError = true
+            pairMessage = "Erreur : c'est le code de cet appareil. Tape celui affiché sur l'autre ordinateur."
+        } else {
+            code = Model.display(c)
+            otherCode = ""
+            save("Code enregistré")
+            pairError = false; pairMessage = "Code enregistré : connexion en cours…"
+        }
+    }
+
+    // MARK: Touche panique
+
+    var panicName: String { Model.shortcutName(panicMods, panicKey) }
+
+    func startRecording() {
+        recording = true
+        panicError = ""
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] ev in
+            self?.record(ev)
+            return nil
+        }
+    }
+
+    func stopRecording() {
+        recording = false
+        if let m = monitor { NSEvent.removeMonitor(m) }
+        monitor = nil
+    }
+
+    private func record(_ ev: NSEvent) {
+        let f = ev.modifierFlags
+        var mods = 0
+        if f.contains(.control) { mods |= 1 }
+        if f.contains(.option) { mods |= 2 }
+        if f.contains(.shift) { mods |= 4 }
+        if f.contains(.command) { mods |= 8 }
+        if ev.keyCode == 0x35 && mods == 0 { stopRecording(); return }
+        guard let hid = Model.macToHid[Int(ev.keyCode)] else {
+            panicError = "Erreur : cette touche n'est pas prise en charge."; return
+        }
+        guard mods != 0 else {
+            panicError = "Erreur : ajoute au moins Ctrl, Option ou Maj à la combinaison."; return
+        }
+        panicMods = mods
+        panicKey = hid
+        stopRecording()
+        save("Touche panique enregistrée")
+    }
+
+    func resetPanic() {
+        panicMods = 3; panicKey = 0x29
+        save("Touche panique réinitialisée")
+    }
+
+    /// keycode Mac → code HID (touches utilisables pour la touche panique).
+    static let macToHid: [Int: Int] = {
+        var m: [Int: Int] = [:]
+        let letters: [Int] = [0x00, 0x0B, 0x08, 0x02, 0x0E, 0x03, 0x05, 0x04, 0x22, 0x26, 0x28, 0x25, 0x2E,
+                              0x2D, 0x1F, 0x23, 0x0C, 0x0F, 0x01, 0x11, 0x20, 0x09, 0x0D, 0x07, 0x10, 0x06]
+        for (i, vk) in letters.enumerated() { m[vk] = 0x04 + i }
+        let digits: [Int] = [0x12, 0x13, 0x14, 0x15, 0x17, 0x16, 0x1A, 0x1C, 0x19, 0x1D]
+        for (i, vk) in digits.enumerated() { m[vk] = 0x1E + i }
+        let fkeys: [Int] = [0x7A, 0x78, 0x63, 0x76, 0x60, 0x61, 0x62, 0x64, 0x65, 0x6D, 0x67, 0x6F]
+        for (i, vk) in fkeys.enumerated() { m[vk] = 0x3A + i }
+        let other: [Int: Int] = [0x35: 0x29, 0x31: 0x2C, 0x24: 0x28, 0x30: 0x2B, 0x33: 0x2A, 0x75: 0x4C,
+                                 0x73: 0x4A, 0x77: 0x4D, 0x74: 0x4B, 0x79: 0x4E,
+                                 0x7C: 0x4F, 0x7B: 0x50, 0x7D: 0x51, 0x7E: 0x52]
+        m.merge(other) { a, _ in a }
+        return m
+    }()
+
+    static func keyName(_ hid: Int) -> String {
+        switch hid {
+        case 0x04...0x1D: return String(UnicodeScalar(UInt8(65 + hid - 0x04)))
+        case 0x1E...0x26: return String(hid - 0x1E + 1)
+        case 0x27: return "0"
+        case 0x28: return "Entrée"
+        case 0x29: return "Échap"
+        case 0x2A: return "Retour arrière"
+        case 0x2B: return "Tab"
+        case 0x2C: return "Espace"
+        case 0x3A...0x45: return "F\(hid - 0x3A + 1)"
+        case 0x4A: return "Début"
+        case 0x4B: return "Page haut"
+        case 0x4C: return "Suppr"
+        case 0x4D: return "Fin"
+        case 0x4E: return "Page bas"
+        case 0x4F: return "→"
+        case 0x50: return "←"
+        case 0x51: return "↓"
+        case 0x52: return "↑"
+        default: return "Touche \(hid)"
+        }
+    }
+
+    static func shortcutName(_ mods: Int, _ hid: Int) -> String {
+        var parts: [String] = []
+        if mods & 1 != 0 { parts.append("Ctrl") }
+        if mods & 2 != 0 { parts.append("Option") }
+        if mods & 4 != 0 { parts.append("Maj") }
+        if mods & 8 != 0 { parts.append("Cmd") }
+        parts.append(keyName(hid))
+        return parts.joined(separator: " + ")
     }
 
     func regenerate() {
@@ -301,7 +413,11 @@ struct ContentView: View {
                     }
                 } label: {
                     Text("Code de l'autre appareil")
-                    Text("Affiché dans ses réglages, onglet Appareils.")
+                    if m.pairMessage.isEmpty {
+                        Text("Affiché dans ses réglages, onglet Appareils.")
+                    } else {
+                        Text(m.pairMessage).foregroundStyle(m.pairError ? Color.red : Color.secondary)
+                    }
                 }
             }
         }
@@ -317,24 +433,41 @@ struct ContentView: View {
                     Text("Bas").tag("bottom")
                 }
                 .pickerStyle(.segmented)
-                Picker(selection: Binding(get: { m.hold }, set: { m.hold = $0; m.save("Durée enregistrée") })) {
-                    Text("0,5 s").tag(0.5)
-                    Text("1 s").tag(1.0)
-                    Text("1,5 s").tag(1.5)
-                    Text("2 s").tag(2.0)
-                    Text("3 s").tag(3.0)
+                LabeledContent {
+                    HStack(spacing: 10) {
+                        Slider(value: $m.hold, in: 0.2...10, step: 0.1, onEditingChanged: { editing in
+                            if !editing { m.save("Durée enregistrée") }
+                        })
+                        .frame(width: 200)
+                        Text(String(format: "%.1f s", m.hold).replacingOccurrences(of: ".", with: ","))
+                            .monospacedDigit()
+                            .frame(width: 48, alignment: .trailing)
+                    }
                 } label: {
                     Text("Temps de poussée")
-                    Text("Durée à forcer contre le bord avant de passer.")
+                    Text("Durée à forcer contre le bord avant de passer (0,2 à 10 s).")
                 }
-                .pickerStyle(.segmented)
             }
             Section {
                 LabeledContent {
-                    Text("Ctrl + Option + Échap").foregroundStyle(.secondary)
+                    HStack(spacing: 8) {
+                        Text(m.recording ? "…" : m.panicName)
+                        if !m.recording && (m.panicMods != 3 || m.panicKey != 0x29) {
+                            Button("Par défaut") { m.resetPanic() }
+                        }
+                        Button(m.recording ? "Annuler" : "Modifier") {
+                            if m.recording { m.stopRecording() } else { m.startRecording() }
+                        }
+                    }
                 } label: {
                     Text("Touche panique")
-                    Text("Rend la main à l'ordinateur où tu es.")
+                    if !m.panicError.isEmpty {
+                        Text(m.panicError).foregroundStyle(Color.red)
+                    } else if m.recording {
+                        Text("Appuie sur la nouvelle combinaison… (Échap seul pour annuler)").foregroundStyle(Color.accentColor)
+                    } else {
+                        Text("Rend la main à l'ordinateur où tu es.")
+                    }
                 }
                 LabeledContent {
                     EmptyView()

@@ -152,6 +152,67 @@ pub fn mac_from_hid(hid: u16) -> Option<u16> {
     TABLE.iter().find(|e| e.0 == hid && e.2 != NONE).map(|e| e.2)
 }
 
+pub const HID_LSHIFT: u16 = 0xE1;
+pub const HID_RSHIFT: u16 = 0xE5;
+
+/// Bit de modificateur (1 Ctrl, 2 Alt/Option, 4 Maj, 8 Win/Cmd) d'une touche, 0 sinon.
+pub fn modifier_bit(hid: u16) -> u8 {
+    match hid {
+        HID_LCTRL | HID_RCTRL => 1,
+        HID_LALT | HID_RALT => 2,
+        HID_LSHIFT | HID_RSHIFT => 4,
+        HID_LGUI | HID_RGUI => 8,
+        _ => 0,
+    }
+}
+
+/// Nom lisible d'une touche (position QWERTY/AZERTY neutre : on affiche la lettre US).
+pub fn hid_name(hid: u16) -> String {
+    match hid {
+        0x04..=0x1D => ((b'A' + (hid - 0x04) as u8) as char).to_string(),
+        0x1E..=0x26 => ((b'1' + (hid - 0x1E) as u8) as char).to_string(),
+        0x27 => "0".into(),
+        0x28 => "Entrée".into(),
+        0x29 => "Échap".into(),
+        0x2A => "Retour arrière".into(),
+        0x2B => "Tab".into(),
+        0x2C => "Espace".into(),
+        0x3A..=0x45 => format!("F{}", hid - 0x3A + 1),
+        0x49 => "Inser".into(),
+        0x4A => "Début".into(),
+        0x4B => "Page haut".into(),
+        0x4C => "Suppr".into(),
+        0x4D => "Fin".into(),
+        0x4E => "Page bas".into(),
+        0x4F => "→".into(),
+        0x50 => "←".into(),
+        0x51 => "↓".into(),
+        0x52 => "↑".into(),
+        0x68..=0x6F => format!("F{}", hid - 0x68 + 13),
+        _ => format!("Touche {hid:#04x}"),
+    }
+}
+
+/// "Ctrl + Alt + Échap" (Option/Cmd sur Mac).
+pub fn shortcut_name(mods: u8, hid: u16) -> String {
+    let mac = cfg!(target_os = "macos");
+    let mut parts: Vec<String> = Vec::new();
+    if mods & 1 != 0 {
+        parts.push("Ctrl".into());
+    }
+    if mods & 2 != 0 {
+        parts.push(if mac { "Option" } else { "Alt" }.into());
+    }
+    if mods & 4 != 0 {
+        parts.push("Maj".into());
+    }
+    if mods & 8 != 0 {
+        parts.push(if mac { "Cmd" } else { "Win" }.into());
+    }
+    parts.push(hid_name(hid));
+    parts.join(" + ")
+}
+
 /// Ctrl ↔ Cmd quand on pilote un Mac depuis un PC (et inversement).
 pub fn swap_ctrl_cmd(hid: u16) -> u16 {
     match hid {

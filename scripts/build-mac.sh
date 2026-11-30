@@ -1,0 +1,44 @@
+#!/bin/bash
+# Compile Traverse sur un Mac Apple Silicon, crée Traverse.app et l'installe.
+#   ./scripts/build-mac.sh            → installe dans /Applications
+#   ./scripts/build-mac.sh --publish  → installe + publie la version dans traverse-releases
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+echo "Traverse v$VERSION"
+
+rustup target add aarch64-apple-darwin >/dev/null
+cargo build --release --target aarch64-apple-darwin
+
+rm -rf dist && mkdir -p dist
+APP=dist/Traverse.app
+mkdir -p "$APP/Contents/MacOS"
+cp target/aarch64-apple-darwin/release/traverse "$APP/Contents/MacOS/traverse"
+sed "s/__VERSION__/$VERSION/g" packaging/Info.plist > "$APP/Contents/Info.plist"
+
+HELPER="$APP/Contents/Helpers/TraverseSettings.app"
+mkdir -p "$HELPER/Contents/MacOS"
+swiftc -O -parse-as-library -target arm64-apple-macos13.0 mac-settings/Settings.swift -o "$HELPER/Contents/MacOS/TraverseSettings"
+sed "s/__VERSION__/$VERSION/g" packaging/Settings-Info.plist > "$HELPER/Contents/Info.plist"
+
+# Certificat stable si présent dans le trousseau, sinon ad-hoc.
+ID=$(security find-identity -p codesigning 2>/dev/null | awk '/Traverse Self-Signed/ {print $2; exit}')
+codesign --force --deep -s "${ID:--}" -i app.traverse.Traverse "$APP"
+
+(cd dist && ditto -c -k --keepParent Traverse.app Traverse-macos-arm64.zip \
+  && shasum -a 256 Traverse-macos-arm64.zip > Traverse-macos-arm64.zip.sha256)
+
+pkill -x traverse 2>/dev/null || true
+rm -rf /Applications/Traverse.app
+cp -R "$APP" /Applications/Traverse.app
+open /Applications/Traverse.app
+echo "Installé dans /Applications."
+
+if [ "${1:-}" = "--publish" ]; then
+  TAG="v$VERSION"
+  gh release view "$TAG" -R NeyRoxWZ/traverse-releases >/dev/null 2>&1 \
+    || gh release create "$TAG" -R NeyRoxWZ/traverse-releases --title "Traverse $TAG" --notes "Traverse $TAG"
+  gh release upload "$TAG" dist/Traverse-macos-arm64.zip dist/Traverse-macos-arm64.zip.sha256 -R NeyRoxWZ/traverse-releases --clobber
+  echo "Publié : $TAG"
+fi

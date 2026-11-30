@@ -13,6 +13,9 @@ pub struct Config {
     pub hold: f32,
     /// Apparence des réglages : system | light | dark.
     pub theme: String,
+    /// Touche panique : modificateurs (1 Ctrl, 2 Alt/Option, 4 Maj, 8 Win/Cmd) + touche HID.
+    pub panic_mods: u8,
+    pub panic_key: u16,
 }
 
 pub fn dir() -> PathBuf {
@@ -88,6 +91,8 @@ impl Config {
             edge: default_edge,
             hold: 1.0,
             theme: "system".into(),
+            panic_mods: 3,
+            panic_key: 0x29,
         };
         let mut found = false;
         if let Ok(text) = std::fs::read_to_string(path()) {
@@ -105,6 +110,16 @@ impl Config {
                     "code" if !v.is_empty() => c.code = v.into(),
                     "edge" => c.edge = Edge::parse(v).unwrap_or(c.edge),
                     "hold" => c.hold = v.parse().unwrap_or(c.hold),
+                    "panic" => {
+                        if let Some((m, k)) = v.split_once(':') {
+                            if let (Ok(m), Ok(k)) = (m.parse::<u8>(), k.parse::<u16>()) {
+                                if m != 0 && k != 0 {
+                                    c.panic_mods = m;
+                                    c.panic_key = k;
+                                }
+                            }
+                        }
+                    }
                     "theme" if matches!(v, "system" | "light" | "dark") => c.theme = v.into(),
                     _ => {}
                 }
@@ -126,8 +141,8 @@ impl Config {
             Edge::Bottom => "bottom",
         };
         let text = format!(
-            "id={}\nname={}\ncode={}\nedge={}\nhold={}\ntheme={}\n",
-            self.id, self.name, self.code, edge, self.hold, self.theme
+            "id={}\nname={}\ncode={}\nedge={}\nhold={}\ntheme={}\npanic={}:{}\n",
+            self.id, self.name, self.code, edge, self.hold, self.theme, self.panic_mods, self.panic_key
         );
         let _ = std::fs::write(path(), text);
     }

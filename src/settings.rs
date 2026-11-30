@@ -212,24 +212,54 @@ fn separator(ui: &mut Ui, p: &Pal) {
 }
 
 fn row(ui: &mut Ui, p: &Pal, label: &str, sub: Option<&str>, right: impl FnOnce(&mut Ui)) {
+    row_colored(ui, p, label, sub, p.sub, right);
+}
+
+/// Ligne : libellé + sous-titre à gauche (qui passent à la ligne), contrôle à droite.
+fn row_colored(ui: &mut Ui, p: &Pal, label: &str, sub: Option<&str>, sub_color: Color32, right: impl FnOnce(&mut Ui)) {
     let w = ui.available_width();
-    let h = if sub.is_some() { 56.0 } else { 46.0 };
+    let text_w = (w * 0.52).max(160.0);
+    let lg = ui.painter().layout(label.to_string(), FontId::proportional(14.0), p.text, text_w);
+    let sg = sub.map(|s| ui.painter().layout(s.to_string(), FontId::proportional(12.0), sub_color, text_w));
+    let content_h = lg.size().y + sg.as_ref().map(|g| g.size().y + 2.0).unwrap_or(0.0);
+    let h = (content_h + 22.0).max(46.0);
     let (rect, _) = ui.allocate_exact_size(Vec2::new(w, h), Sense::hover());
-    // Libellé (et sous-titre) centrés verticalement, dessinés directement.
-    let cy = rect.center().y;
-    let x = rect.left();
-    match sub {
-        Some(s) => {
-            ui.painter().text(Pos2::new(x, cy - 1.0), Align2::LEFT_BOTTOM, label, FontId::proportional(14.0), p.text);
-            ui.painter().text(Pos2::new(x, cy + 2.0), Align2::LEFT_TOP, s, FontId::proportional(12.0), p.sub);
-        }
-        None => {
-            ui.painter().text(Pos2::new(x, cy), Align2::LEFT_CENTER, label, FontId::proportional(14.0), p.text);
-        }
+    let mut y = rect.center().y - content_h / 2.0;
+    let lh = lg.size().y;
+    ui.painter().galley(Pos2::new(rect.left(), y), lg, p.text);
+    y += lh + 2.0;
+    if let Some(g) = sg {
+        ui.painter().galley(Pos2::new(rect.left(), y), g, sub_color);
     }
-    // Contrôle aligné à droite.
-    let right_rect = Rect::from_min_max(Pos2::new(rect.left() + w * 0.35, rect.top()), rect.max);
+    // Contrôle aligné à droite, jamais par-dessus le texte.
+    let right_rect = Rect::from_min_max(Pos2::new(rect.left() + text_w + 12.0, rect.top()), rect.max);
     ui.scope_builder(egui::UiBuilder::new().max_rect(right_rect).layout(Layout::right_to_left(Align::Center)), right);
+}
+
+/// Curseur façon macOS : piste fine, partie remplie en bleu, pastille blanche ombrée.
+/// Échelle en racine carrée : plus de précision sur les petites durées.
+fn slider(ui: &mut Ui, p: &Pal, value: &mut f32, min: f32, max: f32, width: f32) -> Response {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, 24.0), Sense::click_and_drag());
+    let to_t = |v: f32| ((v - min) / (max - min)).clamp(0.0, 1.0).sqrt();
+    let from_t = |t: f32| min + t.clamp(0.0, 1.0).powi(2) * (max - min);
+    let track = Rect::from_center_size(rect.center(), Vec2::new(width - 20.0, 4.0));
+    if let Some(pos) = resp.interact_pointer_pos() {
+        let t = (pos.x - track.left()) / track.width();
+        *value = (from_t(t) * 10.0).round() / 10.0;
+    }
+    let x = track.left() + to_t(*value) * track.width();
+    let painter = ui.painter();
+    painter.rect_filled(track, 2.0, p.ctrl);
+    painter.rect_filled(Rect::from_min_max(track.min, Pos2::new(x, track.max.y)), 2.0, p.accent);
+    let c = Pos2::new(x, rect.center().y);
+    painter.circle_filled(c + Vec2::new(0.0, 1.0), 9.5, Color32::from_black_alpha(45));
+    painter.circle_filled(c, 9.0, Color32::WHITE);
+    painter.circle_stroke(c, 9.0, Stroke::new(0.5, p.sep));
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+fn secs(v: f32) -> String {
+    format!("{v:.1} s").replace('.', ",")
 }
 
 /// Champ de saisie façon macOS : fond doux, bordure fine, anneau bleu quand actif.
@@ -320,11 +350,113 @@ struct Settings {
     status: Arc<Mutex<Option<Snapshot>>>,
     flash: Option<(String, Instant)>,
     last_dark: Option<bool>,
+    /// Message sous "Code de l'autre appareil" (texte, erreur ?).
+    pair_msg: Option<(String, bool)>,
+    /// Enregistrement de la touche panique en cours (+ erreur éventuelle).
+    recording: bool,
+    panic_err: Option<String>,
 }
 
-const HOLDS: [f32; 5] = [0.5, 1.0, 1.5, 2.0, 3.0];
+const RED: Color32 = Color32::from_rgb(255, 69, 58);
+
+/// Touche egui → code HID (pour enregistrer la touche panique).
+fn egui_key_hid(k: egui::Key) -> Option<u16> {
+    let n = k.name();
+    let b = n.as_bytes();
+    if b.len() == 1 {
+        return match b[0] {
+            c @ b'A'..=b'Z' => Some(0x04 + (c - b'A') as u16),
+            b'0' => Some(0x27),
+            c @ b'1'..=b'9' => Some(0x1E + (c - b'1') as u16),
+            _ => None,
+        };
+    }
+    if let Some(f) = n.strip_prefix('F').and_then(|s| s.parse::<u16>().ok()) {
+        return match f {
+            1..=12 => Some(0x3A + f - 1),
+            13..=20 => Some(0x68 + f - 13),
+            _ => None,
+        };
+    }
+    Some(match n {
+        "Escape" | "Esc" => 0x29,
+        "Space" => 0x2C,
+        "Enter" => 0x28,
+        "Tab" => 0x2B,
+        "Backspace" => 0x2A,
+        "Delete" => 0x4C,
+        "Insert" => 0x49,
+        "Home" => 0x4A,
+        "End" => 0x4D,
+        "PageUp" => 0x4B,
+        "PageDown" => 0x4E,
+        "Right" | "ArrowRight" => 0x4F,
+        "Left" | "ArrowLeft" => 0x50,
+        "Down" | "ArrowDown" => 0x51,
+        "Up" | "ArrowUp" => 0x52,
+        _ => return None,
+    })
+}
 
 impl Settings {
+    fn panic_row(&mut self, ui: &mut Ui, p: &Pal) {
+        let current = crate::keymap::shortcut_name(self.cfg.panic_mods, self.cfg.panic_key);
+        let (sub, color) = match (&self.panic_err, self.recording) {
+            (Some(e), _) => (e.clone(), RED),
+            (None, true) => ("Appuie sur la nouvelle combinaison… (Échap seul pour annuler)".to_string(), p.accent),
+            (None, false) => ("Rend la main à l'ordinateur où tu es.".to_string(), p.sub),
+        };
+        let mut clicked = false;
+        let mut reset = false;
+        let recording = self.recording;
+        row_colored(ui, p, "Touche panique", Some(&sub), color, |ui| {
+            clicked = button(ui, p, if recording { "Annuler" } else { "Modifier" }, false).clicked();
+            if !recording && (self.cfg.panic_mods, self.cfg.panic_key) != (3, 0x29) {
+                reset = button(ui, p, "Par défaut", false).clicked();
+            }
+            ui.add_space(4.0);
+            let text = if recording { "…".to_string() } else { current.clone() };
+            ui.label(RichText::new(text).color(p.text).size(14.0));
+        });
+        if clicked {
+            self.recording = !self.recording;
+            self.panic_err = None;
+        }
+        if reset {
+            self.cfg.panic_mods = 3;
+            self.cfg.panic_key = 0x29;
+            self.save("Touche panique réinitialisée");
+        }
+        if !self.recording || clicked {
+            return;
+        }
+        let pressed = ui.input(|i| {
+            i.events.iter().find_map(|e| match e {
+                egui::Event::Key { key, pressed: true, modifiers, .. } => Some((*key, *modifiers)),
+                _ => None,
+            })
+        });
+        let Some((key, m)) = pressed else { return };
+        let mods = (m.ctrl as u8) | (m.alt as u8) << 1 | (m.shift as u8) << 2 | (m.mac_cmd as u8) << 3;
+        if key == egui::Key::Escape && mods == 0 {
+            self.recording = false;
+            return;
+        }
+        match egui_key_hid(key) {
+            None => self.panic_err = Some("Erreur : cette touche n'est pas prise en charge.".into()),
+            Some(_) if mods == 0 => {
+                self.panic_err = Some("Erreur : ajoute au moins Ctrl, Alt ou Maj à la combinaison.".into())
+            }
+            Some(hid) => {
+                self.cfg.panic_mods = mods;
+                self.cfg.panic_key = hid;
+                self.recording = false;
+                self.panic_err = None;
+                self.save("Touche panique enregistrée");
+            }
+        }
+    }
+
     fn save(&mut self, msg: &str) {
         self.cfg.save();
         ctl::request("reload");
@@ -455,20 +587,28 @@ impl Settings {
                 });
                 card(ui, p, |ui| {
                     let mut pair = false;
-                    row(ui, p, "Code de l'autre appareil", Some("Affiché dans ses réglages, onglet Appareils."), |ui| {
+                    let (sub, color) = match &self.pair_msg {
+                        Some((m, true)) => (m.as_str(), RED),
+                        Some((m, false)) => (m.as_str(), p.sub),
+                        None => ("Affiché dans ses réglages, onglet Appareils.", p.sub),
+                    };
+                    row_colored(ui, p, "Code de l'autre appareil", Some(sub), color, |ui| {
                         pair = button(ui, p, "Appairer", true).clicked();
                         let r = field(ui, p, &mut self.other, 140.0, "ABCD-EFGH", true);
                         pair |= r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                     });
                     if pair {
                         let code = normalize_code(&self.other);
-                        if code.len() >= 4 {
+                        self.pair_msg = Some(if code.len() < 4 {
+                            ("Erreur : code trop court.".into(), true)
+                        } else if code == normalize_code(&self.cfg.code) {
+                            ("Erreur : c'est le code de cet appareil. Tape celui affiché sur l'autre ordinateur.".into(), true)
+                        } else {
                             self.cfg.code = display_code(&code);
                             self.other.clear();
-                            self.save("Code enregistré : connexion en cours…");
-                        } else {
-                            self.flash = Some(("Code trop court".into(), Instant::now()));
-                        }
+                            self.save("Code enregistré");
+                            ("Code enregistré : connexion en cours…".into(), false)
+                        });
                     }
                 });
             }
@@ -483,19 +623,20 @@ impl Settings {
                     ui.add_space(8.0);
                 });
                 card(ui, p, |ui| {
-                    let cur = HOLDS.iter().position(|h| (h - self.cfg.hold).abs() < 0.01).unwrap_or(1);
-                    let mut chosen = None;
-                    row(ui, p, "Temps de poussée", Some("Durée à forcer contre le bord avant de passer."), |ui| {
-                        chosen = segmented(ui, p, &["0,5 s", "1 s", "1,5 s", "2 s", "3 s"], cur);
+                    let mut done = false;
+                    let mut hold = self.cfg.hold;
+                    row(ui, p, "Temps de poussée", Some("Durée à forcer contre le bord avant de passer (0,2 à 10 s)."), |ui| {
+                        ui.label(RichText::new(secs(hold)).color(p.text).family(FontFamily::Monospace).size(14.0));
+                        ui.add_space(4.0);
+                        let r = slider(ui, p, &mut hold, 0.2, 10.0, 200.0);
+                        done = r.drag_stopped() || r.clicked();
                     });
-                    if let Some(i) = chosen {
-                        self.cfg.hold = HOLDS[i];
+                    self.cfg.hold = hold;
+                    if done {
                         self.save("Durée enregistrée");
                     }
                     separator(ui, p);
-                    row(ui, p, "Touche panique", Some("Rend la main à l'ordinateur où tu es."), |ui| {
-                        ui.label(RichText::new("Ctrl + Alt + Échap").color(p.sub));
-                    });
+                    self.panic_row(ui, p);
                     separator(ui, p);
                     row(ui, p, "Jeux", Some("Désactivé quand un jeu cache ou bloque la souris."), |_| {});
                 });
@@ -643,6 +784,9 @@ pub fn run() {
                 status,
                 flash: None,
                 last_dark: None,
+                pair_msg: None,
+                recording: false,
+                panic_err: None,
             }))
         }),
     );

@@ -33,7 +33,14 @@ fn curl(args: &[&str]) -> Result<Vec<u8>, String> {
     }
     let out = cmd.output().map_err(|e| format!("curl : {e}"))?;
     if !out.status.success() {
-        return Err(format!("téléchargement échoué ({})", String::from_utf8_lossy(&out.stderr).trim()));
+        let err = String::from_utf8_lossy(&out.stderr);
+        if err.contains("404") {
+            return Err("aucune version publiée pour l'instant.".into());
+        }
+        if err.contains("resolve host") || err.contains("connect") {
+            return Err("pas de connexion Internet.".into());
+        }
+        return Err("le serveur de mise à jour ne répond pas.".into());
     }
     Ok(out.stdout)
 }
