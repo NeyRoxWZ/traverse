@@ -202,6 +202,8 @@ fn layout_char(keycode: u16) -> Option<char> {
 
 #[link(name = "IOKit", kind = "framework")]
 extern "C" {
+    fn IOPMAssertionCreateWithName(ty: CFStringRef, level: u32, name: CFStringRef, id: *mut u32) -> i32;
+    fn IOPMAssertionRelease(id: u32) -> i32;
     fn IORegisterForSystemPower(
         refcon: *mut c_void,
         port: *mut *mut c_void,
@@ -461,6 +463,10 @@ pub struct Mac {
     drag_mark: isize,
     /// Plein écran au premier plan : (heure du test, résultat), pour ne pas le refaire à chaque mouvement.
     fullscreen_cache: Cell<(f64, bool)>,
+    /// Assertion « pas de veille » pendant qu'on est piloté (0 = aucune).
+    awake: u32,
+    /// Reste de molette pas encore injecté (x, y).
+    wheel: (i32, i32),
 }
 
 impl Mac {
@@ -799,8 +805,52 @@ pub fn ask_yes_no(message: String, done: impl FnOnce(bool) + Send + 'static) {
             ])
             .output();
         let reply = out.map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
-        done(reply.contains(&format!("button returned:{yes}")));
+        // Fenêtre expirée ("gave up:true") ou fermée : refus.
+        done(reply.contains(&format!("button returned:{yes}")) && !reply.contains("gave up:true"));
     });
+}
+
+/// Désinstaller : plus de démarrage automatique, appli à la Corbeille, puis on quitte.
+/// (Les réglages restent dans ~/Library/Application Support/Traverse.)
+pub fn uninstall_self() {
+    set_autostart(false);
+    let _ = std::process::Command::new("pkill").args(["-x", "TraverseSettings"]).status();
+    if let Some(app) = app_bundle() {
+        objc2::rc::autoreleasepool(|_| unsafe {
+            let fm: *mut AnyObject = msg_send![class!(NSFileManager), defaultManager];
+            let url: *mut AnyObject = msg_send![class!(NSURL), fileURLWithPath: nsstring(&app.display().to_string())];
+            let ok: bool = msg_send![fm, trashItemAtURL: url, resultingItemURL: null_mut::<*mut AnyObject>(), error: null_mut::<*mut AnyObject>()];
+            config::log(&format!("désinstallation : appli mise à la Corbeille ({ok})"));
+        });
+    }
+    quit();
+}
+
+/// Choisir des fichiers ou dossiers à envoyer (fenêtre du Finder).
+pub fn pick_files(done: impl FnOnce(Vec<PathBuf>) + Send + 'static) {
+    let paths = objc2::rc::autoreleasepool(|_| unsafe {
+        let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+        let _: () = msg_send![app, activateIgnoringOtherApps: true];
+        let panel: *mut AnyObject = msg_send![class!(NSOpenPanel), openPanel];
+        let _: () = msg_send![panel, setCanChooseFiles: true];
+        let _: () = msg_send![panel, setCanChooseDirectories: true];
+        let _: () = msg_send![panel, setAllowsMultipleSelection: true];
+        let _: () = msg_send![panel, setMessage: nsstring(crate::i18n::tr("Fichiers à envoyer à l'autre ordinateur"))];
+        let _: () = msg_send![panel, setPrompt: nsstring(crate::i18n::tr("Envoyer"))];
+        let r: isize = msg_send![panel, runModal];
+        let mut out = Vec::new();
+        if r == 1 {
+            let urls: *mut AnyObject = msg_send![panel, URLs];
+            let n: usize = msg_send![urls, count];
+            for i in 0..n {
+                let u: *mut AnyObject = msg_send![urls, objectAtIndex: i];
+                let p: *mut AnyObject = msg_send![u, path];
+                out.extend(nsstring_to(p).map(PathBuf::from));
+            }
+        }
+        out
+    });
+    done(paths);
 }
 
 /// Notification système.
@@ -945,6 +995,21 @@ impl Backend for Mac {
         let v = frontmost_fullscreen();
         self.fullscreen_cache.set((now, v));
         v
+    }
+
+    fn keep_awake(&mut self, on: bool) {
+        unsafe {
+            if on && self.awake == 0 {
+                let mut id = 0u32;
+                // Ordinateur piloté : ni veille, ni écran qui s'éteint.
+                if IOPMAssertionCreateWithName(cfstr("PreventUserIdleDisplaySleep"), 255, cfstr("Traverse : piloté par un autre ordinateur"), &mut id) == 0 {
+                    self.awake = id;
+                }
+            } else if !on && self.awake != 0 {
+                IOPMAssertionRelease(self.awake);
+                self.awake = 0;
+            }
+        }
     }
 
     fn dragged_files(&mut self) -> Vec<PathBuf> {
@@ -1104,8 +1169,15 @@ impl Backend for Mac {
     }
 
     fn inject_wheel(&mut self, dx: i32, dy: i32) {
-        // Réseau : 120 = un cran ≈ 40 px.
-        unsafe { Self::post(CGEventCreateScrollWheelEvent2(null_mut(), 0, 2, dy / 3, dx / 3, 0)) };
+        // Réseau : 120 = un cran ≈ 40 px. Les restes de la division sont gardés pour la suite
+        // (sinon les petits défilements du pavé tactile sont perdus).
+        self.wheel.0 += dx;
+        self.wheel.1 += dy;
+        let (px, py) = (self.wheel.0 / 3, self.wheel.1 / 3);
+        self.wheel = (self.wheel.0 % 3, self.wheel.1 % 3);
+        if px != 0 || py != 0 {
+            unsafe { Self::post(CGEventCreateScrollWheelEvent2(null_mut(), 0, 2, py, px, 0)) };
+        }
     }
 
     fn inject_key(&mut self, hid: u16, down: bool) {
@@ -1231,6 +1303,11 @@ extern "C" fn tick_cb(_t: CFRunLoopTimerRef, _ctx: *mut c_void) {
 extern "C" fn tap_cb(_proxy: *mut c_void, ty: u32, ev: CGEventRef, _user: *mut c_void) -> CGEventRef {
     if ty == TAP_DISABLED_TIMEOUT || ty == TAP_DISABLED_USER {
         TAP.with(|t| unsafe { CGEventTapEnable(t.get(), true) });
+        // Des relâchements ont pu être perdus pendant la coupure : on relâche tout chez l'autre.
+        with_rt(|rt| {
+            config::log("capture macOS réactivée après une coupure");
+            rt.engine.release_remote();
+        });
         return ev;
     }
     unsafe {
@@ -1289,8 +1366,8 @@ unsafe fn handle_event(rt: &mut Rt, ty: u32, ev: CGEventRef) -> bool {
                 RDOWN | RUP => 1,
                 _ => field(F_BUTTON_NUMBER).clamp(2, 4) as u8,
             };
-            rt.engine.on_captured_button(button, matches!(ty, LDOWN | RDOWN | ODOWN));
-            true
+            // Faux = relâchement d'un bouton appuyé avant le passage : il doit arriver ici.
+            rt.engine.on_captured_button(button, matches!(ty, LDOWN | RDOWN | ODOWN))
         }
         SCROLL => {
             let dy = field(F_POINT_DELTA_1) as i32 * 3;
@@ -1298,12 +1375,11 @@ unsafe fn handle_event(rt: &mut Rt, ty: u32, ev: CGEventRef) -> bool {
             rt.engine.on_captured_wheel(dx, dy);
             true
         }
-        KEYDOWN | KEYUP => {
-            if let Some(hid) = keymap::hid_from_mac(field(F_KEYCODE) as u16) {
-                rt.on_captured_key(hid, ty == KEYDOWN);
-            }
-            true
-        }
+        KEYDOWN | KEYUP => match keymap::hid_from_mac(field(F_KEYCODE) as u16) {
+            // Faux = relâchement d'une touche appuyée avant le passage : elle reste ici.
+            Some(hid) => rt.on_captured_key(hid, ty == KEYDOWN),
+            None => true,
+        },
         FLAGS_CHANGED => {
             let vk = field(F_KEYCODE) as u16;
             if let Some(hid) = keymap::hid_from_mac(vk) {
@@ -1312,7 +1388,9 @@ unsafe fn handle_event(rt: &mut Rt, ty: u32, ev: CGEventRef) -> bool {
                     rt.on_captured_key(hid, true);
                     rt.on_captured_key(hid, false);
                 } else if let Some((bit, _)) = modifier_bits(vk) {
-                    rt.on_captured_key(hid, CGEventGetFlags(ev) & bit != 0);
+                    let swallow = rt.on_captured_key(hid, CGEventGetFlags(ev) & bit != 0);
+                    rt.after();
+                    return swallow;
                 }
             }
             true
@@ -1393,7 +1471,31 @@ fn single_instance() -> bool {
     false
 }
 
+/// Lancé depuis le .dmg ou un dossier temporaire : on se copie dans Applications et on
+/// se relance de là (sinon démarrage auto et mises à jour cassent). Vrai si relancé.
+fn move_to_applications() -> bool {
+    let Some(app) = app_bundle() else { return false };
+    let s = app.display().to_string();
+    if s.starts_with("/Applications/") || !(s.starts_with("/Volumes/") || s.contains("/AppTranslocation/")) {
+        return false;
+    }
+    let dest = PathBuf::from("/Applications/Traverse.app");
+    let _ = std::fs::remove_dir_all(&dest);
+    let ok = std::process::Command::new("ditto").arg(&app).arg(&dest).status().is_ok_and(|s| s.success());
+    if !ok {
+        config::log("copie dans Applications impossible");
+        return false;
+    }
+    let _ = std::process::Command::new("xattr").args(["-dr", "com.apple.quarantine"]).arg(&dest).status();
+    let _ = std::process::Command::new("open").arg("-n").arg(&dest).spawn();
+    config::log("copié dans Applications, relancé de là");
+    true
+}
+
 pub fn main() {
+    if move_to_applications() {
+        return;
+    }
     let first_run = !config::dir().join("config.txt").exists();
     if !single_instance() {
         // Déjà lancé : au démarrage on ne fait rien, sinon on montre les réglages.
@@ -1430,7 +1532,10 @@ pub fn main() {
             })
         }) {
             Ok(n) => engine.net = Some(n),
-            Err(e) => config::log(&format!("réseau impossible : {e}")),
+            Err(e) => {
+                config::log(&format!("réseau impossible : {e}"));
+                notify(&crate::i18n::trf("Réseau indisponible (port {} occupé ?) : {}", &[&crate::proto::PORT.to_string(), &e.to_string()]));
+            }
         }
 
         let (window, layer) = make_overlay_window();
@@ -1451,6 +1556,8 @@ pub fn main() {
             watch_panic: None,
             drag_mark: 0,
             fullscreen_cache: Cell::new((0.0, false)),
+            awake: 0,
+            wheel: (0, 0),
         };
         RT.with(|r| *r.borrow_mut() = Some(Runtime { engine, backend, tray }));
         with_rt(|rt| rt.after());

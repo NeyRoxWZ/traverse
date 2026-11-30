@@ -120,7 +120,7 @@ pub fn serve(on_command: impl Fn(&str) + Send + 'static) {
     std::thread::Builder::new()
         .name("ctl".into())
         .spawn(move || {
-            let mut buf = [0u8; 512];
+            let mut buf = vec![0u8; 8192];
             loop {
                 let Ok((n, from)) = sock.recv_from(&mut buf) else { continue };
                 if !from.ip().is_loopback() {

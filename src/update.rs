@@ -91,7 +91,13 @@ fn run() -> Result<String, String> {
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let file: PathBuf = dir.join(asset_name());
     let base = format!("https://github.com/{REPO}/releases/download/{tag}/{}", asset_name());
-    curl(&["-o", file.to_str().ok_or("chemin invalide")?, &base])?;
+    if let Err(e) = curl(&["-o", file.to_str().ok_or("chemin invalide")?, &base]) {
+        // Version publiée d'abord pour l'autre système (la nôtre arrive quelques minutes après).
+        if e.starts_with("aucune version") {
+            return Ok(format!("À jour (v{current})"));
+        }
+        return Err(e);
+    }
     let expected = String::from_utf8_lossy(&curl(&[&format!("{base}.sha256")])?)
         .split_whitespace()
         .next()

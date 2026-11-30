@@ -168,7 +168,9 @@ impl Config {
                         let p: Vec<&str> = v.splitn(3, '|').collect();
                         if let [edge, code, name] = p[..] {
                             if let Some(edge) = Edge::parse(edge) {
-                                if crate::proto::normalize_code(code).len() >= 4 && c.peers.len() < MAX_PEERS {
+                                let n = crate::proto::normalize_code(code);
+                                let dup = c.peers.iter().any(|p| crate::proto::normalize_code(&p.code) == n || p.edge == edge);
+                                if n.len() >= 4 && c.peers.len() < MAX_PEERS && !dup {
                                     c.peers.push(PeerCfg { code: code.into(), edge, name: name.into() });
                                 }
                             }
@@ -255,36 +257,45 @@ impl Config {
         self.peers.iter().find(|p| crate::proto::normalize_code(&p.code) == n)
     }
 
-    /// Ajoute (ou met à jour) un appareil. Il prend `edge` si on le donne, sinon le premier
-    /// bord libre. Le bord est libéré chez un éventuel autre appareil. Renvoie son bord.
+    /// Ajoute (ou met à jour) un appareil. Il prend `edge` si on le donne, sinon sa place
+    /// actuelle, sinon le premier bord libre. Celui qui occupait ce bord prend l'ancienne
+    /// place de l'appareil (ou un bord libre). Renvoie son bord.
     pub fn add_peer(&mut self, code: &str, name: &str, edge: Option<Edge>) -> Edge {
         let n = crate::proto::normalize_code(code);
         let existing = self.peers.iter().position(|p| crate::proto::normalize_code(&p.code) == n);
-        let free = |c: &Config| Edge::ALL.into_iter().find(|e| !c.peers.iter().any(|p| p.edge == *e));
-        let edge = edge
-            .or_else(|| existing.map(|i| self.peers[i].edge))
-            .or_else(|| free(self))
+        let prev = existing.map(|i| self.peers[i].edge);
+        let used_by_others = |c: &Config, e: Edge| c.peers.iter().enumerate().any(|(j, p)| Some(j) != existing && p.edge == e);
+        let target = edge
+            .or(prev)
+            .or_else(|| Edge::ALL.into_iter().find(|e| !used_by_others(self, *e)))
             .unwrap_or(Edge::Right);
-        let entry = PeerCfg { code: display_code(code), edge, name: name.to_string() };
+        // L'occupant du bord visé déménage.
+        if let Some(j) = self.peers.iter().enumerate().position(|(j, p)| Some(j) != existing && p.edge == target) {
+            let dest = prev.or_else(|| Edge::ALL.into_iter().find(|e| *e != target && !used_by_others(self, *e)));
+            match dest {
+                Some(d) => self.peers[j].edge = d,
+                None => {
+                    // Plus aucune place : il cède la sienne.
+                    self.peers.remove(j);
+                }
+            }
+        }
+        let existing = self.peers.iter().position(|p| crate::proto::normalize_code(&p.code) == n);
         match existing {
             Some(i) => {
-                if entry.name.is_empty() {
-                    let old = self.peers[i].name.clone();
-                    self.peers[i] = PeerCfg { name: old, ..entry };
-                } else {
-                    self.peers[i] = entry;
+                self.peers[i].edge = target;
+                if !name.is_empty() {
+                    self.peers[i].name = name.to_string();
                 }
             }
             None => {
                 if self.peers.len() >= MAX_PEERS {
-                    // Plus de place : on remplace celui de ce bord.
-                    self.peers.retain(|p| p.edge != edge);
+                    self.peers.retain(|p| p.edge != target);
                 }
-                self.peers.push(entry);
+                self.peers.push(PeerCfg { code: display_code(code), edge: target, name: name.to_string() });
             }
         }
-        self.set_peer_edge(code, edge);
-        edge
+        target
     }
 
     /// Place un appareil sur un bord ; celui qui y était prend l'ancien bord du premier.
@@ -373,5 +384,18 @@ mod tests {
         assert_eq!(c.peers.iter().filter(|p| p.edge == Edge::Top).count(), 1);
         c.remove_peer("FFFF-FFFF");
         assert_eq!(c.peers.len(), 3);
+
+        // Un nouveau venu sur un bord occupé : l'occupant prend un bord libre, jamais deux sur un bord.
+        let mut c = empty();
+        c.add_peer("W1W1W1W1", "W1", Some(Edge::Right));
+        c.add_peer("W2W2W2W2", "W2", Some(Edge::Left));
+        c.add_peer("W1W1W1W1", "W1", Some(Edge::Left));
+        assert_eq!(c.peer_by_code("W1W1W1W1").unwrap().edge, Edge::Left);
+        assert_eq!(c.peer_by_code("W2W2W2W2").unwrap().edge, Edge::Right, "W2 prend l'ancienne place de W1");
+        c.add_peer("W3W3W3W3", "W3", Some(Edge::Left));
+        let edges: Vec<Edge> = c.peers.iter().map(|p| p.edge).collect();
+        for e in Edge::ALL {
+            assert!(edges.iter().filter(|x| **x == e).count() <= 1, "deux appareils sur {e:?}");
+        }
     }
 }

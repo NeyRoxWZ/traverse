@@ -77,6 +77,8 @@ final class Model: ObservableObject {
     private var monitor: Any?
 
     private var values: [String: String] = [:]
+    /// Lignes "peer=…" (ordinateurs appairés) : recopiées telles quelles, gérées par l'appli.
+    private var peerLines: [String] = []
     private var timer: Timer?
 
     let configURL = FileManager.default.homeDirectoryForCurrentUser
@@ -90,8 +92,10 @@ final class Model: ObservableObject {
 
     func load() {
         guard let text = try? String(contentsOf: configURL, encoding: .utf8) else { return }
+        peerLines = []
         for line in text.split(separator: "\n") {
             let parts = line.split(separator: "=", maxSplits: 1).map(String.init)
+            if parts.count == 2 && parts[0] == "peer" { peerLines.append(String(line)) }
             if parts.count == 2 && parts[0] != "peer" { values[parts[0]] = parts[1] }
         }
         name = values["name"] ?? ""
@@ -117,7 +121,7 @@ final class Model: ObservableObject {
         values["code"] = code
         // La liste des ordinateurs est gérée par l'appli (commandes peer-…), pas par ce fichier.
         for k in ["pair", "edge", "peer"] { values.removeValue(forKey: k) }
-        values["hold"] = String(hold)
+        values["hold"] = String(format: "%.1f", hold)
         values["theme"] = theme
         values["panic"] = "\(panicMods):\(panicKey)"
         values["clipboard"] = clipboard ? "1" : "0"
@@ -132,7 +136,7 @@ final class Model: ObservableObject {
         let order = ["id", "name", "code", "pair", "edge", "hold", "theme", "panic", "enabled", "clipboard", "lock_sync", "peer_ip", "exclude", "block_fullscreen", "drop_files", "drop_links", "shortcuts", "drop_dir"]
         // Clés connues dans l'ordre, puis celles ajoutées par une version plus récente.
         let keys = order + values.keys.filter { !order.contains($0) }.sorted()
-        let text = keys.compactMap { k in values[k].map { "\(k)=\($0)" } }.joined(separator: "\n") + "\n"
+        let text = (keys.compactMap { k in values[k].map { "\(k)=\($0)" } } + peerLines).joined(separator: "\n") + "\n"
         try? FileManager.default.createDirectory(at: configURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? text.write(to: configURL, atomically: true, encoding: .utf8)
         _ = control("reload")
@@ -863,7 +867,7 @@ struct ContentView: View {
                 }
                 ForEach(others, id: \.id) { d in
                     LabeledContent {
-                        Button("Connecter") { _ = control("pair-request=\(d.id)") }
+                        Button(T("Connecter")) { _ = control("pair-request=\(d.id)") }
                             .buttonStyle(.borderedProminent)
                     } label: {
                         Label {
@@ -949,11 +953,25 @@ struct ContentView: View {
     var passage: some View {
         Group {
             Section {
-                LabeledContent {
-                    Button(T("Ouvrir")) { m.page = .devices }
-                } label: {
-                    Text(T("Côté de chaque ordinateur"))
-                    Text(T("Se règle dans Appareils › Mes ordinateurs."))
+                if m.peers.isEmpty {
+                    LabeledContent {
+                        Button(T("Ouvrir")) { m.page = .devices }
+                    } label: {
+                        Text(T("Côté de chaque ordinateur"))
+                        Text(T("Connecte d'abord un ordinateur dans Appareils."))
+                    }
+                }
+                ForEach(m.peers, id: \.code) { p in
+                    Picker(selection: Binding(get: { p.edge }, set: { m.setEdge(p.code, $0) })) {
+                        Text(T("Gauche")).tag("left")
+                        Text(T("Droite")).tag("right")
+                        Text(T("Haut")).tag("top")
+                        Text(T("Bas")).tag("bottom")
+                    } label: {
+                        Text(p.name)
+                        Text(T("Côté de chaque ordinateur"))
+                    }
+                    .pickerStyle(.segmented)
                 }
                 LabeledContent {
                     HStack(spacing: 10) {
@@ -975,7 +993,7 @@ struct ContentView: View {
                     if m.screenAllowed {
                         Text(T("Activé")).foregroundStyle(.secondary)
                     } else {
-                        Button("Autoriser") { _ = control("screen-permission") }
+                        Button(T("Autoriser")) { _ = control("screen-permission") }
                     }
                 } label: {
                     Text(T("Effet de déformation"))
@@ -1049,15 +1067,16 @@ struct ContentView: View {
         Section {
             LabeledContent(T("Version installée"), value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—")
             LabeledContent {
-                Button("Rechercher") { _ = control("update") }
+                Button(T("Rechercher")) { _ = control("update") }
             } label: {
                 Text(T("Mises à jour automatiques"))
-                Text(m.updateText.isEmpty ? T("Vérifiées toutes les 6 heures.") : m.updateText)
+                Text(m.updateText.isEmpty ? T("Vérifiées toutes les heures.") : m.updateText)
             }
         }
     }
 
     var about: some View {
+        Group {
         Section {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Traverse").font(.title3.weight(.semibold))
@@ -1065,6 +1084,22 @@ struct ContentView: View {
                     .foregroundStyle(.secondary)
             }
             .padding(.vertical, 4)
+        }
+        Section {
+            LabeledContent {
+                Button(T("Désinstaller…")) {
+                    let a = NSAlert()
+                    a.messageText = T("Désinstaller Traverse de cet ordinateur ?")
+                    a.informativeText = T("Retire l'appli de cet ordinateur. Tes réglages sont gardés.")
+                    a.addButton(withTitle: T("Désinstaller…"))
+                    a.addButton(withTitle: T("Annuler"))
+                    if a.runModal() == .alertFirstButtonReturn { _ = control("uninstall") }
+                }
+            } label: {
+                Text(T("Désinstaller Traverse"))
+                Text(T("Retire l'appli de cet ordinateur. Tes réglages sont gardés."))
+            }
+        }
         }
     }
 }

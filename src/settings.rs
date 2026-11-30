@@ -375,6 +375,8 @@ struct Settings {
     /// Barre de titre peinte pour ce thème (sombre ?).
     title_styled: Option<bool>,
     logo: Option<egui::TextureHandle>,
+    /// Logo couleur (sans fond) de la barre latérale.
+    mark: Option<egui::TextureHandle>,
     /// Dossier choisi dans la fenêtre de sélection (rempli par un autre fil).
     picked: Arc<Mutex<Option<String>>>,
     /// Taille de fenêtre appliquée : Some(vrai) = assistant (étroite).
@@ -641,10 +643,18 @@ impl Settings {
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             ui.add_space(6.0);
-            let (r, _) = ui.allocate_exact_size(Vec2::splat(22.0), Sense::hover());
-            ui.painter().circle_stroke(r.center(), 9.0, Stroke::new(2.0, p.accent));
-            ui.painter().line_segment([r.center() + Vec2::new(-3.0, -5.0), r.center() + Vec2::new(3.0, 0.0)], Stroke::new(2.0, p.accent));
-            ui.painter().line_segment([r.center() + Vec2::new(3.0, 0.0), r.center() + Vec2::new(-3.0, 5.0)], Stroke::new(2.0, p.accent));
+            if self.mark.is_none() {
+                self.mark = logo_texture(ui.ctx());
+            }
+            match &self.mark {
+                Some(t) => {
+                    ui.add(egui::Image::new(t).fit_to_exact_size(Vec2::splat(24.0)));
+                }
+                None => {
+                    ui.add_space(24.0);
+                }
+            }
+            ui.add_space(2.0);
             ui.label(RichText::new("Traverse").family(semibold()).size(15.0));
         });
         ui.add_space(14.0);
@@ -1000,11 +1010,35 @@ impl Settings {
             }
             Page::Passage => {
                 card(ui, p, |ui| {
-                    row(ui, p, tr("Côté de chaque ordinateur"), Some(tr("Se règle dans Appareils › Mes ordinateurs.")), |ui| {
-                        if button(ui, p, tr("Ouvrir"), false).clicked() {
+                    ui.add_space(10.0);
+                    ui.label(RichText::new(tr("Côté de chaque ordinateur")).color(p.sub).size(12.5));
+                    ui.add_space(4.0);
+                    if st.peers.is_empty() {
+                        let mut open = false;
+                        row(ui, p, tr("Aucun ordinateur connecté"), Some(tr("Connecte d'abord un ordinateur dans Appareils.")), |ui| {
+                            open = button(ui, p, tr("Ouvrir"), false).clicked();
+                        });
+                        if open {
                             self.page = Page::Devices;
                         }
-                    });
+                    }
+                    let mut set_edge = None;
+                    for (i, (edge, code, online, name)) in st.peers.iter().enumerate() {
+                        if i > 0 {
+                            separator(ui, p);
+                        }
+                        row(ui, p, name, Some(if *online { tr("Connecté") } else { tr("Hors ligne") }), |ui| {
+                            let cur = ["left", "right", "top", "bottom"].iter().position(|e| e == edge).unwrap_or(1);
+                            if let Some(k) = segmented(ui, p, &[tr("Gauche"), tr("Droite"), tr("Haut"), tr("Bas")], cur) {
+                                set_edge = Some((code.clone(), ["left", "right", "top", "bottom"][k]));
+                            }
+                        });
+                    }
+                    if let Some((code, edge)) = set_edge {
+                        ctl::request(&format!("peer-edge={code}|{edge}"));
+                        self.flash = Some((tr("Place enregistrée (aussi sur l'autre ordinateur)").into(), Instant::now()));
+                    }
+                    ui.add_space(8.0);
                 });
                 card(ui, p, |ui| {
                     let mut done = false;
@@ -1072,7 +1106,7 @@ impl Settings {
                     });
                     separator(ui, p);
                     let mut check = false;
-                    row(ui, p, tr("Mises à jour automatiques"), Some(if st.update.is_empty() { tr("Vérifiées toutes les 6 heures.") } else { &st.update }), |ui| {
+                    row(ui, p, tr("Mises à jour automatiques"), Some(if st.update.is_empty() { tr("Vérifiées toutes les heures.") } else { &st.update }), |ui| {
                         check = button(ui, p, tr("Rechercher"), false).clicked();
                     });
                     if check {
@@ -1090,6 +1124,15 @@ impl Settings {
                     ui.add_space(6.0);
                     ui.label(RichText::new(crate::i18n::trf("Réglages et journal : {}", &[&config::dir().display().to_string()])).color(p.sub).size(12.0));
                     ui.add_space(12.0);
+                });
+                card(ui, p, |ui| {
+                    let mut go = false;
+                    row(ui, p, tr("Désinstaller Traverse"), Some(tr("Retire l'appli de cet ordinateur. Tes réglages sont gardés.")), |ui| {
+                        go = button(ui, p, tr("Désinstaller…"), false).clicked();
+                    });
+                    if go {
+                        ctl::request("uninstall");
+                    }
                 });
             }
         }
@@ -1150,6 +1193,24 @@ fn style_title_bar(dark: bool, caption: Color32, text: Color32) -> bool {
         }
     }
     true
+}
+
+/// Logo couleur de Traverse (assets/logo-color.png), décodé une fois.
+fn logo_texture(ctx: &egui::Context) -> Option<egui::TextureHandle> {
+    const PNG: &[u8] = include_bytes!("../assets/logo-color.png");
+    let mut dec = png::Decoder::new(PNG);
+    dec.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+    let mut reader = dec.read_info().ok()?;
+    let mut buf = vec![0; reader.output_buffer_size()];
+    let info = reader.next_frame(&mut buf).ok()?;
+    let (w, h) = (info.width as usize, info.height as usize);
+    let rgba: Vec<u8> = match info.color_type.samples() {
+        4 => buf[..w * h * 4].to_vec(),
+        3 => buf[..w * h * 3].chunks_exact(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect(),
+        _ => return None,
+    };
+    let img = egui::ColorImage::from_rgba_unmultiplied([w, h], &rgba);
+    Some(ctx.load_texture("logo-color", img, egui::TextureOptions::LINEAR))
 }
 
 /// Coche dessinée (rond plein + trait blanc) : ne dépend d'aucune police.
@@ -1293,6 +1354,7 @@ pub fn run() {
                 lang_seen: String::new(),
                 title_styled: None,
                 logo: None,
+                mark: None,
                 picked: Default::default(),
                 narrow: Some(!setup_done),
                 exclude: cfg.exclude.clone(),

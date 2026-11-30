@@ -115,8 +115,19 @@ fn register_app(first_install: bool) {
     let size_kb = std::fs::metadata(&exe).map(|m| (m.len() / 1024) as u32).unwrap_or(0);
     set_reg_dword(UNINSTALL_KEY, "EstimatedSize", size_kb);
 
-    let programs = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_default().join("Microsoft\\Windows\\Start Menu\\Programs");
+    let appdata = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_default();
+    let programs = appdata.join("Microsoft\\Windows\\Start Menu\\Programs");
     let start_lnk = programs.join("Traverse.lnk");
+    // Clic droit › Envoyer vers › Traverse.
+    let sendto = appdata.join("Microsoft\\Windows\\SendTo\\Traverse.lnk");
+    if !sendto.exists() {
+        powershell(&format!(
+            "$s = (New-Object -ComObject WScript.Shell).CreateShortcut({}); $s.TargetPath = {}; $s.Arguments = '--send'; $s.IconLocation = {}; $s.Save()",
+            ps_quote(&sendto),
+            ps_quote(&exe),
+            ps_quote(&exe)
+        ));
+    }
     // Raccourci Bureau seulement à la 1re installation (si on le supprime, il ne revient pas).
     let first_install = first_install || !start_lnk.exists();
     let desktop = if first_install { "[Environment]::GetFolderPath('Desktop') + '\\Traverse.lnk'".to_string() } else { String::new() };
@@ -203,6 +214,9 @@ fn uninstall() {
     }
     let programs = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_default().join("Microsoft\\Windows\\Start Menu\\Programs");
     let _ = std::fs::remove_file(programs.join("Traverse.lnk"));
+    let _ = std::fs::remove_file(
+        std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_default().join("Microsoft\\Windows\\SendTo\\Traverse.lnk"),
+    );
     powershell("Remove-Item -LiteralPath ([Environment]::GetFolderPath('Desktop') + '\\Traverse.lnk') -ErrorAction SilentlyContinue");
     // L'exe en cours ne peut pas s'effacer lui-même : un cmd le fait une fois qu'on a quitté.
     use std::os::windows::process::CommandExt;
@@ -736,6 +750,32 @@ pub fn ask_yes_no(message: String, done: impl FnOnce(bool) + Send + 'static) {
     });
 }
 
+/// Désinstaller : même chose que depuis « Applications installées ».
+pub fn uninstall_self() {
+    let _ = spawn_clean(&install_path(), "--uninstall");
+}
+
+/// Choisir des fichiers à envoyer (fenêtre de l'Explorateur, sans bloquer l'appli).
+pub fn pick_files(done: impl FnOnce(Vec<PathBuf>) + Send + 'static) {
+    let title = crate::i18n::tr("Fichiers à envoyer à l'autre ordinateur").replace('\'', "''");
+    std::thread::spawn(move || {
+        use std::os::windows::process::CommandExt;
+        let script = format!(
+            "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms; \
+             $d = New-Object System.Windows.Forms.OpenFileDialog; $d.Multiselect = $true; $d.Title = '{title}'; \
+             if ($d.ShowDialog() -eq 'OK') {{ [Console]::Out.Write(($d.FileNames -join \"`n\")) }}"
+        );
+        let out = std::process::Command::new("powershell")
+            .args(["-NoProfile", "-STA", "-Command", &script])
+            .creation_flags(0x0800_0000)
+            .output();
+        let paths = out
+            .map(|o| String::from_utf8_lossy(&o.stdout).lines().filter(|l| !l.trim().is_empty()).map(|l| PathBuf::from(l.trim())).collect())
+            .unwrap_or_default();
+        done(paths);
+    });
+}
+
 /// Notification système (toast Windows 10/11).
 pub fn notify(text: &str) {
     let t = text.replace('\'', "''").replace(['<', '>', '&'], " ");
@@ -1129,6 +1169,38 @@ impl Backend for Win {
                 self.kb_hook = null_mut();
                 ShowWindow(self.blank, SW_HIDE);
             }
+        }
+    }
+
+    fn refresh_capture(&mut self) {
+        // Windows retire en silence un crochet qui a tardé à répondre (LowLevelHooksTimeout) :
+        // on les réinstalle régulièrement pendant le pilotage.
+        if !self.capturing {
+            return;
+        }
+        unsafe {
+            let hinst = GetModuleHandleW(null());
+            let m = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), hinst, 0);
+            let k = SetWindowsHookExW(WH_KEYBOARD_LL, Some(kb_proc), hinst, 0);
+            if !m.is_null() {
+                if !self.mouse_hook.is_null() {
+                    UnhookWindowsHookEx(self.mouse_hook);
+                }
+                self.mouse_hook = m;
+            }
+            if !k.is_null() {
+                if !self.kb_hook.is_null() {
+                    UnhookWindowsHookEx(self.kb_hook);
+                }
+                self.kb_hook = k;
+            }
+        }
+    }
+
+    fn keep_awake(&mut self, on: bool) {
+        use windows_sys::Win32::System::Power::{SetThreadExecutionState, ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED};
+        unsafe {
+            SetThreadExecutionState(if on { ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED } else { ES_CONTINUOUS });
         }
     }
 
@@ -1700,6 +1772,15 @@ pub fn main() {
             }
         }
         crate::settings::run();
+        return;
+    }
+    // Clic droit › Envoyer vers › Traverse : l'Explorateur passe les fichiers choisis.
+    if std::env::args().any(|a| a == "--send") {
+        let files: Vec<String> = std::env::args().skip(1).filter(|a| a != "--send").collect();
+        let list = std::env::temp_dir().join(format!("traverse-send-{}.txt", std::process::id()));
+        if std::fs::write(&list, files.join("\n")).is_ok() {
+            crate::ctl::request(&format!("send-files={}", list.display()));
+        }
         return;
     }
     if std::env::args().any(|a| a == "--uninstall") {

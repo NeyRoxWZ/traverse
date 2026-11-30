@@ -111,9 +111,11 @@ pub fn start_clipboard_sync() {
             std::thread::sleep(std::time::Duration::from_millis(400));
             platform::run_on_main(|| {
                 platform::with_rt(|rt| {
+                    rt.engine.heartbeat(&mut rt.backend);
                     rt.on_clipboard_poll();
                     rt.poll_lock();
                     rt.refresh_devices();
+                    rt.after();
                 });
             });
         })
@@ -165,6 +167,11 @@ impl<B: Backend> Runtime<B> {
                 if ASKING.swap(true, Ordering::SeqCst) {
                     return; // une demande à la fois
                 }
+                // Sans réponse (fenêtre ignorée) : on accepte de nouveau des demandes plus tard.
+                std::thread::spawn(|| {
+                    std::thread::sleep(std::time::Duration::from_secs(90));
+                    ASKING.store(false, Ordering::SeqCst);
+                });
                 config::log(&format!("demande d'appairage de {name}"));
                 let name2 = name.clone();
                 platform::ask_yes_no(
@@ -179,6 +186,11 @@ impl<B: Backend> Runtime<B> {
                 return;
             }
             NetEvent::Paired { id, name, code } => {
+                if crate::proto::normalize_code(&code) == crate::proto::normalize_code(&self.engine.cfg.code) {
+                    // Même code que nous : déjà reconnu, rien à ajouter.
+                    ctl::STATUS.lock().unwrap().pair_msg = crate::i18n::trf("Connecté à {}", &[&name]);
+                    return;
+                }
                 let edge = self.engine.cfg.add_peer(&code, &name, None);
                 config::log(&format!("appairé avec {name}, placé à {edge:?}"));
                 self.engine.settings_changed();
@@ -242,6 +254,15 @@ impl<B: Backend> Runtime<B> {
             NetEvent::Msg(_, Msg::Clipboard(text)) => {
                 // Ancien format (v0.3.5) : texte par UDP.
                 self.on_incoming(Incoming::Clip(Clip::Text(text)));
+                return;
+            }
+            NetEvent::Msg(_, Msg::Forget { code }) => {
+                if self.engine.cfg.peer_by_code(&code).is_some() {
+                    self.engine.cfg.remove_peer(&code);
+                    self.engine.settings_changed();
+                    config::log("l'autre ordinateur nous a oubliés : retiré de la liste");
+                }
+                self.after();
                 return;
             }
             NetEvent::Msg(_, Msg::OpenUrl(url)) => {
@@ -423,17 +444,26 @@ impl<B: Backend> Runtime<B> {
                     Clip::Files(f) => format!("{} fichier(s)", f.len()),
                 };
                 *CLIP_LAST.lock().unwrap() = Some(clip_hash(&clip));
-                platform::clipboard_write(&clip);
-                // Ce changement vient de nous : ne pas le renvoyer.
-                CLIP_SEQ.store(platform::clipboard_change_count(), Ordering::Relaxed);
-                config::log(&format!("presse-papier reçu ({what})"));
+                // Écriture (conversion d'image comprise) hors du fil principal.
+                std::thread::spawn(move || {
+                    platform::clipboard_write(&clip);
+                    // Ce changement vient de nous : ne pas le renvoyer.
+                    CLIP_SEQ.store(platform::clipboard_change_count(), Ordering::Relaxed);
+                    config::log(&format!("presse-papier reçu ({what})"));
+                });
             }
             Incoming::Dropped(paths) => {
                 if !self.engine.cfg.enabled || !self.engine.cfg.drop_files {
                     config::log("fichiers glissés refusés (désactivé dans les réglages)");
                     return;
                 }
-                config::log(&format!("{} élément(s) déposé(s) dans Téléchargements", paths.len()));
+                config::log(&format!("{} élément(s) déposé(s) dans {}", paths.len(), bulk::downloads_dir().display()));
+                let first = paths.first().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                platform::notify(&if paths.len() == 1 {
+                    crate::i18n::trf("Reçu : {}", &[&first])
+                } else {
+                    crate::i18n::trf("{} éléments reçus", &[&paths.len().to_string()])
+                });
                 if let Some(p) = paths.first() {
                     platform::reveal(p);
                 }
@@ -448,28 +478,66 @@ impl<B: Backend> Runtime<B> {
         if seq == prev || !self.engine.cfg.clipboard || !self.engine.cfg.enabled {
             return;
         }
-        let Some(clip) = platform::clipboard_read() else { return };
-        let h = clip_hash(&clip);
-        {
-            let mut last = CLIP_LAST.lock().unwrap();
-            if prev == u64::MAX {
-                // Premier passage (démarrage) : on mémorise sans envoyer.
-                *last = Some(h);
-                return;
-            }
-            if *last == Some(h) {
-                return;
-            }
-            *last = Some(h);
+        // Lecture, conversion d'image et empreinte : hors du fil principal, qui doit rester
+        // libre pour la souris et le clavier (sinon le système retire la capture).
+        static READING: AtomicBool = AtomicBool::new(false);
+        if READING.swap(true, Ordering::SeqCst) {
+            CLIP_SEQ.store(prev, Ordering::Relaxed); // on réessaiera au prochain passage
+            return;
         }
-        if let Clip::Image(b) = &clip {
-            if b.len() > bulk::CLIP_IMAGE_MAX {
-                config::log("image copiée trop grosse pour être partagée");
-                return;
-            }
+        let targets = self.engine.net.as_ref().map(|n| n.bulk_targets()).unwrap_or_default();
+        std::thread::spawn(move || {
+            let r = (|| {
+                let clip = platform::clipboard_read()?;
+                let h = clip_hash(&clip);
+                {
+                    let mut last = CLIP_LAST.lock().unwrap();
+                    if prev == u64::MAX {
+                        // Premier passage (démarrage) : on mémorise sans envoyer.
+                        *last = Some(h);
+                        return None;
+                    }
+                    if *last == Some(h) {
+                        return None;
+                    }
+                    *last = Some(h);
+                }
+                let too_big = match &clip {
+                    Clip::Image(b) => b.len() > bulk::CLIP_IMAGE_MAX,
+                    Clip::Text(t) => t.len() > bulk::CLIP_IMAGE_MAX,
+                    Clip::Files(_) => false,
+                };
+                if too_big {
+                    config::log("presse-papier trop gros pour être partagé");
+                    return None;
+                }
+                for target in targets {
+                    bulk::send_clip(target, clip.clone());
+                }
+                Some(())
+            })();
+            let _ = r;
+            READING.store(false, Ordering::SeqCst);
+        });
+    }
+
+    /// Envoi « à la LocalSend » (menu, Envoyer vers) : à tous les ordinateurs connectés.
+    pub fn send_files(&mut self, paths: Vec<std::path::PathBuf>) {
+        let paths: Vec<_> = paths.into_iter().filter(|p| p.exists()).collect();
+        if paths.is_empty() {
+            return;
         }
-        for target in self.engine.net.as_ref().map(|n| n.bulk_targets()).unwrap_or_default() {
-            bulk::send_clip(target, clip.clone());
+        let peers: Vec<(u64, String)> = self.engine.peers().iter().map(|p| (p.id, p.name.clone())).collect();
+        if peers.is_empty() {
+            platform::notify(crate::i18n::tr("Aucun ordinateur connecté"));
+            return;
+        }
+        for (id, name) in peers {
+            if let Some(t) = self.engine.net.as_ref().and_then(|n| n.bulk_target(id)) {
+                config::log(&format!("envoi de {} élément(s) à {name}", paths.len()));
+                platform::notify(&crate::i18n::trf("Envoi de {} élément(s) à {}…", &[&paths.len().to_string(), &name]));
+                bulk::send_drop(t, paths.clone());
+            }
         }
     }
 
@@ -511,6 +579,11 @@ impl<B: Backend> Runtime<B> {
                 let on = !self.engine.cfg.enabled;
                 self.set_enabled(on);
             }
+            Some(Action::SendFiles) => platform::pick_files(|paths| {
+                platform::run_on_main(move || {
+                    platform::with_rt(|rt| rt.send_files(paths));
+                })
+            }),
             Some(Action::Quit) => platform::quit(),
             None => {}
         }
@@ -541,6 +614,7 @@ impl<B: Backend> Runtime<B> {
             "screen-permission" => platform::request_screen_capture(),
             "open-settings" => platform::open_settings(),
             "quit" => platform::quit(),
+            "uninstall" => platform::uninstall_self(),
             "enabled=1" | "enabled=0" => self.set_enabled(cmd.ends_with('1')),
             "setup-done" => {
                 self.engine.cfg.setup_done = true;
@@ -566,6 +640,13 @@ impl<B: Backend> Runtime<B> {
                     }
                     self.engine.mark_status_dirty();
                 }
+            }
+            _ if cmd.starts_with("send-files=") => {
+                // Liste de chemins (une ligne chacun) dans un fichier temporaire.
+                let list = std::path::PathBuf::from(&cmd["send-files=".len()..]);
+                let paths = std::fs::read_to_string(&list).unwrap_or_default().lines().map(std::path::PathBuf::from).collect();
+                let _ = std::fs::remove_file(&list);
+                self.send_files(paths);
             }
             _ if cmd.starts_with("peer-add=") => {
                 let code = crate::proto::normalize_code(&cmd["peer-add=".len()..]);
@@ -596,6 +677,20 @@ impl<B: Backend> Runtime<B> {
             }
             _ if cmd.starts_with("peer-forget=") => {
                 let code = &cmd["peer-forget=".len()..];
+                // Qu'il nous oublie aussi (sinon il connaît encore notre code et revient).
+                let n = crate::proto::normalize_code(code);
+                let ids: Vec<u64> = self
+                    .engine
+                    .peers()
+                    .iter()
+                    .filter(|p| p.code.as_deref().map(crate::proto::normalize_code).as_deref() == Some(n.as_str()))
+                    .map(|p| p.id)
+                    .collect();
+                if let Some(net) = &self.engine.net {
+                    for id in ids {
+                        net.send_to(id, Msg::Forget { code: self.engine.cfg.code.clone() });
+                    }
+                }
                 self.engine.cfg.remove_peer(code);
                 self.engine.settings_changed();
                 config::log("ordinateur oublié");
@@ -603,10 +698,21 @@ impl<B: Backend> Runtime<B> {
             _ if cmd.starts_with("pair-request=") => {
                 let id = cmd["pair-request=".len()..].parse::<u64>().ok();
                 let name = id.and_then(|id| self.engine.net.as_ref().and_then(|n| n.request_pair(id)));
-                ctl::STATUS.lock().unwrap().pair_msg = match name {
-                    Some(n) => crate::i18n::trf("Demande envoyée à {} : accepte sur cet ordinateur-là.", &[&n]),
+                let msg = match &name {
+                    Some(n) => crate::i18n::trf("Demande envoyée à {} : accepte sur cet ordinateur-là.", &[n]),
                     None => crate::i18n::tr("Appareil introuvable : réessaie.").into(),
                 };
+                ctl::STATUS.lock().unwrap().pair_msg = msg.clone();
+                if let Some(n) = name {
+                    // Toujours rien au bout d'une minute : on le dit.
+                    std::thread::spawn(move || {
+                        std::thread::sleep(std::time::Duration::from_secs(60));
+                        let mut st = ctl::STATUS.lock().unwrap();
+                        if st.pair_msg == msg {
+                            st.pair_msg = crate::i18n::trf("Pas de réponse de {}. Vérifie que Traverse est à jour dessus, puis réessaie.", &[&n]);
+                        }
+                    });
+                }
             }
             "autostart=1" | "autostart=0" => {
                 platform::set_autostart(cmd.ends_with('1'));

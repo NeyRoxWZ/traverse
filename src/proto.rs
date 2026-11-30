@@ -11,7 +11,8 @@ use sha2::{Digest, Sha256};
 
 pub const PORT: u16 = 24842;
 pub const MAGIC: &[u8; 4] = b"TRV1";
-pub const PROTO_VERSION: u16 = 1;
+/// 2 : battement de cœur (Ping) pendant une session.
+pub const PROTO_VERSION: u16 = 2;
 const HEADER: usize = 4 + 1 + 8;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -105,12 +106,16 @@ pub enum Msg {
     /// Le destinataire m'ajoute derrière son bord opposé ; si `update`, il me replace
     /// même s'il me connaissait déjà (réglage fait par l'utilisateur).
     Introduce { edge: Edge, update: bool, code: String, name: String },
+    /// Battement de cœur pendant une session (et accusé de réception d'Enter).
+    Ping,
+    /// "Oublie-moi" : l'expéditeur (de ce code) a été retiré de la liste de l'autre.
+    Forget { code: String },
 }
 
 impl Msg {
     /// Messages qu'on ne doit pas perdre : envoyés en double.
     pub fn critical(&self) -> bool {
-        !matches!(self, Msg::Motion { .. })
+        !matches!(self, Msg::Motion { .. } | Msg::Ping)
     }
 
     fn encode(&self, out: &mut Vec<u8>) {
@@ -159,6 +164,11 @@ impl Msg {
                 out.push(12);
                 out.extend_from_slice(url.as_bytes());
             }
+            Msg::Ping => out.push(14),
+            Msg::Forget { ref code } => {
+                out.push(15);
+                out.extend_from_slice(code.as_bytes());
+            }
             Msg::Introduce { edge, update, ref code, ref name } => {
                 out.push(13);
                 out.push(edge_to_u8(edge) | if update { 0x80 } else { 0 });
@@ -188,6 +198,8 @@ impl Msg {
             10 => Msg::Sleep,
             11 => Msg::Enabled(*r.first()? != 0),
             12 => Msg::OpenUrl(String::from_utf8(r.to_vec()).ok()?),
+            14 => Msg::Ping,
+            15 => Msg::Forget { code: String::from_utf8(r.to_vec()).ok()? },
             13 => {
                 let e = *r.first()?;
                 let edge = edge_from_u8(e & 0x7F)?;
@@ -203,7 +215,12 @@ impl Msg {
 
 /// Lien web acceptable à ouvrir (http/https, pas d'espace ni de caractère de contrôle).
 pub fn safe_url(u: &str) -> Option<&str> {
+    // Texte avec un titre autour ("Titre https://… ") : on prend le lien.
     let u = u.trim();
+    let u = match u.find("https://").or_else(|| u.find("http://")) {
+        Some(i) => u[i..].split(|c: char| c.is_whitespace() || c == '"' || c == '<' || c == '>').next().unwrap_or(""),
+        None => u,
+    };
     let ok = (u.starts_with("https://") || u.starts_with("http://"))
         && u.len() <= 4096
         && !u.chars().any(|c| c.is_whitespace() || c.is_control() || c == '"');
@@ -422,6 +439,8 @@ mod tests {
             Msg::OpenUrl("https://youtu.be/x?t=42".into()),
             Msg::Introduce { edge: Edge::Left, update: true, code: "ABCD-EFGH".into(), name: "PC de Léo".into() },
             Msg::Introduce { edge: Edge::Bottom, update: false, code: "WXYZ-2345".into(), name: String::new() },
+            Msg::Ping,
+            Msg::Forget { code: "ABCD-EFGH".into() },
         ];
         for (i, m) in msgs.iter().enumerate() {
             let p = encode_data(&c, 42, [1, 2, 3, 4], i as u64, m);

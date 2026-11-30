@@ -18,6 +18,7 @@ pub enum Light {
 
 pub enum Action {
     Toggle,
+    SendFiles,
     Settings,
     Quit,
 }
@@ -26,6 +27,7 @@ pub struct Tray {
     icon: TrayIcon,
     status: MenuItem,
     toggle: MenuItem,
+    send: MenuItem,
     settings: MenuItem,
     quit: MenuItem,
     light: Option<Light>,
@@ -87,10 +89,11 @@ impl Tray {
     pub fn new() -> Result<Tray, String> {
         let status = MenuItem::new(crate::i18n::tr("Recherche d'un appareil…"), false, None);
         let toggle = MenuItem::new(crate::i18n::tr("Mettre en pause"), true, None);
+        let send = MenuItem::new(crate::i18n::tr("Envoyer des fichiers…"), true, None);
         let settings = MenuItem::new(crate::i18n::tr("Réglages…"), true, None);
         let quit = MenuItem::new(crate::i18n::tr("Quitter Traverse"), true, None);
         let menu = Menu::new();
-        menu.append_items(&[&status, &PredefinedMenuItem::separator(), &toggle, &settings, &quit]).map_err(|e| e.to_string())?;
+        menu.append_items(&[&status, &PredefinedMenuItem::separator(), &send, &toggle, &settings, &quit]).map_err(|e| e.to_string())?;
 
         let (icon, _template) = make_icon(Light::Off);
         #[cfg(target_os = "macos")]
@@ -103,12 +106,14 @@ impl Tray {
             .with_tooltip("Traverse")
             .build()
             .map_err(|e| e.to_string())?;
-        Ok(Tray { icon, status, toggle, settings, quit, light: Some(Light::Off) })
+        Ok(Tray { icon, status, toggle, send, settings, quit, light: Some(Light::Off) })
     }
 
     pub fn action_for(&self, id: &MenuId) -> Option<Action> {
         if id == self.toggle.id() {
             Some(Action::Toggle)
+        } else if id == self.send.id() {
+            Some(Action::SendFiles)
         } else if id == self.settings.id() {
             Some(Action::Settings)
         } else if id == self.quit.id() {
@@ -121,6 +126,7 @@ impl Tray {
     /// Textes du menu dans la langue en cours.
     pub fn relabel(&mut self) {
         self.settings.set_text(crate::i18n::tr("Réglages…"));
+        self.send.set_text(crate::i18n::tr("Envoyer des fichiers…"));
         self.quit.set_text(crate::i18n::tr("Quitter Traverse"));
     }
 

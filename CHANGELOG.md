@@ -2,6 +2,19 @@
 
 All notable changes to Traverse. Versions follow [semantic versioning](https://semver.org).
 
+## 0.6.4
+Reliability release, after a full Mac/Windows audit.
+- **No more random cut-offs**: computers exchange a heartbeat during a session, a short Wi-Fi hiccup (up to 8 s) no longer ends it, the "I'm coming" message is re-sent if lost, and a session that really stops is closed cleanly on both sides (all keys and buttons released).
+- Windows: mouse/keyboard capture is re-installed during control (Windows silently removes it when the app is slow), and big clipboard images are processed off the main thread.
+- Mac: a button or key held before switching no longer stays stuck; lost key releases are recovered.
+- Files: any file name now works across systems (`?`, `*`, `:`, `CON`… are adapted), symlinked folders are sent, received clipboard files are kept a day.
+- **Send files like LocalSend**: "Send files…" in the menu-bar/tray icon, and *Send to › Traverse* in Windows Explorer. Notifications when files are sent and received.
+- Links surrounded by a title are recognised when dragged.
+- Placing a computer on an occupied side moves the other one instead of stacking both; forgetting a computer also tells it; replayed packets from older sessions are refused.
+- The controlled computer never goes to sleep while you use it.
+- Mac: Traverse copies itself into Applications when opened from the disk image; Uninstall button (Mac and Windows) in About.
+- Settings: side picker directly in Switching, real logo in the Windows sidebar, Mac settings no longer overwrite the computer list, a few untranslated buttons fixed.
+
 ## 0.6.3
 - Computers paired with the same code (very first versions) now appear in *My computers*, so their side can be set.
 - A notification tells you when Traverse has been updated.

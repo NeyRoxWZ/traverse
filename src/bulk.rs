@@ -112,10 +112,14 @@ fn collect(paths: &[PathBuf]) -> Vec<(String, PathBuf, bool, u64)> {
     fn walk(rel: String, p: &Path, out: &mut Vec<(String, PathBuf, bool, u64)>) {
         let Ok(meta) = std::fs::symlink_metadata(p) else { return };
         if meta.file_type().is_symlink() {
-            // Lien : on envoie sa cible si c'est un fichier.
+            // Lien : on envoie sa cible (fichier ou dossier), sans suivre les boucles.
             if let Ok(m) = std::fs::metadata(p) {
                 if m.is_file() {
                     out.push((rel, p.to_path_buf(), false, m.len()));
+                } else if m.is_dir() && rel.matches('/').count() < 32 {
+                    if let Ok(target) = std::fs::canonicalize(p) {
+                        walk(rel, &target, out);
+                    }
                 }
             }
         } else if meta.is_dir() {
@@ -257,20 +261,47 @@ fn clipboard_dir() -> PathBuf {
     if let Ok(rd) = std::fs::read_dir(&base) {
         let mut dirs: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
         dirs.sort();
+        // Gardés un jour (on peut encore les coller), et au plus 30 envois.
         let n = dirs.len();
-        for d in dirs.into_iter().take(n.saturating_sub(4)) {
-            let _ = std::fs::remove_dir_all(d);
+        let day = std::time::Duration::from_secs(24 * 3600);
+        for (i, d) in dirs.into_iter().enumerate() {
+            let old = std::fs::metadata(&d).and_then(|m| m.modified()).map(|t| t.elapsed().unwrap_or_default() > day).unwrap_or(false);
+            if old || i + 30 < n {
+                let _ = std::fs::remove_dir_all(d);
+            }
         }
     }
     let ms = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis();
     base.join(format!("{ms:015}"))
 }
 
-/// Chemin relatif reçu → composants sûrs (pas de "..", pas de chemin absolu).
+/// Nom de fichier accepté par Windows comme par macOS : les caractères interdits
+/// (`< > : " / \ | ? *`, contrôles) deviennent `_`, les noms réservés de Windows (CON, NUL,
+/// COM1…) sont préfixés, et les points/espaces finaux retirés. N'importe quel fichier passe.
+pub fn portable_name(name: &str) -> String {
+    let mut s: String = name.chars().map(|c| if c.is_control() || "<>:\"/\\|?*".contains(c) { '_' } else { c }).collect();
+    while s.ends_with(['.', ' ']) {
+        s.pop();
+    }
+    let stem = s.split('.').next().unwrap_or("").to_ascii_uppercase();
+    let reserved = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || (stem.len() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")) && stem.as_bytes()[3].is_ascii_digit());
+    if reserved {
+        s.insert(0, '_');
+    }
+    if s.is_empty() {
+        s = "_".into();
+    }
+    s
+}
+
+/// Chemin relatif reçu → composants sûrs (pas de "..", pas de chemin absolu), noms adaptés au système.
 fn safe_parts(rel: &str) -> Option<Vec<String>> {
-    let parts: Vec<String> = rel.split('/').map(str::to_string).collect();
-    let ok = parts.iter().all(|c| !c.is_empty() && c != "." && c != ".." && !c.contains(['\\', ':', '\0']));
-    ok.then_some(parts)
+    let parts: Vec<&str> = rel.split('/').collect();
+    if parts.iter().any(|c| c.is_empty() || *c == "." || *c == "..") {
+        return None;
+    }
+    Some(parts.into_iter().map(portable_name).collect())
 }
 
 /// "photo.png" → "photo (2).png" tant que le nom est pris.
@@ -447,8 +478,12 @@ mod tests {
         assert!(safe_parts("../x").is_none());
         assert!(safe_parts("a//b").is_none());
         assert!(safe_parts("/etc/passwd").is_none());
-        assert!(safe_parts("C:/x").is_none());
-        assert!(safe_parts("a\\..\\b").is_none());
+        assert_eq!(safe_parts("C:/x"), Some(vec!["C_".to_string(), "x".to_string()]));
+        assert_eq!(safe_parts("a\\..\\b"), Some(vec!["a_.._b".to_string()]));
+        assert_eq!(portable_name("plan?.json"), "plan_.json");
+        assert_eq!(portable_name("CON.txt"), "_CON.txt");
+        assert_eq!(portable_name("notes. "), "notes");
+        assert_eq!(portable_name("été 2026 «ok».mp4"), "été 2026 «ok».mp4");
     }
 
     #[test]

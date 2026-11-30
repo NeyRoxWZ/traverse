@@ -72,6 +72,10 @@ pub trait Backend {
     /// Pendant qu'on est piloté : surveiller la touche panique sur le clavier local
     /// (appel de Engine::local_panic).
     fn set_panic_hotkey(&mut self, on: bool, mods: u8, hid: u16);
+    /// Pendant le pilotage : réinstaller la capture si le système l'a retirée en silence.
+    fn refresh_capture(&mut self) {}
+    /// Empêcher la mise en veille (vrai) ou la permettre de nouveau.
+    fn keep_awake(&mut self, _on: bool) {}
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -134,6 +138,11 @@ pub struct Engine {
     remote_mods: Vec<u16>,
     chord: Option<ActiveChord>,
     gui_tap: bool,
+    /// Sending : Enter envoyé à ce moment, pas encore confirmé, et nombre d'envois.
+    enter_at: Option<Instant>,
+    enter_tries: u8,
+    /// Début de la session (pilotage ou piloté).
+    session_at: Instant,
     /// Tests : messages "envoyés".
     #[cfg(test)]
     outbox: std::cell::RefCell<Vec<Msg>>,
@@ -204,6 +213,9 @@ impl Engine {
             remote_mods: Vec::new(),
             chord: None,
             gui_tap: false,
+            enter_at: None,
+            enter_tries: 0,
+            session_at: Instant::now(),
             #[cfg(test)]
             outbox: Default::default(),
         }
@@ -282,6 +294,88 @@ impl Engine {
         if let (Some(n), Some(id)) = (&self.net, to) {
             n.send_to(id, m);
         }
+    }
+
+    /// Version du protocole de cet ordinateur (2+ : battements de cœur).
+    fn version_of(&self, id: Option<u64>) -> u16 {
+        id.and_then(|id| self.peers.iter().find(|p| p.id == id)).map(|p| p.version).unwrap_or(1)
+    }
+
+    /// Appelé régulièrement (≈ 0,4 s) : battement de cœur, confirmation du passage,
+    /// fin propre d'une session dont l'autre ne répond plus.
+    pub fn heartbeat(&mut self, b: &mut dyn Backend) {
+        const SILENCE: f32 = 5.0;
+        let heard = |e: &Engine, id: Option<u64>| -> Option<f32> {
+            let id = id?;
+            e.net.as_ref()?.last_data(id).map(|t| t.elapsed().as_secs_f32())
+        };
+        match self.mode {
+            Mode::Sending => {
+                self.send(Msg::Ping);
+                b.refresh_capture();
+                let v2 = self.version_of(self.target) >= 2;
+                let since_start = self.session_at.elapsed().as_secs_f32();
+                let last = heard(self, self.target);
+                if let Some(t0) = self.enter_at {
+                    let acked = last.is_some_and(|s| s < t0.elapsed().as_secs_f32());
+                    if acked {
+                        self.enter_at = None;
+                    } else if v2 && t0.elapsed().as_secs_f32() > 1.0 * (self.enter_tries as f32 + 1.0) && self.enter_tries < 3 {
+                        // "J'arrive" perdu ? On le renvoie.
+                        self.enter_tries += 1;
+                        config::log("passage non confirmé : nouvel envoi");
+                        self.send(Msg::Enter { edge: self.send_edge, frac: self.depart_frac });
+                    }
+                }
+                if v2 && since_start > SILENCE && last.is_none_or(|s| s > SILENCE) {
+                    config::log("l'ordinateur piloté ne répond plus : on reprend la souris");
+                    self.release_remote();
+                    self.send(Msg::Abort);
+                    self.stop_sending(b, None);
+                }
+            }
+            Mode::Receiving => {
+                self.send(Msg::Ping);
+                let v2 = self.version_of(self.controller) >= 2;
+                let since_start = self.session_at.elapsed().as_secs_f32();
+                if v2 && since_start > SILENCE && heard(self, self.controller).is_none_or(|s| s > SILENCE) {
+                    config::log("l'ordinateur qui pilote ne répond plus : fin du pilotage");
+                    self.end_receiving(b);
+                }
+            }
+            Mode::Idle => {}
+        }
+    }
+
+    /// Relâche chez l'ordinateur piloté tout ce qu'on y a enfoncé (touches, boutons).
+    pub fn release_remote(&mut self) {
+        if self.mode != Mode::Sending {
+            return;
+        }
+        let other_os = self.peers.iter().find(|p| Some(p.id) == self.target).map(|p| p.os).unwrap_or(Os::current());
+        for i in 0..256 {
+            if std::mem::take(&mut self.sent_keys[i]) {
+                let hid = i as u16;
+                let wire = if other_os != Os::current() { keymap::swap_ctrl_cmd(hid) } else { hid };
+                self.send(Msg::Key { hid: wire, down: false });
+            }
+        }
+        for m in std::mem::take(&mut self.remote_mods) {
+            self.send(Msg::Key { hid: m, down: false });
+        }
+        if let Some(c) = self.chord.take() {
+            self.send(Msg::Key { hid: c.out_key, down: false });
+            for m in c.out_mods {
+                self.send(Msg::Key { hid: m, down: false });
+            }
+        }
+        for i in 0..5 {
+            if std::mem::take(&mut self.sent_buttons[i]) {
+                self.send(Msg::Button { button: i as u8, down: false });
+            }
+        }
+        self.mods = 0;
+        self.gui_tap = false;
     }
 
     /// Message pour tous les ordinateurs connectés.
@@ -611,6 +705,9 @@ impl Engine {
         self.mode = Mode::Sending;
         b.set_capture(true);
         self.send(Msg::Enter { edge, frac: self.depart_frac });
+        self.enter_at = Some(Instant::now());
+        self.enter_tries = 0;
+        self.session_at = Instant::now();
         let at = self.anchor;
         self.start_anim(b, Fx::Pop, POP_SECS, edge, at);
         self.status_dirty = true;
@@ -649,6 +746,7 @@ impl Engine {
 
     fn end_receiving(&mut self, b: &mut dyn Backend) {
         self.release_all(b);
+        b.keep_awake(false);
         self.mode = Mode::Idle;
         self.controller = None;
         self.pressure.reset();
@@ -695,8 +793,16 @@ impl Engine {
                 self.status_dirty = true;
                 let present = |id: Option<u64>| id.is_some_and(|id| self.peers.iter().any(|p| p.id == id));
                 match self.mode {
-                    Mode::Sending if !present(self.target) => self.stop_sending(b, None),
-                    Mode::Receiving if !present(self.controller) => self.end_receiving(b),
+                    Mode::Sending if !present(self.target) => {
+                        // Au cas où il nous entend encore : qu'il relâche tout.
+                        self.release_remote();
+                        self.send(Msg::Abort);
+                        self.stop_sending(b, None);
+                    }
+                    Mode::Receiving if !present(self.controller) => {
+                        self.send(Msg::Abort);
+                        self.end_receiving(b);
+                    }
                     Mode::Idle if !self.push_edge.is_some_and(|e| self.peer_at(e).is_some()) => self.pressure.reset(),
                     _ => {}
                 }
@@ -721,6 +827,8 @@ impl Engine {
                 }
                 self.release_all(b);
                 self.controller = Some(from);
+                self.session_at = Instant::now();
+                b.keep_awake(true);
                 // L'autre est sorti par son bord `edge` : on entre par le bord opposé.
                 self.return_edge = edge.opposite();
                 let d = b.desktop();
@@ -734,6 +842,8 @@ impl Engine {
                 let re = self.return_edge;
                 self.start_anim(b, Fx::Enter, ENTER_SECS, re, at);
                 self.status_dirty = true;
+                // Accusé de réception : "je suis bien piloté".
+                self.send(Msg::Ping);
             }
             Msg::Leave { frac } if self.target == Some(from) => self.stop_sending(b, Some(frac)),
             Msg::Leave { .. } => {}
@@ -774,6 +884,7 @@ impl Engine {
             }
             // Traités par app::Runtime::on_net.
             Msg::Clipboard(_) | Msg::Lock | Msg::Sleep | Msg::Enabled(_) | Msg::OpenUrl(_) | Msg::Introduce { .. } => {}
+            Msg::Ping | Msg::Forget { .. } => {}
         }
     }
 }
@@ -826,7 +937,7 @@ mod tests {
     }
 
     fn peer(id: u64, edge: Edge) -> PeerInfo {
-        PeerInfo { id, name: format!("p{id}"), os: Os::current(), edge: Some(edge), code: None, same_code: false }
+        PeerInfo { id, name: format!("p{id}"), os: Os::current(), edge: Some(edge), version: 2, code: None, same_code: false }
     }
 
     /// Pousse contre le bord jusqu'au passage (au plus 2 s).
@@ -906,7 +1017,7 @@ mod tests {
         let mut e = Engine::new(cfg);
         let mut b = Fake { cur: (500, 400), captured: false };
         let other = if Os::current() == Os::Mac { Os::Windows } else { Os::Mac };
-        e.on_net(&mut b, NetEvent::Peers(vec![PeerInfo { id: 7, name: "x".into(), os: other, edge: Some(Edge::Right), code: None, same_code: false }]));
+        e.on_net(&mut b, NetEvent::Peers(vec![PeerInfo { id: 7, name: "x".into(), os: other, edge: Some(Edge::Right), version: 2, code: None, same_code: false }]));
         e.mode = Mode::Sending;
         e.target = Some(7);
         let (alt, gui) = (0xE2u16, 0xE3u16);
@@ -948,6 +1059,29 @@ mod tests {
             e.on_captured_key(&mut b, gui, true);
             e.on_captured_key(&mut b, gui, false);
             assert_eq!(keys_sent(&e), vec![(ctrl, true), (ctrl, false)]);
+        }
+    }
+
+    #[test]
+    fn silent_session_ends_cleanly_but_old_peers_are_spared() {
+        for (version, should_end) in [(2u16, true), (1, false)] {
+            let mut e = Engine::new(Config::load());
+            let mut b = Fake { cur: (500, 400), captured: true };
+            let mut p = peer(7, Edge::Right);
+            p.version = version;
+            e.on_net(&mut b, NetEvent::Peers(vec![p]));
+            e.mode = Mode::Sending;
+            e.target = Some(7);
+            e.sent_keys[0xE1] = true; // Maj enfoncée chez l'autre
+            e.session_at = Instant::now() - std::time::Duration::from_secs(6);
+            e.heartbeat(&mut b);
+            assert_eq!(e.mode() == Mode::Idle, should_end, "version {version}");
+            if should_end {
+                let out = e.outbox.borrow();
+                assert!(out.contains(&Msg::Key { hid: 0xE1, down: false }), "Maj relâchée chez l'autre");
+                assert!(out.contains(&Msg::Abort));
+                assert!(!b.captured, "capture rendue");
+            }
         }
     }
 }

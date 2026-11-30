@@ -9,7 +9,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const BEACON_EVERY: Duration = Duration::from_secs(1);
-const PEER_TIMEOUT: Duration = Duration::from_millis(3500);
+/// Sans nouvelles (annonces ou messages) depuis ce délai : l'ordinateur est parti.
+/// Large : le Wi-Fi perd parfois plusieurs annonces de suite (économie d'énergie, borne).
+const PEER_TIMEOUT: Duration = Duration::from_secs(8);
 
 /// Un ordinateur appairé et connecté.
 #[derive(Clone, Debug, PartialEq)]
@@ -19,6 +21,8 @@ pub struct PeerInfo {
     pub os: Os,
     /// Bord de notre écran derrière lequel il se trouve (None : inconnu).
     pub edge: Option<Edge>,
+    /// Version du protocole (2+ : envoie des battements de cœur).
+    pub version: u16,
     /// Son code, si on le connaît (sinon c'est lui qui connaît le nôtre).
     pub code: Option<String>,
     /// Il a le même code que nous (appairage des toutes premières versions).
@@ -65,6 +69,10 @@ struct Remote {
     msg_tag: Option<[u8; 8]>,
     /// Anti-rejeu de sa session en cours.
     last_rx: Option<Replay>,
+    /// Sessions précédentes (sels) : leurs paquets rejoués sont refusés.
+    old_salts: Vec<[u8; 4]>,
+    /// Dernier message chiffré reçu de lui.
+    last_data: Option<Instant>,
 }
 
 /// Anti-rejeu à fenêtre glissante : un compteur déjà vu ou trop ancien est refusé,
@@ -171,7 +179,15 @@ impl Shared {
         // Inconnu de notre côté : il nous a placé derrière son bord `beacon.edge`.
         let edge = key.map(|k| k.edge).or_else(|| self.paired(r).then(|| r.beacon.edge.opposite()));
         let same_code = r.beacon.tag == self.keys.own_tag;
-        PeerInfo { id: r.beacon.id, name: r.beacon.name.clone(), os: r.beacon.os, edge, code: key.map(|k| k.code.clone()), same_code }
+        PeerInfo {
+            id: r.beacon.id,
+            name: r.beacon.name.clone(),
+            os: r.beacon.os,
+            edge,
+            version: r.beacon.version,
+            code: key.map(|k| k.code.clone()),
+            same_code,
+        }
     }
 
     fn peers_info(&self) -> Vec<PeerInfo> {
@@ -246,6 +262,10 @@ impl Net {
         s.me = beacon_for(cfg);
         s.keys = Keys::new(cfg);
         s.manual = cfg.peer_addr();
+        // Codes changés (ordinateur oublié…) : on oublie aussi qui nous écrivait avec quelle clé.
+        for r in s.remotes.iter_mut() {
+            r.msg_tag = None;
+        }
     }
 
     /// Ordinateurs avec Traverse vus sur le réseau.
@@ -317,6 +337,11 @@ impl Net {
             let (id, plain) = s.keys.open_bulk(buf)?;
             (id != s.me.id).then_some(plain)
         }
+    }
+
+    /// Dernier message chiffré reçu de cet ordinateur.
+    pub fn last_data(&self, id: u64) -> Option<Instant> {
+        self.shared.lock().unwrap().remotes.iter().find(|r| r.beacon.id == id).and_then(|r| r.last_data)
     }
 
     /// Message pour un ordinateur appairé précis.
@@ -430,7 +455,15 @@ fn run(sock: UdpSocket, shared: Arc<Mutex<Shared>>, notify: impl Fn(NetEvent)) {
                         r.addr = from;
                         r.last_seen = Instant::now();
                     }
-                    None => s.remotes.push(Remote { beacon: b, addr: from, last_seen: Instant::now(), msg_tag: None, last_rx: None }),
+                    None => s.remotes.push(Remote {
+                        beacon: b,
+                        addr: from,
+                        last_seen: Instant::now(),
+                        msg_tag: None,
+                        last_rx: None,
+                        old_salts: Vec::new(),
+                        last_data: None,
+                    }),
                 },
                 Some((Packet::Data { id, salt, counter, msg: m }, key_tag)) if id != s.me.id => {
                     // Message déchiffré avec une de nos clés = appareil appairé, même si on n'a
@@ -439,7 +472,15 @@ fn run(sock: UdpSocket, shared: Arc<Mutex<Shared>>, notify: impl Fn(NetEvent)) {
                         config::log(&format!("appareil appairé connu par ses messages ({from})"));
                         let edge = Edge::Right;
                         let beacon = Beacon { id, version: PROTO_VERSION, os: Os::Linux, edge, tag: [0; 8], name: "Autre appareil".into() };
-                        s.remotes.push(Remote { beacon, addr: from, last_seen: Instant::now(), msg_tag: None, last_rx: None });
+                        s.remotes.push(Remote {
+                            beacon,
+                            addr: from,
+                            last_seen: Instant::now(),
+                            msg_tag: None,
+                            last_rx: None,
+                            old_salts: Vec::new(),
+                            last_data: None,
+                        });
                     }
                     rx_count += 1;
                     if rx_count == 1 || rx_count % 2000 == 0 {
@@ -448,8 +489,17 @@ fn run(sock: UdpSocket, shared: Arc<Mutex<Shared>>, notify: impl Fn(NetEvent)) {
                     let r = s.remotes.iter_mut().find(|r| r.beacon.id == id).unwrap();
                     let fresh = match r.last_rx.as_mut() {
                         Some(x) if x.salt == salt => x.accept(counter),
-                        _ => {
+                        // Sel d'une session précédente : paquet rejoué, refusé.
+                        _ if r.old_salts.contains(&salt) => false,
+                        prev => {
                             // Nouvelle session de l'autre côté.
+                            if let Some(p) = prev {
+                                let old = p.salt;
+                                r.old_salts.push(old);
+                                if r.old_salts.len() > 64 {
+                                    r.old_salts.remove(0);
+                                }
+                            }
                             r.last_rx = Some(Replay::new(salt, counter));
                             true
                         }
@@ -457,6 +507,7 @@ fn run(sock: UdpSocket, shared: Arc<Mutex<Shared>>, notify: impl Fn(NetEvent)) {
                     if fresh {
                         r.msg_tag = Some(key_tag);
                         r.last_seen = Instant::now();
+                        r.last_data = Some(Instant::now());
                         r.addr = from;
                         events.push(NetEvent::Msg(id, m));
                     }
