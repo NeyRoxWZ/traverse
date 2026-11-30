@@ -17,5 +17,8 @@ $dist = Join-Path $env:TEMP "traverse-dist-$tag"
 Remove-Item -Recurse -Force $dist -ErrorAction SilentlyContinue
 gh release download $tag --repo NeyRoxWZ/traverse --dir $dist
 $files = Get-ChildItem -Recurse -File $dist | ForEach-Object { $_.FullName }
+$need = "Traverse-windows-x64.exe", "Traverse-windows-x64.exe.sha256", "Traverse-macos-arm64.zip", "Traverse-macos-arm64.zip.sha256"
+$missing = $need | Where-Object { -not (Test-Path (Join-Path $dist $_)) }
+if ($missing) { throw "Fichiers manquants : $($missing -join ", ")" }
 gh release create $tag @files --repo $public --title "Traverse $tag" --notes "Traverse $tag"
 Write-Host "Publié : https://github.com/$public/releases/tag/$tag"
