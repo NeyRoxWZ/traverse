@@ -10,7 +10,7 @@ use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-pub const REPO: &str = "NeyRoxWZ/traverse-releases";
+pub const REPO: &str = "NeyRoxWZ/traverse";
 const CHECK_EVERY: Duration = Duration::from_secs(6 * 3600);
 static RUNNING: AtomicBool = AtomicBool::new(false);
 

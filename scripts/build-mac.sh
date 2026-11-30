@@ -56,8 +56,9 @@ echo "Installé dans /Applications."
 
 if [ "${1:-}" = "--publish" ]; then
   TAG="v$VERSION"
-  gh release view "$TAG" -R NeyRoxWZ/traverse-releases >/dev/null 2>&1 \
-    || gh release create "$TAG" -R NeyRoxWZ/traverse-releases --title "Traverse $TAG" --notes "Traverse $TAG"
-  gh release upload "$TAG" dist/Traverse-macos-arm64.zip dist/Traverse-macos-arm64.zip.sha256 dist/Traverse-macos.dmg -R NeyRoxWZ/traverse-releases --clobber
+  REPO=NeyRoxWZ/traverse
+  gh release view "$TAG" -R "$REPO" >/dev/null 2>&1 \
+    || gh release create "$TAG" -R "$REPO" --title "Traverse $TAG" --notes "Traverse $TAG"
+  gh release upload "$TAG" dist/Traverse-macos-arm64.zip dist/Traverse-macos-arm64.zip.sha256 dist/Traverse-macos.dmg -R "$REPO" --clobber
   echo "Publié : $TAG"
 fi

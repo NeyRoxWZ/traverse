@@ -45,7 +45,7 @@ des macros SwiftUI : pas de `@State` dans `mac-settings/Settings.swift` (tout pa
 ### Certificat de signature (une seule fois)
 
 Pour que macOS garde l'autorisation Accessibilité entre les versions, signer toujours avec le même certificat.
-Il est sur le PC Windows dans `C:\Users\masso\Desktop\Traverse\.signing\` (`cert.p12` + `password.txt`).
+Il est dans le dossier `.signing/` du projet (hors git) : `cert.p12` + `password.txt`. Depuis le 30/11/2026, celui utilisé est celui créé sur le Mac.
 Le copier sur le Mac (AirDrop, clé USB) puis :
 
 ```bash
