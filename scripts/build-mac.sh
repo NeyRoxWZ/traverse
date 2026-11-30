@@ -1,7 +1,7 @@
 #!/bin/bash
 # Compile Traverse (universel : Apple Silicon + Intel), crée Traverse.app, le .dmg, et l'installe.
 #   ./scripts/build-mac.sh            → installe dans /Applications
-#   ./scripts/build-mac.sh --publish  → installe + publie la version dans traverse-releases
+#   ./scripts/build-mac.sh --publish  → installe + publie la version (Mac + Windows ensemble) dans NeyRoxWZ/traverse
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

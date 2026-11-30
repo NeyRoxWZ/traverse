@@ -13,7 +13,7 @@ cd ~/Traverse
 ## Installer l'appli (version publiée)
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/NeyRoxWZ/traverse-releases/main/install.sh | bash
+# Télécharger Traverse-macos.dmg depuis https://github.com/NeyRoxWZ/traverse/releases/latest
 ```
 
 Puis Réglages Système › Confidentialité et sécurité › **Accessibilité** : activer Traverse. Accepter « réseau local ».
@@ -60,7 +60,7 @@ Sans lui, le script signe en ad-hoc : ça marche, mais il faut ré-autoriser l'A
 xcode-select --install                                   # outils Apple (swiftc, codesign)
 curl https://sh.rustup.rs -sSf | sh -s -- -y && source ~/.cargo/env
 ./scripts/build-mac.sh            # compile, crée Traverse.app, l'installe dans /Applications
-./scripts/build-mac.sh --publish  # idem + publie dans traverse-releases (nécessite gh)
+./scripts/build-mac.sh --publish  # idem + publie dans NeyRoxWZ/traverse (nécessite gh)
 ```
 
 Le certificat de signature (`.signing/` sur le PC Windows, et secrets GitHub `MAC_CERT_P12` / `MAC_CERT_PASSWORD`) n'est pas dans git.
@@ -69,4 +69,4 @@ Sans lui, le script signe en « ad-hoc » : ça marche, mais il faut ré-autoris
 ## Publier une version
 
 Monter `version` dans `Cargo.toml`, commit, puis `./release.ps1` (PowerShell) — ou sur Mac : `git tag vX.Y.Z && git push origin main vX.Y.Z`,
-attendre la CI, puis `gh release download vX.Y.Z -R NeyRoxWZ/traverse -D dist && gh release create vX.Y.Z dist/* -R NeyRoxWZ/traverse-releases`.
+la CI met Windows en brouillon ; `./scripts/build-mac.sh --publish` sur le Mac ajoute le Mac et publie les deux ensemble.
