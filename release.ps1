@@ -15,7 +15,7 @@ gh run watch $run --exit-status
 
 $dist = Join-Path $env:TEMP "traverse-dist-$tag"
 Remove-Item -Recurse -Force $dist -ErrorAction SilentlyContinue
-gh run download $run --dir $dist
+gh release download $tag --repo NeyRoxWZ/traverse --dir $dist
 $files = Get-ChildItem -Recurse -File $dist | ForEach-Object { $_.FullName }
 gh release create $tag @files --repo $public --title "Traverse $tag" --notes "Traverse $tag"
 Write-Host "Publié : https://github.com/$public/releases/tag/$tag"
