@@ -37,6 +37,7 @@ func control(_ command: String, wantReply: Bool = false) -> String? {
 final class Model: ObservableObject {
     @Published var name = ""
     @Published var code = ""
+    @Published var pairCode = ""
     @Published var edge = "left"
     @Published var hold = 1.0
     @Published var theme = "system"
@@ -76,6 +77,7 @@ final class Model: ObservableObject {
         }
         name = values["name"] ?? ""
         code = values["code"] ?? ""
+        pairCode = values["pair"] ?? ""
         edge = values["edge"] ?? "left"
         hold = Double(values["hold"] ?? "1") ?? 1
         theme = values["theme"] ?? "system"
@@ -86,11 +88,12 @@ final class Model: ObservableObject {
     func save(_ message: String) {
         values["name"] = name
         values["code"] = code
+        values["pair"] = pairCode
         values["edge"] = edge
         values["hold"] = String(hold)
         values["theme"] = theme
         values["panic"] = "\(panicMods):\(panicKey)"
-        let order = ["id", "name", "code", "edge", "hold", "theme", "panic"]
+        let order = ["id", "name", "code", "pair", "edge", "hold", "theme", "panic"]
         let text = order.compactMap { k in values[k].map { "\(k)=\($0)" } }.joined(separator: "\n") + "\n"
         try? FileManager.default.createDirectory(at: configURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? text.write(to: configURL, atomically: true, encoding: .utf8)
@@ -129,6 +132,19 @@ final class Model: ObservableObject {
         s.uppercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) }
     }
 
+    /// "1234abcd" → "1234-ABCD", 8 caractères max, tiret automatique.
+    static func formatInput(_ s: String) -> String {
+        let n = String(normalize(s).prefix(8))
+        guard n.count > 4 else { return n }
+        return String(n.prefix(4)) + "-" + String(n.dropFirst(4))
+    }
+
+    func forget() {
+        pairCode = ""
+        pairMessage = ""
+        save("Appareil oublié")
+    }
+
     static func display(_ s: String) -> String {
         let n = normalize(s)
         guard n.count == 8 else { return n }
@@ -137,13 +153,13 @@ final class Model: ObservableObject {
 
     func pair() {
         let c = Model.normalize(otherCode)
-        if c.count < 4 {
-            pairError = true; pairMessage = "Erreur : code trop court."
+        if c.count != 8 {
+            pairError = true; pairMessage = "Erreur : le code fait 8 caractères (ex. ABCD-EFGH)."
         } else if c == Model.normalize(code) {
             pairError = true
             pairMessage = "Erreur : c'est le code de cet appareil. Tape celui affiché sur l'autre ordinateur."
         } else {
-            code = Model.display(c)
+            pairCode = Model.display(c)
             otherCode = ""
             save("Code enregistré")
             pairError = false; pairMessage = "Code enregistré : connexion en cours…"
@@ -406,7 +422,7 @@ struct ContentView: View {
             Section {
                 LabeledContent {
                     HStack {
-                        TextField("", text: $m.otherCode, prompt: Text("ABCD-EFGH"))
+                        TextField("", text: Binding(get: { m.otherCode }, set: { m.otherCode = Model.formatInput($0); m.pairMessage = "" }), prompt: Text("ABCD-EFGH"))
                             .font(.system(.body, design: .monospaced))
                             .frame(width: 130)
                             .onSubmit { m.pair() }
@@ -416,9 +432,17 @@ struct ContentView: View {
                 } label: {
                     Text("Code de l'autre appareil")
                     if m.pairMessage.isEmpty {
-                        Text("Affiché dans ses réglages, onglet Appareils.")
+                        Text(m.pairCode.isEmpty ? "Affiché dans ses réglages, onglet Appareils." : "Enregistré : \(Model.display(m.pairCode))")
                     } else {
                         Text(m.pairMessage).foregroundStyle(m.pairError ? Color.red : Color.secondary)
+                    }
+                }
+                if !m.pairCode.isEmpty {
+                    LabeledContent {
+                        Button("Oublier") { m.forget() }
+                    } label: {
+                        Text("Oublier l'autre appareil")
+                        Text("Il faudra retaper son code pour le reconnecter.")
                     }
                 }
             }

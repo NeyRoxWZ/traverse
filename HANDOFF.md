@@ -32,7 +32,25 @@ Puis Réglages Système › Confidentialité et sécurité › **Accessibilité*
 4. Le curseur se cache bien pendant le pilotage (`SetsCursorInBackground`).
 5. Le sens de la molette (défilement naturel).
 
-## Compiler soi-même sur le Mac (si GitHub n'a pas de Mac disponible)
+## Compiler la version Mac (c'est le Mac qui s'en charge)
+
+GitHub ne compile plus que Windows (ses Mac sont trop souvent saturés). À chaque version :
+1. Sur le PC (ou n'importe où) : `.\release.ps1` publie la version Windows.
+2. Sur le Mac : `git pull && ./scripts/build-mac.sh --publish` ajoute la version Mac à la même release.
+
+### Certificat de signature (une seule fois)
+
+Pour que macOS garde l'autorisation Accessibilité entre les versions, signer toujours avec le même certificat.
+Il est sur le PC Windows dans `C:\Users\masso\Desktop\Traverse\.signing\` (`cert.p12` + `password.txt`).
+Le copier sur le Mac (AirDrop, clé USB) puis :
+
+```bash
+security import cert.p12 -k ~/Library/Keychains/login.keychain-db -P "$(cat password.txt)" -T /usr/bin/codesign
+```
+
+Sans lui, le script signe en ad-hoc : ça marche, mais il faut ré-autoriser l'Accessibilité après chaque compilation.
+
+### Installer les outils (une seule fois)
 
 ```bash
 xcode-select --install                                   # outils Apple (swiftc, codesign)

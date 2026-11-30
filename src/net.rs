@@ -30,9 +30,46 @@ struct Peer {
     last_rx: Option<([u8; 4], u64)>,
 }
 
+/// Clés : le code de cet appareil, et éventuellement celui de l'autre appareil.
+/// Deux appareils sont appairés si l'un connaît le code de l'autre.
+struct Keys {
+    own: Cipher,
+    own_tag: [u8; 8],
+    pair: Option<(Cipher, [u8; 8])>,
+}
+
+impl Keys {
+    fn new(cfg: &Config) -> Keys {
+        let pair = (proto::normalize_code(&cfg.pair_code).len() >= 4)
+            .then(|| (Cipher::new(&cfg.pair_code), proto::code_tag(&cfg.pair_code)));
+        Keys { own: Cipher::new(&cfg.code), own_tag: proto::code_tag(&cfg.code), pair }
+    }
+    /// Tag annoncé : celui du code de l'autre si on l'a saisi, sinon le nôtre.
+    fn advertised(&self) -> [u8; 8] {
+        self.pair.as_ref().map(|p| p.1).unwrap_or(self.own_tag)
+    }
+    fn knows(&self, tag: &[u8; 8]) -> bool {
+        *tag == self.own_tag || self.pair.as_ref().is_some_and(|p| p.1 == *tag)
+    }
+    fn cipher_for(&self, tag: &[u8; 8]) -> &Cipher {
+        match &self.pair {
+            Some((c, t)) if t == tag => c,
+            _ => &self.own,
+        }
+    }
+    /// Déchiffre avec l'une ou l'autre clé ; renvoie aussi le tag de la clé utilisée.
+    fn decode(&self, buf: &[u8]) -> Option<(Packet, [u8; 8])> {
+        if let Some(p) = proto::decode(buf, Some(&self.own)) {
+            return Some((p, self.own_tag));
+        }
+        let (c, t) = self.pair.as_ref()?;
+        proto::decode(buf, Some(c)).map(|p| (p, *t))
+    }
+}
+
 struct Shared {
     me: Beacon,
-    cipher: Cipher,
+    keys: Keys,
     peer: Option<Peer>,
     salt: [u8; 4],
     counter: u64,
@@ -40,7 +77,7 @@ struct Shared {
 
 impl Shared {
     fn paired(&self, b: &Beacon) -> bool {
-        b.tag == self.me.tag
+        self.keys.knows(&b.tag)
     }
     fn peer_info(&self) -> Option<PeerInfo> {
         self.peer.as_ref().map(|p| PeerInfo { name: p.beacon.name.clone(), os: p.beacon.os, paired: self.paired(&p.beacon) })
@@ -58,7 +95,7 @@ fn beacon_for(cfg: &Config) -> Beacon {
         version: PROTO_VERSION,
         os: Os::current(),
         edge: cfg.edge,
-        tag: proto::code_tag(&cfg.code),
+        tag: Keys::new(cfg).advertised(),
         name: cfg.name.clone(),
     }
 }
@@ -71,7 +108,7 @@ impl Net {
         sock.set_read_timeout(Some(Duration::from_millis(250)))?;
         let shared = Arc::new(Mutex::new(Shared {
             me: beacon_for(cfg),
-            cipher: Cipher::new(&cfg.code),
+            keys: Keys::new(cfg),
             peer: None,
             salt: config::random_bytes::<4>(),
             counter: 0,
@@ -84,10 +121,11 @@ impl Net {
 
     pub fn update_identity(&self, cfg: &Config) {
         let mut s = self.shared.lock().unwrap();
-        let code_changed = s.me.tag != proto::code_tag(&cfg.code);
+        let new = Keys::new(cfg);
+        let code_changed = new.own_tag != s.keys.own_tag || new.pair.as_ref().map(|p| p.1) != s.keys.pair.as_ref().map(|p| p.1);
         s.me = beacon_for(cfg);
+        s.keys = new;
         if code_changed {
-            s.cipher = Cipher::new(&cfg.code);
             if let Some(p) = s.peer.as_mut() {
                 p.last_rx = None;
             }
@@ -101,9 +139,10 @@ impl Net {
             if !s.paired(&p.beacon) {
                 return;
             }
-            let addr = p.addr;
+            let (addr, tag) = (p.addr, p.beacon.tag);
             s.counter += 1;
-            (proto::encode_data(&s.cipher, s.me.id, s.salt, s.counter, &msg), addr)
+            let cipher = s.keys.cipher_for(&tag);
+            (proto::encode_data(cipher, s.me.id, s.salt, s.counter, &msg), addr)
         };
         let _ = self.sock.send_to(&pkt, addr);
         if msg.critical() {
@@ -145,8 +184,12 @@ fn run(sock: UdpSocket, shared: Arc<Mutex<Shared>>, notify: impl Fn(NetEvent)) {
         let mut msg = None;
         if let Ok((n, from)) = sock.recv_from(&mut buf) {
             let mut s = shared.lock().unwrap();
-            match proto::decode(&buf[..n], Some(&s.cipher)) {
-                Some(Packet::Beacon(b)) if b.id != s.me.id => {
+            let decoded = proto::decode(&buf[..n], None)
+                .filter(|p| matches!(p, Packet::Beacon(_)))
+                .map(|p| (p, [0u8; 8]))
+                .or_else(|| s.keys.decode(&buf[..n]));
+            match decoded {
+                Some((Packet::Beacon(b), _)) if b.id != s.me.id => {
                     let paired = s.paired(&b);
                     let replace = match s.peer.as_ref() {
                         None => true,
@@ -159,12 +202,12 @@ fn run(sock: UdpSocket, shared: Arc<Mutex<Shared>>, notify: impl Fn(NetEvent)) {
                         s.peer = Some(Peer { beacon: b, addr: from, last_seen: Instant::now(), last_rx });
                     }
                 }
-                Some(Packet::Data { id, salt, counter, msg: m }) if id != s.me.id => {
+                Some((Packet::Data { id, salt, counter, msg: m }, key_tag)) if id != s.me.id => {
                     // Message déchiffré avec notre code = appareil appairé, même si on n'a
                     // jamais reçu ses annonces (broadcast bloqué dans un sens).
                     if s.peer.as_ref().is_none_or(|p| p.beacon.id != id && !s.paired(&p.beacon)) {
                         config::log(&format!("appareil appairé connu par ses messages ({from})"));
-                        let tag = s.me.tag;
+                        let tag = key_tag;
                         let edge = s.me.edge.opposite();
                         s.peer = Some(Peer {
                             beacon: Beacon { id, version: PROTO_VERSION, os: Os::Linux, edge, tag, name: "Autre appareil".into() },

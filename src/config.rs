@@ -9,6 +9,8 @@ pub struct Config {
     pub id: u64,
     pub name: String,
     pub code: String,
+    /// Code de l'autre appareil (vide = pas encore appairé depuis ici).
+    pub pair_code: String,
     pub edge: Edge,
     pub hold: f32,
     /// Apparence des réglages : system | light | dark.
@@ -88,6 +90,7 @@ impl Config {
             id: u64::from_le_bytes(random_bytes::<8>()),
             name: hostname(),
             code: new_code(),
+            pair_code: String::new(),
             edge: default_edge,
             hold: 1.0,
             theme: "system".into(),
@@ -108,6 +111,7 @@ impl Config {
                     }
                     "name" if !v.is_empty() => c.name = v.into(),
                     "code" if !v.is_empty() => c.code = v.into(),
+                    "pair" => c.pair_code = v.into(),
                     "edge" => c.edge = Edge::parse(v).unwrap_or(c.edge),
                     "hold" => c.hold = v.parse().unwrap_or(c.hold),
                     "panic" => {
@@ -141,8 +145,8 @@ impl Config {
             Edge::Bottom => "bottom",
         };
         let text = format!(
-            "id={}\nname={}\ncode={}\nedge={}\nhold={}\ntheme={}\npanic={}:{}\n",
-            self.id, self.name, self.code, edge, self.hold, self.theme, self.panic_mods, self.panic_key
+            "id={}\nname={}\ncode={}\npair={}\nedge={}\nhold={}\ntheme={}\npanic={}:{}\n",
+            self.id, self.name, self.code, self.pair_code, edge, self.hold, self.theme, self.panic_mods, self.panic_key
         );
         let _ = std::fs::write(path(), text);
     }

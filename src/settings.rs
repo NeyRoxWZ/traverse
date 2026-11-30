@@ -258,6 +258,25 @@ fn slider(ui: &mut Ui, p: &Pal, value: &mut f32, min: f32, max: f32, width: f32)
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
+/// "1234abcd" → "1234-ABCD" ; ignore les caractères non alphanumériques, 8 max.
+fn format_code_input(s: &str) -> String {
+    let n: String = normalize_code(s).chars().take(8).collect();
+    if n.len() > 4 {
+        format!("{}-{}", &n[..4], &n[4..])
+    } else {
+        n
+    }
+}
+
+/// Place le curseur du champ en fin de texte (après reformatage).
+fn set_cursor_end(ui: &Ui, id: egui::Id, len: usize) {
+    if let Some(mut state) = egui::TextEdit::load_state(ui.ctx(), id) {
+        let c = egui::text::CCursor::new(len);
+        state.cursor.set_char_range(Some(egui::text::CCursorRange::one(c)));
+        state.store(ui.ctx(), id);
+    }
+}
+
 fn secs(v: f32) -> String {
     format!("{v:.1} s").replace('.', ",")
 }
@@ -587,28 +606,52 @@ impl Settings {
                 });
                 card(ui, p, |ui| {
                     let mut pair = false;
-                    let (sub, color) = match &self.pair_msg {
-                        Some((m, true)) => (m.as_str(), RED),
-                        Some((m, false)) => (m.as_str(), p.sub),
-                        None => ("Affiché dans ses réglages, onglet Appareils.", p.sub),
+                    let paired_with = display_code(&self.cfg.pair_code);
+                    let default_sub = if paired_with.is_empty() {
+                        "Affiché dans ses réglages, onglet Appareils.".to_string()
+                    } else {
+                        format!("Enregistré : {paired_with}")
                     };
-                    row_colored(ui, p, "Code de l'autre appareil", Some(sub), color, |ui| {
+                    let (sub, color) = match &self.pair_msg {
+                        Some((m, true)) => (m.clone(), RED),
+                        Some((m, false)) => (m.clone(), p.sub),
+                        None => (default_sub, p.sub),
+                    };
+                    row_colored(ui, p, "Code de l'autre appareil", Some(&sub), color, |ui| {
                         pair = button(ui, p, "Appairer", true).clicked();
                         let r = field(ui, p, &mut self.other, 140.0, "ABCD-EFGH", true);
+                        if r.changed() {
+                            // Majuscules, 8 caractères max, tiret automatique après le 4e.
+                            self.other = format_code_input(&self.other);
+                            set_cursor_end(ui, r.id, self.other.chars().count());
+                            self.pair_msg = None;
+                        }
                         pair |= r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                     });
                     if pair {
                         let code = normalize_code(&self.other);
-                        self.pair_msg = Some(if code.len() < 4 {
-                            ("Erreur : code trop court.".into(), true)
+                        self.pair_msg = Some(if code.len() != 8 {
+                            ("Erreur : le code fait 8 caractères (ex. ABCD-EFGH).".into(), true)
                         } else if code == normalize_code(&self.cfg.code) {
                             ("Erreur : c'est le code de cet appareil. Tape celui affiché sur l'autre ordinateur.".into(), true)
                         } else {
-                            self.cfg.code = display_code(&code);
+                            self.cfg.pair_code = display_code(&code);
                             self.other.clear();
                             self.save("Code enregistré");
                             ("Code enregistré : connexion en cours…".into(), false)
                         });
+                    }
+                    if !self.cfg.pair_code.is_empty() {
+                        separator(ui, p);
+                        let mut forget = false;
+                        row(ui, p, "Oublier l'autre appareil", Some("Il faudra retaper son code pour le reconnecter."), |ui| {
+                            forget = button(ui, p, "Oublier", false).clicked();
+                        });
+                        if forget {
+                            self.cfg.pair_code.clear();
+                            self.pair_msg = None;
+                            self.save("Appareil oublié");
+                        }
                     }
                 });
             }

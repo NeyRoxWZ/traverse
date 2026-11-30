@@ -31,7 +31,10 @@ jobs:
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes build 2>/dev/null || true
           for f in dist/*; do echo "envoi $f"; gh release upload "$GITHUB_REF_NAME" "$f" --repo "$GITHUB_REPOSITORY" --clobber; done
 
+  # Les Mac de GitHub sont souvent saturés : la version Mac se compile sur le Mac (scripts/build-mac.sh).
+  # Ce job ne tourne que sur demande manuelle.
   macos:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     timeout-minutes: 60
     steps:
