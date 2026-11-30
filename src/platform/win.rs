@@ -19,6 +19,7 @@ use std::sync::Mutex;
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::System::SystemInformation::GetTickCount64;
 use windows_sys::Win32::System::Registry::*;
 use windows_sys::Win32::System::Threading::CreateMutexW;
 use windows_sys::Win32::UI::HiDpi::*;
@@ -1202,27 +1203,34 @@ impl Backend for Win {
     }
 
     fn refresh_capture(&mut self) {
-        // Windows retire en silence un crochet qui a tardé à répondre (LowLevelHooksTimeout) :
-        // on les réinstalle régulièrement pendant le pilotage.
+        // Windows retire en silence un crochet qui a tardé à répondre (LowLevelHooksTimeout).
+        // On ne le réinstalle que s'il a vraiment disparu : la souris bouge (entrée brute)
+        // mais le crochet ne reçoit plus rien depuis un moment.
         if !self.capturing {
             return;
         }
         unsafe {
+            let now = GetTickCount64();
+            let raw = LAST_RAW_MS.load(Ordering::Relaxed);
+            let hook = LAST_HOOK_MS.load(Ordering::Relaxed);
+            let moving = now.saturating_sub(raw) < 300;
+            let hook_dead = raw.saturating_sub(hook) > 600;
+            if !(moving && hook_dead) {
+                return;
+            }
+            config::log("capture Windows perdue : réinstallée");
+            if !self.mouse_hook.is_null() {
+                UnhookWindowsHookEx(self.mouse_hook);
+            }
+            if !self.kb_hook.is_null() {
+                UnhookWindowsHookEx(self.kb_hook);
+            }
+            // Curseur remis au centre caché : sinon le premier mouvement serait un énorme saut.
+            SetCursorPos(self.center.x, self.center.y);
             let hinst = GetModuleHandleW(null());
-            let m = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), hinst, 0);
-            let k = SetWindowsHookExW(WH_KEYBOARD_LL, Some(kb_proc), hinst, 0);
-            if !m.is_null() {
-                if !self.mouse_hook.is_null() {
-                    UnhookWindowsHookEx(self.mouse_hook);
-                }
-                self.mouse_hook = m;
-            }
-            if !k.is_null() {
-                if !self.kb_hook.is_null() {
-                    UnhookWindowsHookEx(self.kb_hook);
-                }
-                self.kb_hook = k;
-            }
+            self.mouse_hook = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), hinst, 0);
+            self.kb_hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(kb_proc), hinst, 0);
+            LAST_HOOK_MS.store(now, Ordering::Relaxed);
         }
     }
 
@@ -1393,13 +1401,21 @@ unsafe extern "system" fn mouse_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESU
     if code == HC_ACTION as i32 {
         let ms = &*(lp as *const MSLLHOOKSTRUCT);
         if ms.flags & LLMHF_INJECTED == 0 {
+            LAST_HOOK_MS.store(GetTickCount64(), Ordering::Relaxed);
             let swallow = with_rt(|rt| {
                 let e = &mut rt.engine;
                 let x = (ms.mouseData >> 16) as u16;
                 let r = match wp as u32 {
                     WM_MOUSEMOVE => {
                         let c = rt.backend.center;
-                        e.on_captured_motion(ms.pt.x - c.x, ms.pt.y - c.y);
+                        let (dx, dy) = (ms.pt.x - c.x, ms.pt.y - c.y);
+                        if dx.abs() > MAX_STEP || dy.abs() > MAX_STEP {
+                            // Saut aberrant (curseur déplacé hors de Traverse, capture revenue) :
+                            // on recentre sans l'envoyer à l'autre ordinateur.
+                            SetCursorPos(c.x, c.y);
+                        } else {
+                            e.on_captured_motion(dx, dy);
+                        }
                         true
                     }
                     WM_LBUTTONDOWN => e.on_captured_button(0, true),
@@ -1460,6 +1476,7 @@ unsafe extern "system" fn main_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                 let m = raw.data.mouse;
                 // Bit 0 = mouvement absolu (tablette, bureau à distance) : ignoré.
                 if m.usFlags & 1 == 0 && (m.lLastX != 0 || m.lLastY != 0) {
+                    LAST_RAW_MS.store(GetTickCount64(), Ordering::Relaxed);
                     with_rt(|rt| {
                         if !rt.backend.capturing {
                             rt.on_local_motion(m.lLastX, m.lLastY);
@@ -1891,6 +1908,12 @@ mod dnd {
 }
 
 const DROP_STRIP: i32 = 6;
+
+/// Dernière entrée brute de la souris et dernier appel du crochet (ms, GetTickCount64).
+static LAST_RAW_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static LAST_HOOK_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// Au-delà, un déplacement entre deux évènements n'est pas un vrai mouvement de souris.
+const MAX_STEP: i32 = 400;
 const DROP_LEN: i32 = 400;
 
 /// Disposition de clavier de l'appli au premier plan.

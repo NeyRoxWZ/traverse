@@ -2,6 +2,9 @@
 
 All notable changes to Traverse. Versions follow [semantic versioning](https://semver.org).
 
+## 0.6.7
+- Fixed: when controlling another computer from Windows, the cursor could start jumping around after a while. The mouse capture is now re-installed only if Windows really dropped it, the hidden cursor is re-centred first, and absurd jumps are ignored instead of being sent.
+
 ## 0.6.5
 - **Never sleep** option (Settings › General): the computer no longer sleeps and the screen no longer turns off on its own.
 - Windows: Outlook attachments, files inside a ZIP and other "virtual" files can be dragged or copied to the other computer.
