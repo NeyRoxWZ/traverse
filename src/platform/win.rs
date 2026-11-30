@@ -131,7 +131,8 @@ fn ensure_installed() -> bool {
         return false;
     }
     if mutex_exists() {
-        message_box("Traverse est déjà lancé.\nSon icône est près de l'horloge, en bas à droite.");
+        // Déjà lancé : on ouvre simplement les réglages.
+        crate::ctl::request("open-settings");
         return true;
     }
     let _ = std::fs::create_dir_all(install_dir());
@@ -159,18 +160,29 @@ pub fn install_update(file: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Boîte de saisie du code d'appairage (bloquant, à appeler hors du thread principal).
-pub fn prompt_code() -> Option<String> {
-    use std::os::windows::process::CommandExt;
-    let script = "Add-Type -AssemblyName Microsoft.VisualBasic; \
-        [Microsoft.VisualBasic.Interaction]::InputBox('Tape le code affiché dans le menu Traverse de l''autre appareil :', 'Traverse — appairage', '')";
-    let out = std::process::Command::new("powershell")
-        .args(["-NoProfile", "-NonInteractive", "-Command", script])
-        .creation_flags(0x0800_0000)
-        .output()
-        .ok()?;
-    let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    (!s.is_empty()).then_some(s)
+/// Ouvre la fenêtre de réglages (processus séparé), ou la ramène devant si déjà ouverte.
+pub fn open_settings() {
+    open_settings_page(false);
+}
+
+fn open_settings_page(devices: bool) {
+    let title = wide(crate::settings::WINDOW_TITLE);
+    unsafe {
+        let h = FindWindowW(null(), title.as_ptr());
+        if !h.is_null() {
+            ShowWindow(h, SW_RESTORE);
+            SetForegroundWindow(h);
+            return;
+        }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        let mut cmd = std::process::Command::new(exe);
+        cmd.arg("--settings");
+        if devices {
+            cmd.arg("--devices");
+        }
+        let _ = cmd.spawn();
+    }
 }
 
 // ---------------------------------------------------------------- écran
@@ -572,9 +584,22 @@ unsafe extern "system" fn blank_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARA
 // ---------------------------------------------------------------- démarrage
 
 pub fn main() {
+    if std::env::args().any(|a| a == "--settings") {
+        let name = wide("Local\\TraverseSettings");
+        unsafe {
+            CreateMutexW(null(), 0, name.as_ptr());
+            if GetLastError() == ERROR_ALREADY_EXISTS {
+                open_settings();
+                return;
+            }
+        }
+        crate::settings::run();
+        return;
+    }
     if ensure_installed() {
         return;
     }
+    let first_run = !config::dir().join("config.txt").exists();
     let after_update = std::env::args().any(|a| a == "--after-update");
     unsafe {
         // Une seule instance. Après une mise à jour, on attend que l'ancienne se ferme.
@@ -588,7 +613,7 @@ pub fn main() {
             CloseHandle(h);
             tries += 1;
             if !after_update || tries > 50 {
-                message_box("Traverse est déjà lancé.\nSon icône est près de l'horloge, en bas à droite.");
+                crate::ctl::request("open-settings");
                 return;
             }
             std::thread::sleep(std::time::Duration::from_millis(200));
@@ -648,7 +673,7 @@ pub fn main() {
 
         let cfg = Config::load();
         config::log(&format!("démarrage v{} ({})", env!("CARGO_PKG_VERSION"), cfg.name));
-        let tray = match Tray::new(&cfg, autostart_enabled()) {
+        let tray = match Tray::new() {
             Ok(t) => Some(t),
             Err(e) => {
                 config::log(&format!("icône impossible : {e}"));
@@ -687,7 +712,11 @@ pub fn main() {
                 with_rt(|rt| rt.on_menu(e.id));
             });
         })));
+        crate::app::start_control();
         update::spawn_auto();
+        if first_run {
+            open_settings_page(true);
+        }
 
         let mut msg: MSG = zeroed();
         while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {

@@ -1,0 +1,652 @@
+#![allow(deprecated)]
+//! Fenêtre de réglages Windows (egui, 100 % Rust). Processus séparé lancé à la demande :
+//! ne consomme rien quand elle est fermée. Style sobre inspiré des Réglages d'Apple :
+//! catégories à gauche, cartes à droite, clair/sombre, ombres légères, pas d'animation.
+
+use crate::config::{self, display_code, Config};
+use crate::ctl::{self, Snapshot};
+use crate::detect::Edge;
+use crate::proto::normalize_code;
+use crate::ui::icon_rgba;
+use eframe::egui::{
+    self, Align, Align2, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Frame, Layout, Margin, Pos2,
+    Rect, Response, RichText, Sense, Shadow, Stroke, Ui, Vec2,
+};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+pub const WINDOW_TITLE: &str = "Réglages Traverse";
+
+#[derive(Clone, Copy, PartialEq)]
+enum Page {
+    General,
+    Devices,
+    Passage,
+    Update,
+    About,
+}
+
+impl Page {
+    const ALL: [Page; 5] = [Page::General, Page::Devices, Page::Passage, Page::Update, Page::About];
+
+    fn title(self) -> &'static str {
+        match self {
+            Page::General => "Général",
+            Page::Devices => "Appareils",
+            Page::Passage => "Passage",
+            Page::Update => "Mise à jour",
+            Page::About => "À propos",
+        }
+    }
+
+    fn tint(self) -> Color32 {
+        match self {
+            Page::General => Color32::from_rgb(142, 142, 147),
+            Page::Devices => Color32::from_rgb(10, 132, 255),
+            Page::Passage => Color32::from_rgb(52, 199, 89),
+            Page::Update => Color32::from_rgb(94, 92, 230),
+            Page::About => Color32::from_rgb(99, 99, 102),
+        }
+    }
+}
+
+/// Palette façon macOS.
+struct Pal {
+    dark: bool,
+    bg: Color32,
+    sidebar: Color32,
+    card: Color32,
+    text: Color32,
+    sub: Color32,
+    sep: Color32,
+    accent: Color32,
+    ctrl: Color32,
+    ctrl_sel: Color32,
+    hover: Color32,
+    field: Color32,
+}
+
+fn pal(dark: bool) -> Pal {
+    if dark {
+        Pal {
+            dark,
+            bg: Color32::from_rgb(30, 30, 30),
+            sidebar: Color32::from_rgb(40, 40, 42),
+            card: Color32::from_rgb(44, 44, 46),
+            text: Color32::from_rgb(242, 242, 247),
+            sub: Color32::from_rgb(152, 152, 157),
+            sep: Color32::from_rgb(58, 58, 60),
+            accent: Color32::from_rgb(10, 132, 255),
+            ctrl: Color32::from_rgb(58, 58, 60),
+            ctrl_sel: Color32::from_rgb(99, 99, 102),
+            hover: Color32::from_rgb(52, 52, 54),
+            field: Color32::from_rgb(30, 30, 30),
+        }
+    } else {
+        Pal {
+            dark,
+            bg: Color32::from_rgb(242, 242, 247),
+            sidebar: Color32::from_rgb(232, 232, 237),
+            card: Color32::WHITE,
+            text: Color32::from_rgb(29, 29, 31),
+            sub: Color32::from_rgb(110, 110, 115),
+            sep: Color32::from_rgb(229, 229, 234),
+            accent: Color32::from_rgb(0, 122, 255),
+            ctrl: Color32::from_rgb(227, 227, 232),
+            ctrl_sel: Color32::WHITE,
+            hover: Color32::from_rgb(220, 220, 226),
+            field: Color32::from_rgb(246, 246, 248),
+        }
+    }
+}
+
+fn semibold() -> FontFamily {
+    FontFamily::Name("semibold".into())
+}
+
+fn setup_fonts(ctx: &egui::Context) {
+    let mut fonts = FontDefinitions::default();
+    let windir = std::env::var("WINDIR").unwrap_or_else(|_| r"C:\Windows".into());
+    let mut regular = false;
+    if let Ok(b) = std::fs::read(format!(r"{windir}\Fonts\segoeui.ttf")) {
+        fonts.font_data.insert("segoe".into(), Arc::new(FontData::from_owned(b)));
+        fonts.families.entry(FontFamily::Proportional).or_default().insert(0, "segoe".into());
+        regular = true;
+    }
+    let mut sb = fonts.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
+    if let Ok(b) = std::fs::read(format!(r"{windir}\Fonts\seguisb.ttf")) {
+        fonts.font_data.insert("segoe-sb".into(), Arc::new(FontData::from_owned(b)));
+        sb.insert(0, "segoe-sb".into());
+    } else if regular {
+        // pas de semi-gras : on garde la police normale
+    }
+    fonts.families.insert(semibold(), sb);
+    ctx.set_fonts(fonts);
+}
+
+fn apply_style(ctx: &egui::Context, p: &Pal) {
+    let mut v = if p.dark { egui::Visuals::dark() } else { egui::Visuals::light() };
+    v.panel_fill = p.bg;
+    v.window_fill = p.bg;
+    v.extreme_bg_color = p.field;
+    v.override_text_color = Some(p.text);
+    v.selection.bg_fill = p.accent.gamma_multiply(0.35);
+    v.selection.stroke = Stroke::new(1.0, p.accent);
+    for w in [&mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.noninteractive] {
+        w.corner_radius = CornerRadius::same(6);
+    }
+    v.widgets.inactive.bg_stroke = Stroke::new(1.0, p.sep);
+    v.widgets.hovered.bg_stroke = Stroke::new(1.0, p.sub);
+    v.widgets.active.bg_stroke = Stroke::new(1.5, p.accent);
+    ctx.set_visuals(v);
+    ctx.global_style_mut(|s| {
+        s.spacing.item_spacing = Vec2::new(8.0, 6.0);
+        s.text_styles.insert(egui::TextStyle::Body, FontId::proportional(14.0));
+        s.text_styles.insert(egui::TextStyle::Button, FontId::proportional(13.5));
+        s.text_styles.insert(egui::TextStyle::Small, FontId::proportional(12.0));
+    });
+}
+
+// ---------------------------------------------------------------- icônes (dessinées, pas d'emoji)
+
+fn glyph(painter: &egui::Painter, r: Rect, page: Page, c: Color32) {
+    let s = Stroke::new(1.6, c);
+    let o = r.center();
+    let p = |x: f32, y: f32| Pos2::new(o.x + x, o.y + y);
+    match page {
+        Page::General => {
+            painter.circle_stroke(o, 3.0, s);
+            for i in 0..8 {
+                let a = i as f32 * std::f32::consts::TAU / 8.0;
+                painter.line_segment([p(a.cos() * 5.0, a.sin() * 5.0), p(a.cos() * 6.8, a.sin() * 6.8)], Stroke::new(2.0, c));
+            }
+        }
+        Page::Devices => {
+            painter.rect_stroke(Rect::from_min_max(p(-7.0, -5.5), p(3.0, 2.5)), 1.5, s, egui::StrokeKind::Middle);
+            painter.line_segment([p(-4.5, 5.5), p(0.5, 5.5)], s);
+            painter.rect_filled(Rect::from_min_max(p(4.0, -2.5), p(7.5, 5.5)), 1.0, c);
+        }
+        Page::Passage => {
+            painter.line_segment([p(3.5, -6.5), p(3.5, 6.5)], s);
+            painter.line_segment([p(-6.5, 0.0), p(6.5, 0.0)], s);
+            painter.line_segment([p(3.0, -3.5), p(6.5, 0.0)], s);
+            painter.line_segment([p(3.0, 3.5), p(6.5, 0.0)], s);
+        }
+        Page::Update => {
+            painter.line_segment([p(0.0, -6.5), p(0.0, 3.0)], s);
+            painter.line_segment([p(-3.5, -0.5), p(0.0, 3.0)], s);
+            painter.line_segment([p(3.5, -0.5), p(0.0, 3.0)], s);
+            painter.line_segment([p(-6.0, 6.0), p(6.0, 6.0)], s);
+        }
+        Page::About => {
+            painter.circle_stroke(o, 6.5, s);
+            painter.circle_filled(p(0.0, -3.0), 1.1, c);
+            painter.line_segment([p(0.0, -0.5), p(0.0, 3.8)], s);
+        }
+    }
+}
+
+// ---------------------------------------------------------------- petits composants
+
+fn text_size(ui: &Ui, text: &str, font: FontId) -> Vec2 {
+    ui.painter().layout_no_wrap(text.to_string(), font, Color32::WHITE).size()
+}
+
+fn card(ui: &mut Ui, p: &Pal, add: impl FnOnce(&mut Ui)) {
+    Frame::default()
+        .fill(p.card)
+        .corner_radius(10)
+        .stroke(Stroke::new(1.0, if p.dark { p.sep } else { Color32::from_rgb(232, 232, 236) }))
+        .shadow(Shadow { offset: [0, 1], blur: 4, spread: 0, color: Color32::from_black_alpha(if p.dark { 70 } else { 14 }) })
+        .inner_margin(Margin::symmetric(14, 2))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            add(ui);
+        });
+    ui.add_space(18.0);
+}
+
+fn separator(ui: &mut Ui, p: &Pal) {
+    let r = ui.available_rect_before_wrap();
+    ui.painter().hline(r.left()..=r.right() + 14.0, r.top(), Stroke::new(1.0, p.sep));
+}
+
+fn row(ui: &mut Ui, p: &Pal, label: &str, sub: Option<&str>, right: impl FnOnce(&mut Ui)) {
+    let w = ui.available_width();
+    let h = if sub.is_some() { 56.0 } else { 46.0 };
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(w, h), Sense::hover());
+    // Libellé (et sous-titre) centrés verticalement, dessinés directement.
+    let cy = rect.center().y;
+    let x = rect.left();
+    match sub {
+        Some(s) => {
+            ui.painter().text(Pos2::new(x, cy - 1.0), Align2::LEFT_BOTTOM, label, FontId::proportional(14.0), p.text);
+            ui.painter().text(Pos2::new(x, cy + 2.0), Align2::LEFT_TOP, s, FontId::proportional(12.0), p.sub);
+        }
+        None => {
+            ui.painter().text(Pos2::new(x, cy), Align2::LEFT_CENTER, label, FontId::proportional(14.0), p.text);
+        }
+    }
+    // Contrôle aligné à droite.
+    let right_rect = Rect::from_min_max(Pos2::new(rect.left() + w * 0.35, rect.top()), rect.max);
+    ui.scope_builder(egui::UiBuilder::new().max_rect(right_rect).layout(Layout::right_to_left(Align::Center)), right);
+}
+
+/// Champ de saisie façon macOS : fond doux, bordure fine, anneau bleu quand actif.
+fn field(ui: &mut Ui, p: &Pal, text: &mut String, width: f32, hint: &str, mono: bool) -> Response {
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 30.0), Sense::hover());
+    let id = egui::Id::new(("field", hint, width as i32));
+    let focused = ui.memory(|m| m.has_focus(id));
+    let painter = ui.painter().clone();
+    if focused {
+        painter.rect_filled(rect.expand(3.0), 9.5, p.accent.gamma_multiply(0.30));
+    }
+    painter.rect_filled(rect, 7.0, p.field);
+    let border = if focused { p.accent } else { p.sep };
+    painter.rect_stroke(rect, 7.0, Stroke::new(1.0, border), egui::StrokeKind::Inside);
+    let font = if mono { FontId::monospace(15.0) } else { FontId::proportional(14.0) };
+    let edit = egui::TextEdit::singleline(text)
+        .id(id)
+        .frame(egui::Frame::NONE)
+        .hint_text(RichText::new(hint).color(p.sub))
+        .font(font)
+        .text_color(p.text)
+        .vertical_align(Align::Center)
+        .desired_width(width - 20.0);
+    ui.put(rect.shrink2(Vec2::new(10.0, 4.0)), edit)
+}
+
+fn button(ui: &mut Ui, p: &Pal, text: &str, primary: bool) -> Response {
+    let font = FontId::proportional(13.5);
+    let size = text_size(ui, text, font.clone()) + Vec2::new(26.0, 12.0);
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(size.x, size.y.max(28.0)), Sense::click());
+    let fill = match (primary, resp.hovered()) {
+        (true, false) => p.accent,
+        (true, true) => p.accent.gamma_multiply(0.88),
+        (false, false) => p.ctrl,
+        (false, true) => p.hover,
+    };
+    ui.painter().rect_filled(rect, 7.0, fill);
+    let color = if primary { Color32::WHITE } else { p.text };
+    ui.painter().text(rect.center(), Align2::CENTER_CENTER, text, font, color);
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+fn toggle(ui: &mut Ui, p: &Pal, on: bool) -> bool {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(40.0, 24.0), Sense::click());
+    let painter = ui.painter();
+    painter.rect_filled(rect, 12.0, if on { p.accent } else { p.ctrl });
+    let x = if on { rect.right() - 12.0 } else { rect.left() + 12.0 };
+    let c = Pos2::new(x, rect.center().y);
+    painter.circle_filled(c + Vec2::new(0.0, 0.8), 10.0, Color32::from_black_alpha(40));
+    painter.circle_filled(c, 10.0, Color32::WHITE);
+    resp.clicked()
+}
+
+/// Contrôle segmenté façon macOS. Renvoie l'index cliqué.
+fn segmented(ui: &mut Ui, p: &Pal, labels: &[&str], selected: usize) -> Option<usize> {
+    let font = FontId::proportional(13.0);
+    let widths: Vec<f32> = labels.iter().map(|l| text_size(ui, l, font.clone()).x + 24.0).collect();
+    let total: f32 = widths.iter().sum::<f32>() + 4.0;
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(total, 28.0), Sense::hover());
+    ui.painter().rect_filled(rect, 7.0, p.ctrl);
+    let mut x = rect.left() + 2.0;
+    let mut clicked = None;
+    for (i, (label, w)) in labels.iter().zip(&widths).enumerate() {
+        let seg = Rect::from_min_size(Pos2::new(x, rect.top() + 2.0), Vec2::new(*w, 24.0));
+        let resp = ui.interact(seg, egui::Id::new(("seg", *label, i)), Sense::click());
+        if i == selected {
+            ui.painter().rect_filled(seg.translate(Vec2::new(0.0, 0.6)), 6.0, Color32::from_black_alpha(30));
+            ui.painter().rect_filled(seg, 6.0, p.ctrl_sel);
+        } else if resp.hovered() {
+            ui.painter().rect_filled(seg, 6.0, p.hover);
+        }
+        ui.painter().text(seg.center(), Align2::CENTER_CENTER, *label, font.clone(), p.text);
+        if resp.clicked() {
+            clicked = Some(i);
+        }
+        x += w;
+    }
+    clicked
+}
+
+// ---------------------------------------------------------------- application
+
+struct Settings {
+    cfg: Config,
+    page: Page,
+    other: String,
+    name: String,
+    status: Arc<Mutex<Option<Snapshot>>>,
+    flash: Option<(String, Instant)>,
+    last_dark: Option<bool>,
+}
+
+const HOLDS: [f32; 5] = [0.5, 1.0, 1.5, 2.0, 3.0];
+
+impl Settings {
+    fn save(&mut self, msg: &str) {
+        self.cfg.save();
+        ctl::request("reload");
+        self.flash = Some((msg.to_string(), Instant::now()));
+    }
+
+    fn sidebar(&mut self, ui: &mut Ui, p: &Pal) {
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            ui.add_space(6.0);
+            let (r, _) = ui.allocate_exact_size(Vec2::splat(22.0), Sense::hover());
+            ui.painter().circle_stroke(r.center(), 9.0, Stroke::new(2.0, p.accent));
+            ui.painter().line_segment([r.center() + Vec2::new(-3.0, -5.0), r.center() + Vec2::new(3.0, 0.0)], Stroke::new(2.0, p.accent));
+            ui.painter().line_segment([r.center() + Vec2::new(3.0, 0.0), r.center() + Vec2::new(-3.0, 5.0)], Stroke::new(2.0, p.accent));
+            ui.label(RichText::new("Traverse").family(semibold()).size(15.0));
+        });
+        ui.add_space(14.0);
+        for page in Page::ALL {
+            let w = ui.available_width();
+            let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 32.0), Sense::click());
+            let selected = self.page == page;
+            if selected {
+                ui.painter().rect_filled(rect, 7.0, p.accent);
+            } else if resp.hovered() {
+                ui.painter().rect_filled(rect, 7.0, p.hover);
+            }
+            let tile = Rect::from_center_size(Pos2::new(rect.left() + 18.0, rect.center().y), Vec2::splat(22.0));
+            ui.painter().rect_filled(tile, 5.5, page.tint());
+            glyph(ui.painter(), tile, page, Color32::WHITE);
+            let color = if selected { Color32::WHITE } else { p.text };
+            ui.painter().text(
+                Pos2::new(rect.left() + 38.0, rect.center().y),
+                Align2::LEFT_CENTER,
+                page.title(),
+                FontId::proportional(14.0),
+                color,
+            );
+            if resp.clicked() {
+                self.page = page;
+            }
+            ui.add_space(2.0);
+        }
+    }
+
+    fn content(&mut self, ui: &mut Ui, p: &Pal, st: &Option<Snapshot>) {
+        ui.label(RichText::new(self.page.title()).family(semibold()).size(22.0));
+        ui.add_space(14.0);
+
+        if st.is_none() {
+            card(ui, p, |ui| {
+                row(ui, p, "Traverse n'est pas lancé", Some("Le partage souris/clavier est arrêté."), |ui| {
+                    if button(ui, p, "Lancer", true).clicked() {
+                        if let Ok(exe) = std::env::current_exe() {
+                            let _ = std::process::Command::new(exe).spawn();
+                        }
+                    }
+                });
+            });
+        }
+        let st = st.clone().unwrap_or_default();
+
+        match self.page {
+            Page::General => {
+                card(ui, p, |ui| {
+                    let current = match self.cfg.theme.as_str() {
+                        "light" => 1,
+                        "dark" => 2,
+                        _ => 0,
+                    };
+                    let mut chosen = None;
+                    row(ui, p, "Apparence", None, |ui| chosen = segmented(ui, p, &["Système", "Clair", "Sombre"], current));
+                    if let Some(i) = chosen {
+                        self.cfg.theme = ["system", "light", "dark"][i].into();
+                        self.save("Apparence enregistrée");
+                    }
+                    separator(ui, p);
+                    let mut flip = false;
+                    row(ui, p, "Lancer au démarrage", Some("Traverse démarre avec l'ordinateur."), |ui| {
+                        flip = toggle(ui, p, st.autostart)
+                    });
+                    if flip {
+                        ctl::request(if st.autostart { "autostart=0" } else { "autostart=1" });
+                    }
+                });
+                card(ui, p, |ui| {
+                    let mut commit = false;
+                    row(ui, p, "Nom de cet appareil", Some("Affiché sur l'autre ordinateur."), |ui| {
+                        let r = field(ui, p, &mut self.name, 210.0, "Nom", false);
+                        commit = r.lost_focus();
+                    });
+                    let name = self.name.trim().to_string();
+                    if commit && !name.is_empty() && name != self.cfg.name {
+                        self.cfg.name = name;
+                        self.save("Nom enregistré");
+                    }
+                });
+            }
+            Page::Devices => {
+                card(ui, p, |ui| {
+                    row(ui, p, "État", None, |ui| {
+                        ui.label(RichText::new(if st.text.is_empty() { "—" } else { st.text.as_str() }).color(p.sub));
+                        let (r, _) = ui.allocate_exact_size(Vec2::splat(10.0), Sense::hover());
+                        let c = if st.connected { Color32::from_rgb(52, 199, 89) } else { p.sub };
+                        ui.painter().circle_filled(r.center(), 4.5, c);
+                    });
+                });
+                card(ui, p, |ui| {
+                    let code = display_code(&self.cfg.code);
+                    let mut copy = false;
+                    row(ui, p, "Code de cet appareil", Some("À taper sur l'autre ordinateur."), |ui| {
+                        copy = button(ui, p, "Copier", false).clicked();
+                        ui.add_space(6.0);
+                        ui.label(RichText::new(&code).family(FontFamily::Monospace).size(17.0).color(p.text));
+                    });
+                    if copy {
+                        ui.ctx().copy_text(code.clone());
+                        self.flash = Some(("Code copié".into(), Instant::now()));
+                    }
+                    separator(ui, p);
+                    let mut regen = false;
+                    row(ui, p, "Nouveau code", Some("Les appareils déjà appairés devront retaper le code."), |ui| {
+                        regen = button(ui, p, "Générer", false).clicked();
+                    });
+                    if regen {
+                        self.cfg.code = config::new_code();
+                        self.save("Nouveau code généré");
+                    }
+                });
+                card(ui, p, |ui| {
+                    let mut pair = false;
+                    row(ui, p, "Code de l'autre appareil", Some("Affiché dans ses réglages, onglet Appareils."), |ui| {
+                        pair = button(ui, p, "Appairer", true).clicked();
+                        let r = field(ui, p, &mut self.other, 140.0, "ABCD-EFGH", true);
+                        pair |= r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                    });
+                    if pair {
+                        let code = normalize_code(&self.other);
+                        if code.len() >= 4 {
+                            self.cfg.code = display_code(&code);
+                            self.other.clear();
+                            self.save("Code enregistré : connexion en cours…");
+                        } else {
+                            self.flash = Some(("Code trop court".into(), Instant::now()));
+                        }
+                    }
+                });
+            }
+            Page::Passage => {
+                card(ui, p, |ui| {
+                    ui.add_space(10.0);
+                    ui.label(RichText::new("Où est l'autre écran ?").color(p.sub).size(12.5));
+                    if let Some(e) = edge_picker(ui, p, self.cfg.edge) {
+                        self.cfg.edge = e;
+                        self.save("Côté enregistré");
+                    }
+                    ui.add_space(8.0);
+                });
+                card(ui, p, |ui| {
+                    let cur = HOLDS.iter().position(|h| (h - self.cfg.hold).abs() < 0.01).unwrap_or(1);
+                    let mut chosen = None;
+                    row(ui, p, "Temps de poussée", Some("Durée à forcer contre le bord avant de passer."), |ui| {
+                        chosen = segmented(ui, p, &["0,5 s", "1 s", "1,5 s", "2 s", "3 s"], cur);
+                    });
+                    if let Some(i) = chosen {
+                        self.cfg.hold = HOLDS[i];
+                        self.save("Durée enregistrée");
+                    }
+                    separator(ui, p);
+                    row(ui, p, "Touche panique", Some("Rend la main à l'ordinateur où tu es."), |ui| {
+                        ui.label(RichText::new("Ctrl + Alt + Échap").color(p.sub));
+                    });
+                    separator(ui, p);
+                    row(ui, p, "Jeux", Some("Désactivé quand un jeu cache ou bloque la souris."), |_| {});
+                });
+            }
+            Page::Update => {
+                card(ui, p, |ui| {
+                    row(ui, p, "Version installée", None, |ui| {
+                        ui.label(RichText::new(format!("v{}", env!("CARGO_PKG_VERSION"))).color(p.sub));
+                    });
+                    separator(ui, p);
+                    let mut check = false;
+                    row(ui, p, "Mises à jour automatiques", Some(if st.update.is_empty() { "Vérifiées toutes les 6 heures." } else { &st.update }), |ui| {
+                        check = button(ui, p, "Rechercher", false).clicked();
+                    });
+                    if check {
+                        ctl::request("update");
+                    }
+                });
+            }
+            Page::About => {
+                card(ui, p, |ui| {
+                    ui.add_space(12.0);
+                    ui.label(RichText::new("Traverse").family(semibold()).size(17.0));
+                    ui.label(RichText::new(format!("Version {}", env!("CARGO_PKG_VERSION"))).color(p.sub));
+                    ui.add_space(6.0);
+                    ui.label("Une souris et un clavier pour plusieurs ordinateurs. Pousse la souris contre le bord choisi : elle passe sur l'autre écran.");
+                    ui.add_space(6.0);
+                    ui.label(RichText::new(format!("Réglages et journal : {}", config::dir().display())).color(p.sub).size(12.0));
+                    ui.add_space(12.0);
+                });
+            }
+        }
+
+        if let Some((msg, t)) = &self.flash {
+            if t.elapsed() < Duration::from_secs(3) {
+                ui.label(RichText::new(msg).color(p.sub).size(12.5));
+            } else {
+                self.flash = None;
+            }
+        }
+    }
+}
+
+/// Schéma cliquable : l'écran de cet ordinateur au centre, l'autre autour.
+fn edge_picker(ui: &mut Ui, p: &Pal, current: Edge) -> Option<Edge> {
+    let w = ui.available_width();
+    let (area, _) = ui.allocate_exact_size(Vec2::new(w, 200.0), Sense::hover());
+    let c = area.center();
+    let me = Rect::from_center_size(c, Vec2::new(124.0, 78.0));
+    let gap = 10.0;
+    let side = Vec2::new(96.0, 64.0);
+    let flat = Vec2::new(110.0, 40.0);
+    let spots = [
+        (Edge::Left, Rect::from_center_size(Pos2::new(me.left() - gap - side.x / 2.0, c.y), side)),
+        (Edge::Right, Rect::from_center_size(Pos2::new(me.right() + gap + side.x / 2.0, c.y), side)),
+        (Edge::Top, Rect::from_center_size(Pos2::new(c.x, me.top() - gap - flat.y / 2.0), flat)),
+        (Edge::Bottom, Rect::from_center_size(Pos2::new(c.x, me.bottom() + gap + flat.y / 2.0), flat)),
+    ];
+    let mut out = None;
+    for (edge, r) in spots {
+        let resp = ui.interact(r, egui::Id::new(("edge", edge as u8)), Sense::click());
+        let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+        if edge == current {
+            ui.painter().rect_filled(r, 8.0, p.accent.gamma_multiply(0.16));
+            ui.painter().rect_stroke(r, 8.0, Stroke::new(1.5, p.accent), egui::StrokeKind::Inside);
+            ui.painter().text(r.center(), Align2::CENTER_CENTER, "Autre écran", FontId::proportional(12.5), p.accent);
+        } else {
+            let fill = if resp.hovered() { p.hover } else { Color32::TRANSPARENT };
+            ui.painter().rect_filled(r, 8.0, fill);
+            ui.painter().rect_stroke(r, 8.0, Stroke::new(1.0, p.sep), egui::StrokeKind::Inside);
+        }
+        if resp.clicked() {
+            out = Some(edge);
+        }
+    }
+    ui.painter().rect_filled(me.translate(Vec2::new(0.0, 1.0)), 8.0, Color32::from_black_alpha(25));
+    ui.painter().rect_filled(me, 8.0, p.ctrl);
+    ui.painter().text(me.center(), Align2::CENTER_CENTER, "Cet écran", FontId::proportional(13.0), p.text);
+    out
+}
+
+impl eframe::App for Settings {
+    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        let dark = match self.cfg.theme.as_str() {
+            "dark" => true,
+            "light" => false,
+            _ => ctx.system_theme() == Some(egui::Theme::Dark),
+        };
+        let p = pal(dark);
+        if self.last_dark != Some(dark) {
+            self.last_dark = Some(dark);
+            apply_style(&ctx, &p);
+            let t = if dark { egui::SystemTheme::Dark } else { egui::SystemTheme::Light };
+            ctx.send_viewport_cmd(egui::ViewportCommand::SetTheme(t));
+        }
+        let st = self.status.lock().unwrap().clone();
+
+        egui::Panel::left("categories")
+            .exact_size(210.0)
+            .resizable(false)
+            .show_separator_line(false)
+            .frame(Frame::default().fill(p.sidebar).inner_margin(Margin { left: 10, right: 10, top: 14, bottom: 10 }))
+            .show(ui, |ui| self.sidebar(ui, &p));
+        egui::CentralPanel::default()
+            .frame(Frame::default().fill(p.bg).inner_margin(Margin { left: 28, right: 28, top: 22, bottom: 16 }))
+            .show(ui, |ui| {
+                egui::ScrollArea::vertical().show(ui, |ui| self.content(ui, &p, &st));
+            });
+    }
+}
+
+pub fn run() {
+    let cfg = Config::load();
+    let status: Arc<Mutex<Option<Snapshot>>> = Arc::new(Mutex::new(ctl::request("status").map(|s| Snapshot::decode(&s))));
+    let icon = egui::IconData { rgba: icon_rgba(64, (10, 132, 255), 1.0), width: 64, height: 64 };
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title(WINDOW_TITLE)
+            .with_inner_size([780.0, 520.0])
+            .with_min_inner_size([680.0, 440.0])
+            .with_icon(Arc::new(icon)),
+        ..Default::default()
+    };
+    let st = status.clone();
+    let start_page = if std::env::args().any(|a| a == "--devices") { Page::Devices } else { Page::General };
+    let r = eframe::run_native(
+        "Traverse",
+        options,
+        Box::new(move |cc| {
+            setup_fonts(&cc.egui_ctx);
+            // État de l'appli rafraîchi chaque seconde, hors du fil d'affichage.
+            let ctx = cc.egui_ctx.clone();
+            std::thread::spawn(move || loop {
+                let s = ctl::request("status").map(|s| Snapshot::decode(&s));
+                *st.lock().unwrap() = s;
+                ctx.request_repaint();
+                std::thread::sleep(Duration::from_secs(1));
+            });
+            Ok(Box::new(Settings {
+                name: cfg.name.clone(),
+                cfg,
+                page: start_page,
+                other: String::new(),
+                status,
+                flash: None,
+                last_dark: None,
+            }))
+        }),
+    );
+    if let Err(e) = r {
+        config::log(&format!("réglages : {e}"));
+    }
+}

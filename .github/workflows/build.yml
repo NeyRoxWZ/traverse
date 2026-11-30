@@ -33,6 +33,7 @@ jobs:
 
   macos:
     runs-on: macos-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - run: rustup target add aarch64-apple-darwin
@@ -44,6 +45,11 @@ jobs:
           mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
           cp target/aarch64-apple-darwin/release/traverse "$APP/Contents/MacOS/traverse"
           sed "s/__VERSION__/$VERSION/g" packaging/Info.plist > "$APP/Contents/Info.plist"
+          # Réglages SwiftUI (façon Réglages Système), embarqués dans le .app
+          HELPER="$APP/Contents/Helpers/TraverseSettings.app"
+          mkdir -p "$HELPER/Contents/MacOS"
+          swiftc -O -parse-as-library -target arm64-apple-macos13.0 mac-settings/Settings.swift -o "$HELPER/Contents/MacOS/TraverseSettings"
+          sed "s/__VERSION__/$VERSION/g" packaging/Settings-Info.plist > "$HELPER/Contents/Info.plist"
       - name: Sign (certificat auto-signé stable → la permission Accessibilité survit aux mises à jour)
         env:
           MAC_CERT_P12: ${{ secrets.MAC_CERT_P12 }}

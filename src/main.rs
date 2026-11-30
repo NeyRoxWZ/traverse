@@ -7,12 +7,15 @@
 
 mod app;
 mod config;
+mod ctl;
 mod detect;
 mod engine;
 mod keymap;
 mod net;
 mod overlay;
 mod proto;
+#[cfg(windows)]
+mod settings;
 mod ui;
 mod update;
 

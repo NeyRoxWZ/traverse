@@ -11,6 +11,8 @@ pub struct Config {
     pub code: String,
     pub edge: Edge,
     pub hold: f32,
+    /// Apparence des réglages : system | light | dark.
+    pub theme: String,
 }
 
 pub fn dir() -> PathBuf {
@@ -45,7 +47,7 @@ pub fn random_bytes<const N: usize>() -> [u8; N] {
 }
 
 /// Code de 8 caractères sans lettres ambiguës (0/O, 1/I/L), affiché "ABCD-EFGH".
-fn new_code() -> String {
+pub fn new_code() -> String {
     const ALPHA: &[u8] = b"ABCDEFGHJKMNPQRSTUVWXYZ23456789";
     let raw: String = random_bytes::<8>().iter().map(|b| ALPHA[*b as usize % ALPHA.len()] as char).collect();
     format!("{}-{}", &raw[..4], &raw[4..])
@@ -66,6 +68,7 @@ fn hostname() -> String {
     "Ordinateur".into()
 }
 
+#[allow(dead_code)]
 pub fn display_code(code: &str) -> String {
     let n = crate::proto::normalize_code(code);
     if n.len() == 8 {
@@ -84,6 +87,7 @@ impl Config {
             code: new_code(),
             edge: default_edge,
             hold: 1.0,
+            theme: "system".into(),
         };
         let mut found = false;
         if let Ok(text) = std::fs::read_to_string(path()) {
@@ -101,6 +105,7 @@ impl Config {
                     "code" if !v.is_empty() => c.code = v.into(),
                     "edge" => c.edge = Edge::parse(v).unwrap_or(c.edge),
                     "hold" => c.hold = v.parse().unwrap_or(c.hold),
+                    "theme" if matches!(v, "system" | "light" | "dark") => c.theme = v.into(),
                     _ => {}
                 }
             }
@@ -121,8 +126,8 @@ impl Config {
             Edge::Bottom => "bottom",
         };
         let text = format!(
-            "id={}\nname={}\ncode={}\nedge={}\nhold={}\n",
-            self.id, self.name, self.code, edge, self.hold
+            "id={}\nname={}\ncode={}\nedge={}\nhold={}\ntheme={}\n",
+            self.id, self.name, self.code, edge, self.hold, self.theme
         );
         let _ = std::fs::write(path(), text);
     }

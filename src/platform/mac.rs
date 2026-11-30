@@ -272,12 +272,14 @@ pub fn set_autostart(on: bool) {
     let _ = std::fs::write(p, plist);
 }
 
-pub fn prompt_code() -> Option<String> {
-    let script = "text returned of (display dialog \"Tape le code affiché dans le menu Traverse de l'autre appareil :\" \
-        default answer \"\" with title \"Traverse — appairage\")";
-    let out = std::process::Command::new("/usr/bin/osascript").args(["-e", script]).output().ok()?;
-    let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    (!s.is_empty()).then_some(s)
+/// Ouvre l'appli de réglages SwiftUI embarquée (Traverse.app/Contents/Helpers/TraverseSettings.app).
+pub fn open_settings() {
+    let Some(app) = app_bundle() else {
+        config::log("réglages : Traverse ne tourne pas depuis un .app");
+        return;
+    };
+    let helper = app.join("Contents/Helpers/TraverseSettings.app");
+    let _ = std::process::Command::new("/usr/bin/open").arg(helper).spawn();
 }
 
 /// Remplace le .app par la nouvelle version puis relance.
@@ -748,7 +750,7 @@ pub fn main() {
             set_autostart(true);
         }
 
-        let tray = match Tray::new(&cfg, autostart_enabled()) {
+        let tray = match Tray::new() {
             Ok(t) => Some(t),
             Err(e) => {
                 config::log(&format!("icône impossible : {e}"));
@@ -810,7 +812,11 @@ pub fn main() {
             CFRunLoopAddTimer(CFRunLoopGetMain(), timer, kCFRunLoopCommonModes);
         }
 
+        crate::app::start_control();
         update::spawn_auto();
+        if first_run {
+            open_settings();
+        }
         let _: () = msg_send![app, run];
     }
 }

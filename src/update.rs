@@ -107,10 +107,12 @@ pub fn spawn_auto() {
     std::thread::spawn(|| {
         std::thread::sleep(Duration::from_secs(20));
         loop {
-            match check_and_install() {
-                Ok(t) => config::log(&format!("mise à jour : {t}")),
-                Err(e) => config::log(&format!("mise à jour : {e}")),
-            }
+            let text = match check_and_install() {
+                Ok(t) => t,
+                Err(e) => format!("Impossible : {e}"),
+            };
+            config::log(&format!("mise à jour : {text}"));
+            crate::ctl::STATUS.lock().unwrap().update = text;
             std::thread::sleep(CHECK_EVERY);
         }
     });
