@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 pub const REPO: &str = "NeyRoxWZ/traverse";
-const CHECK_EVERY: Duration = Duration::from_secs(6 * 3600);
+const CHECK_EVERY: Duration = Duration::from_secs(3600);
 static RUNNING: AtomicBool = AtomicBool::new(false);
 
 pub fn asset_name() -> &'static str {
@@ -109,7 +109,7 @@ fn run() -> Result<String, String> {
     Ok(format!("Installation de {tag}…"))
 }
 
-/// Vérification en arrière-plan : 20 s après le démarrage puis toutes les 6 h.
+/// Vérification en arrière-plan : 20 s après le démarrage puis toutes les heures.
 pub fn spawn_auto() {
     std::thread::spawn(|| {
         std::thread::sleep(Duration::from_secs(20));

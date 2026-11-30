@@ -946,7 +946,41 @@ impl Backend for Mac {
         if !left_down || drag_change_count() == self.drag_mark {
             return Vec::new();
         }
-        objc2::rc::autoreleasepool(|_| unsafe { pasteboard_files(drag_pasteboard()) })
+        objc2::rc::autoreleasepool(|_| unsafe {
+            let pb = drag_pasteboard();
+            let mut files = pasteboard_files(pb);
+            if files.is_empty() {
+                // Certaines applis ne donnent que l'ancienne liste de chemins.
+                let list: *mut AnyObject = msg_send![pb, propertyListForType: nsstring("NSFilenamesPboardType")];
+                if !list.is_null() {
+                    let is_array: bool = msg_send![list, isKindOfClass: class!(NSArray)];
+                    if is_array {
+                        let n: usize = msg_send![list, count];
+                        for i in 0..n {
+                            let s: *mut AnyObject = msg_send![list, objectAtIndex: i];
+                            if let Some(p) = nsstring_to(s) {
+                                files.push(PathBuf::from(p));
+                            }
+                        }
+                    }
+                }
+            }
+            files.retain(|p| p.exists());
+            if files.is_empty() {
+                // Pour comprendre un glisser non reconnu : ce que l'appli a mis dedans.
+                let types: *mut AnyObject = msg_send![pb, types];
+                let mut names = Vec::new();
+                if !types.is_null() {
+                    let n: usize = msg_send![types, count];
+                    for i in 0..n.min(12) {
+                        let t: *mut AnyObject = msg_send![types, objectAtIndex: i];
+                        names.extend(nsstring_to(t));
+                    }
+                }
+                config::log(&format!("glisser sans fichier reconnu (types : {})", names.join(", ")));
+            }
+            files
+        })
     }
 
     fn char_of(&self, hid: u16) -> Option<char> {

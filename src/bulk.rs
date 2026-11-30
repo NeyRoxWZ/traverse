@@ -52,6 +52,8 @@ const END: u8 = 8;
 
 const CHUNK_SIZE: usize = 1 << 20;
 const MAX_FRAME: usize = CHUNK_SIZE + 4096;
+/// Plus grosse trame acceptée : une image ou un texte du presse-papier part en une seule trame.
+const MAX_FRAME_IN: usize = CLIP_IMAGE_MAX + (64 << 10);
 /// Copier des fichiers plus gros que ça ne les envoie pas (le glisser-déposer n'a pas de limite).
 pub const CLIP_FILES_MAX: u64 = 500 << 20;
 /// Images de presse-papier au-delà : ignorées.
@@ -325,7 +327,7 @@ fn handle(stream: TcpStream, opener: &dyn Fn(&[u8]) -> Option<Vec<u8>>, deliver:
         let mut len = [0u8; 4];
         input.read_exact(&mut len).map_err(|e| format!("connexion coupée : {e}"))?;
         let len = u32::from_le_bytes(len) as usize;
-        if len > MAX_FRAME + 64 {
+        if len > MAX_FRAME_IN {
             return Err("trame trop grande".into());
         }
         frame.resize(len, 0);
@@ -488,5 +490,27 @@ mod tests {
         assert_eq!(std::fs::read(dest.join("dossier/sous/b.bin")).unwrap().len(), 3 * CHUNK_SIZE + 5);
         assert_eq!(std::fs::read(dest.join("seul.txt")).unwrap().len(), 0);
         let _ = std::fs::remove_dir_all(tmp);
+    }
+
+    #[test]
+    fn big_image_goes_through() {
+        // Une capture plein écran fait souvent plusieurs Mo : elle doit passer en entier.
+        let cipher = Cipher::new("ABCD-EFGH");
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let addr = listener.local_addr().unwrap();
+        let c2 = cipher.clone();
+        let server = std::thread::spawn(move || {
+            let (s, _) = listener.accept().unwrap();
+            let got = std::sync::Mutex::new(Vec::new());
+            let opener = move |b: &[u8]| proto::decode_bulk(b, &c2).map(|(_, p)| p);
+            handle(s, &opener, &|i| got.lock().unwrap().push(i)).unwrap();
+            got.into_inner().unwrap()
+        });
+        let png: Vec<u8> = (0..5_000_000u32).map(|i| (i % 251) as u8).collect();
+        let mut w = Writer::connect((addr, cipher, 1)).unwrap();
+        w.frame(IMAGE, &png).unwrap();
+        w.finish().unwrap();
+        let items = server.join().unwrap();
+        assert!(matches!(&items[..], [Incoming::Clip(Clip::Image(b))] if *b == png));
     }
 }

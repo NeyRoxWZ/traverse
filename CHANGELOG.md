@@ -2,6 +2,12 @@
 
 All notable changes to Traverse. Versions follow [semantic versioning](https://semver.org).
 
+## 0.6.2
+- Fixed: clipboard images larger than 1 MB (most screenshots) were not transferred.
+- Choose where dragged files arrive (Downloads, Desktop or any folder).
+- Better detection of files dragged from Mac apps.
+- Updates are checked every hour (instead of every 6 hours).
+
 ## 0.6.1
 - Only one Traverse runs at a time, and it starts only once at login (duplicate startup entries are cleaned up).
 - Vertical first-launch assistant on Mac and Windows.
