@@ -55,6 +55,7 @@ final class Model: ObservableObject {
     @Published var panicKey = 0x29
     @Published var recording = false
     @Published var panicError = ""
+    @Published var page: Page? = .general
     private var monitor: Any?
 
     private var values: [String: String] = [:]
@@ -321,18 +322,17 @@ struct Tile: View {
 
 struct ContentView: View {
     @EnvironmentObject var m: Model
-    @State private var page: Page? = .general
 
     var body: some View {
         NavigationSplitView {
-            List(Page.allCases, selection: $page) { p in
+            List(Page.allCases, selection: $m.page) { p in
                 Label { Text(p.rawValue) } icon: { Tile(page: p) }
                     .tag(p)
             }
             .navigationSplitViewColumnWidth(min: 190, ideal: 210, max: 240)
         } detail: {
-            detail(page ?? .general)
-                .navigationTitle((page ?? .general).rawValue)
+            detail(m.page ?? .general)
+                .navigationTitle((m.page ?? .general).rawValue)
         }
         .preferredColorScheme(m.theme == "dark" ? .dark : (m.theme == "light" ? .light : nil))
     }
