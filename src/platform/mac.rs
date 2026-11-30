@@ -914,6 +914,13 @@ pub fn open_url(url: &str) {
 }
 
 /// Montre un fichier dans le Finder.
+/// Ouvre la petite fenêtre de progression des transferts (aide SwiftUI, instance à part).
+pub fn show_transfers() {
+    let Some(app) = app_bundle() else { return };
+    let helper = app.join("Contents/Helpers/TraverseSettings.app");
+    let _ = std::process::Command::new("/usr/bin/open").arg("-n").arg(helper).args(["--args", "--transfers"]).spawn();
+}
+
 pub fn reveal(path: &Path) {
     let _ = std::process::Command::new("open").arg("-R").arg(path).spawn();
 }

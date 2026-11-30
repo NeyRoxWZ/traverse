@@ -835,6 +835,13 @@ pub fn open_url(url: &str) {
 }
 
 /// Montre un fichier dans l'Explorateur.
+/// Ouvre la petite fenêtre de progression des transferts (processus séparé, une seule).
+pub fn show_transfers() {
+    if let Ok(me) = std::env::current_exe() {
+        let _ = spawn_clean(&me, "--transfers");
+    }
+}
+
 pub fn reveal(path: &Path) {
     let mut arg = std::ffi::OsString::from("/select,");
     arg.push(path.as_os_str());
@@ -1899,6 +1906,17 @@ fn left_button_down() -> bool {
 // ---------------------------------------------------------------- démarrage
 
 pub fn main() {
+    if std::env::args().any(|a| a == "--transfers") {
+        let name = wide("Local\\TraverseTransfers");
+        unsafe {
+            CreateMutexW(null(), 0, name.as_ptr());
+            if GetLastError() == ERROR_ALREADY_EXISTS {
+                return;
+            }
+        }
+        crate::settings::run_transfers();
+        return;
+    }
     if std::env::args().any(|a| a == "--settings") {
         let name = wide("Local\\TraverseSettings");
         unsafe {

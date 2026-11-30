@@ -26,7 +26,7 @@ func control(_ command: String, wantReply: Bool = false) -> String? {
         }
     }
     guard sent >= 0, wantReply else { return sent >= 0 ? "" : nil }
-    var buf = [UInt8](repeating: 0, count: 2048)
+    var buf = [UInt8](repeating: 0, count: 16384)
     let n = recv(fd, &buf, buf.count, 0)
     guard n > 0 else { return nil }
     return String(decoding: buf[0..<n], as: UTF8.self)
@@ -169,7 +169,14 @@ final class Model: ObservableObject {
         running = true
         var found: [(id: String, os: String, paired: Bool, name: String)] = []
         var mine: [(edge: String, code: String, online: Bool, name: String)] = []
-        defer { devices = found; peers = mine }
+        defer {
+            devices = found
+            edgeChoices = edgeChoices.filter { Date().timeIntervalSince($0.value.at) < 2.5 }
+            peers = mine.map { p in
+                if let c = edgeChoices[p.code] { return (edge: c.edge, code: p.code, online: p.online, name: p.name) }
+                return p
+            }
+        }
         for line in reply.split(separator: "\n") {
             let parts = line.split(separator: "=", maxSplits: 1).map(String.init)
             guard parts.count == 2 else { continue }
@@ -232,7 +239,12 @@ final class Model: ObservableObject {
         show(T("Ordinateur oublié"))
     }
 
+    /// Côtés choisis à l'instant : affichés tels quels le temps que l'appli confirme.
+    private var edgeChoices: [String: (edge: String, at: Date)] = [:]
+
     func setEdge(_ code: String, _ edge: String) {
+        edgeChoices[code] = (edge, Date())
+        peers = peers.map { $0.code == code ? (edge: edge, code: $0.code, online: $0.online, name: $0.name) : $0 }
         _ = control("peer-edge=\(code)|\(edge)")
         show(T("Place enregistrée (aussi sur l'autre ordinateur)"))
     }
@@ -438,12 +450,12 @@ struct WizardView: View {
                 .resizable()
                 .frame(width: 64, height: 64)
                 .padding(.top, 28)
-            Text(T("Étape {} sur {}", String(m.wizardStep + 1), "4"))
+            Text(T("Étape {} sur {}", String(m.wizardStep + 1), "5"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .padding(.top, 10)
             HStack(spacing: 6) {
-                ForEach(0..<4) { i in
+                ForEach(0..<5) { i in
                     Capsule().fill(i <= m.wizardStep ? Color.accentColor : Color.secondary.opacity(0.25)).frame(width: 22, height: 5)
                 }
             }
@@ -455,7 +467,8 @@ struct WizardView: View {
                     case 0: language
                     case 1: permissions
                     case 2: find
-                    default: place
+                    case 3: place
+                    default: options
                     }
                 }
                 .padding(.horizontal, 32)
@@ -466,9 +479,9 @@ struct WizardView: View {
             // Bas : grand bouton, puis Retour / Plus tard.
             VStack(spacing: 10) {
                 Button {
-                    if m.wizardStep < 3 { m.wizardStep += 1 } else { _ = control("setup-done") }
+                    if m.wizardStep < 4 { m.wizardStep += 1 } else { _ = control("setup-done") }
                 } label: {
-                    Text(m.wizardStep == 3 ? T("Terminer") : (m.wizardStep == 2 && m.peers.isEmpty ? T("Passer") : T("Suivant")))
+                    Text(m.wizardStep == 4 ? T("Terminer") : (m.wizardStep == 2 && m.peers.isEmpty ? T("Passer") : T("Suivant")))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 4)
                 }
@@ -480,7 +493,7 @@ struct WizardView: View {
                         Button(T("Retour")) { m.wizardStep -= 1 }.buttonStyle(.link)
                     }
                     Spacer()
-                    if m.wizardStep < 3 {
+                    if m.wizardStep < 4 {
                         Button(T("Plus tard")) { _ = control("setup-done") }.buttonStyle(.link).foregroundStyle(.secondary)
                     }
                 }
@@ -592,6 +605,62 @@ struct WizardView: View {
         }
     }
 
+    func option(_ title: String, _ sub: String, _ on: Binding<Bool>) -> some View {
+        Toggle(isOn: on) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                Text(sub).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .toggleStyle(.switch)
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color.secondary.opacity(0.08)))
+    }
+
+    var options: some View {
+        VStack(spacing: 8) {
+            header(T("Tes options"), T("Choisis ce que Traverse partage. Tout reste modifiable dans les réglages."))
+            option(T("Ouvrir à la connexion"), T("Traverse démarre avec le Mac."), Binding(get: { m.autostart }, set: { m.setAutostart($0) }))
+            option(T("Presse-papier partagé"), T("Texte, images et fichiers copiés sur un ordinateur se collent sur l'autre."),
+                   Binding(get: { m.clipboard }, set: { m.clipboard = $0; m.save(T("Réglage enregistré")) }))
+            option(T("Verrouillage et veille synchronisés"), T("Verrouiller ou mettre en veille un ordinateur fait pareil sur l'autre."),
+                   Binding(get: { m.lockSync }, set: { m.lockSync = $0; m.save(T("Réglage enregistré")) }))
+            option(T("Ne jamais mettre en veille"), T("Cet ordinateur ne se met plus en veille et l'écran ne s'éteint plus tout seul."),
+                   Binding(get: { m.neverSleep }, set: { m.neverSleep = $0; m.save(T("Réglage enregistré")) }))
+            option(T("Glisser des fichiers"), T("Un fichier glissé contre le bord arrive dans Téléchargements sur l'autre ordinateur."),
+                   Binding(get: { m.dropFiles }, set: { m.dropFiles = $0; m.save(T("Réglage enregistré")) }))
+            if m.dropFiles {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(T("Dossier des fichiers reçus"))
+                    Text(m.dropDirShown).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    HStack(spacing: 8) {
+                        Button(T("Choisir…")) {
+                            let panel = NSOpenPanel()
+                            panel.canChooseDirectories = true
+                            panel.canChooseFiles = false
+                            panel.canCreateDirectories = true
+                            panel.message = T("Où ranger les fichiers reçus ?")
+                            if panel.runModal() == .OK, let url = panel.url {
+                                m.dropDir = url.path
+                                m.save(T("Dossier enregistré"))
+                            }
+                        }
+                        Button(T("Bureau")) {
+                            m.dropDir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Desktop").path
+                            m.save(T("Dossier enregistré"))
+                        }
+                        Button(T("Téléchargements")) { m.dropDir = ""; m.save(T("Dossier enregistré")) }
+                    }
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 10).fill(Color.secondary.opacity(0.08)))
+            }
+            option(T("Glisser des liens"), T("Un lien ou le cadenas de la barre d'adresse glissé contre le bord ouvre la page sur l'autre ordinateur."),
+                   Binding(get: { m.dropLinks }, set: { m.dropLinks = $0; m.save(T("Réglage enregistré")) }))
+        }
+    }
+
     var place: some View {
         VStack(spacing: 12) {
             header(T("Où est-il ?"), T("Clique sur le côté de ton écran où se trouve chaque ordinateur. La souris passera par ce bord."))
@@ -600,7 +669,7 @@ struct WizardView: View {
             }
             ForEach(m.peers, id: \.code) { p in
                 VStack(spacing: 8) {
-                    Text(p.name).font(.headline)
+                    Text(p.name).font(.headline).lineLimit(1).truncationMode(.tail)
                     EdgePicker(current: p.edge, label: p.name) { m.setEdge(p.code, $0) }
                 }
                 .padding(12)
@@ -868,7 +937,7 @@ struct ContentView: View {
                     } label: {
                         Label {
                             Text(p.name)
-                            Text(p.online ? T("Connecté — choisis de quel côté de l'écran il se trouve.") : T("Hors ligne"))
+                            Text(p.online ? T("Connecté. Choisis de quel côté de l'écran il se trouve.") : T("Hors ligne"))
                         } icon: {
                             Image(systemName: "circle.fill").foregroundStyle(p.online ? Color.green : Color.secondary).font(.system(size: 8))
                         }
@@ -894,7 +963,7 @@ struct ContentView: View {
                     } label: {
                         Label {
                             Text(d.name)
-                            Text(T("{} — clique sur Connecter, puis accepte sur cet ordinateur", d.os))
+                            Text(T("{}. Clique sur Connecter, puis accepte sur cet ordinateur.", d.os))
                         } icon: {
                             Image(systemName: d.os == "Mac" ? "laptopcomputer" : "pc")
                         }
@@ -909,7 +978,7 @@ struct ContentView: View {
                 LabeledContent(T("État")) {
                     HStack(spacing: 6) {
                         Circle().fill(m.connected ? Color.green : Color.secondary).frame(width: 8, height: 8)
-                        Text(m.statusText.isEmpty ? "—" : m.statusText).foregroundStyle(.secondary)
+                        Text(m.statusText).foregroundStyle(.secondary)
                     }
                 }
             }
@@ -1087,7 +1156,7 @@ struct ContentView: View {
 
     var update: some View {
         Section {
-            LabeledContent(T("Version installée"), value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—")
+            LabeledContent(T("Version installée"), value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
             LabeledContent {
                 Button(T("Rechercher")) { _ = control("update") }
             } label: {
@@ -1126,6 +1195,142 @@ struct ContentView: View {
     }
 }
 
+// MARK: - Fenêtre de transfert
+
+let transfersMode = CommandLine.arguments.contains("--transfers")
+
+struct Xfer: Identifiable {
+    let id: String
+    let sending: Bool
+    let state: Int
+    let done: Double
+    let total: Double
+    let rate: Double
+    let count: Int
+    let path: String
+    let name: String
+}
+
+/// "12,3 Mo", "850 Ko"…
+func humanSize(_ b: Double) -> String {
+    let (v, unit) = b >= 1e9 ? (b / 1e9, "Go") : (b >= 1e6 ? (b / 1e6, "Mo") : (b / 1e3, "Ko"))
+    let s = v >= 100 ? String(format: "%.0f", v) : String(format: "%.1f", v)
+    return s.replacingOccurrences(of: ".", with: ",") + " " + unit
+}
+
+final class TransferModel: ObservableObject {
+    @Published var xfers: [Xfer] = []
+    private var seen = false
+    private var emptySince: Date?
+    private var timer: Timer?
+    private var busy = false
+
+    init() {
+        timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in self?.poll() }
+    }
+
+    func poll() {
+        if busy { return }
+        busy = true
+        DispatchQueue.global(qos: .userInitiated).async {
+            let reply = control("status", wantReply: true) ?? ""
+            var list: [Xfer] = []
+            for line in reply.split(separator: "\n") where line.hasPrefix("xfer=") {
+                let d = line.dropFirst(5).split(separator: "|", maxSplits: 8, omittingEmptySubsequences: false).map(String.init)
+                guard d.count == 9 else { continue }
+                list.append(Xfer(id: d[0], sending: d[1] == "1", state: Int(d[2]) ?? 0, done: Double(d[3]) ?? 0,
+                                 total: Double(d[4]) ?? 0, rate: Double(d[5]) ?? 0, count: Int(d[6]) ?? 0, path: d[7], name: d[8]))
+            }
+            DispatchQueue.main.async {
+                self.busy = false
+                self.xfers = list
+                if list.isEmpty {
+                    let t = self.emptySince ?? Date()
+                    self.emptySince = t
+                    let waited = Date().timeIntervalSince(t)
+                    if (self.seen && waited > 0.6) || waited > 6 { NSApp.terminate(nil) }
+                } else {
+                    self.seen = true
+                    self.emptySince = nil
+                }
+            }
+        }
+    }
+}
+
+struct TransferRow: View {
+    let x: Xfer
+
+    var head: String {
+        switch (x.sending, x.state) {
+        case (true, 0): return T("Envoi en cours")
+        case (true, 1): return T("Envoyé")
+        case (false, 0): return T("Réception en cours")
+        case (false, 1): return T("Reçu")
+        default: return T("Transfert interrompu")
+        }
+    }
+
+    var detail: String {
+        guard x.total > 0 else { return humanSize(x.done) }
+        if x.state == 0 && x.rate > 0 {
+            let left = Int((x.total - x.done) / max(x.rate, 1))
+            let eta = left >= 60 ? "\(left / 60 + 1) min" : "\(max(left, 1)) s"
+            return T("{} sur {}, {}/s, encore {}", humanSize(x.done), humanSize(x.total), humanSize(x.rate), eta)
+        }
+        return T("{} sur {}", humanSize(x.done), humanSize(x.total))
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(head).font(.caption).foregroundStyle(x.state == 2 ? Color.red : Color.secondary)
+            HStack {
+                Text(x.name.isEmpty ? T("Fichiers") : x.name).font(.headline).lineLimit(1).truncationMode(.middle)
+                Spacer()
+                if !x.sending && x.state == 1 && !x.path.isEmpty {
+                    Button(T("Afficher")) { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: x.path)]) }
+                }
+            }
+            if x.total > 0 || x.state != 0 {
+                ProgressView(value: x.total > 0 ? min(x.done / x.total, 1) : 1)
+                    .tint(x.state == 2 ? .red : (x.state == 1 ? .green : .accentColor))
+            } else {
+                ProgressView().progressViewStyle(.linear)
+            }
+            Text(detail).font(.caption).foregroundStyle(.secondary)
+        }
+    }
+}
+
+struct TransferView: View {
+    @StateObject private var t = TransferModel()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(Array(t.xfers.reversed().prefix(2))) { x in TransferRow(x: x) }
+            if t.xfers.count > 2 {
+                Text(T("Et {} autre(s)", String(t.xfers.count - 2))).font(.caption).foregroundStyle(.secondary)
+            }
+            if t.xfers.isEmpty { ProgressView().progressViewStyle(.linear) }
+        }
+        .padding(16)
+        .frame(width: 360)
+        .onAppear {
+            // Petite fenêtre flottante en bas à droite, sans plein écran.
+            DispatchQueue.main.async {
+                guard let w = NSApp.windows.first(where: { $0.isVisible }) else { return }
+                w.title = T("Transferts")
+                w.level = .floating
+                w.styleMask.remove([.resizable, .miniaturizable])
+                w.collectionBehavior.insert(.canJoinAllSpaces)
+                if let f = NSScreen.main?.visibleFrame {
+                    w.setFrameOrigin(NSPoint(x: f.maxX - w.frame.width - 20, y: f.minY + 20))
+                }
+            }
+        }
+    }
+}
+
 // MARK: - Application
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -1139,8 +1344,12 @@ struct TraverseSettingsApp: App {
 
     var body: some Scene {
         Window("Réglages Traverse", id: "settings") {
-            ContentView()
-                .environmentObject(model)
+            if transfersMode {
+                TransferView()
+            } else {
+                ContentView()
+                    .environmentObject(model)
+            }
         }
         // La fenêtre prend la taille du contenu : étroite pour l'assistant, large pour les réglages.
         .windowResizability(.contentSize)

@@ -59,8 +59,14 @@ echo "Installé dans /Applications."
 if [ "${1:-}" = "--publish" ]; then
   TAG="v$VERSION"
   REPO=NeyRoxWZ/traverse
+  # Brouillon tant que Windows n'est pas là : Mac et Windows sortent ensemble.
   gh release view "$TAG" -R "$REPO" >/dev/null 2>&1 \
-    || gh release create "$TAG" -R "$REPO" --title "Traverse $TAG" --notes "Traverse $TAG"
+    || gh release create "$TAG" -R "$REPO" --title "Traverse $TAG" --notes "Traverse $TAG" --draft
   gh release upload "$TAG" dist/Traverse-macos-arm64.zip dist/Traverse-macos-arm64.zip.sha256 dist/Traverse-macos.dmg -R "$REPO" --clobber
-  echo "Publié : $TAG"
+  if gh release view "$TAG" -R "$REPO" --json assets --jq '.assets[].name' | grep -q Traverse-windows-x64.exe; then
+    gh release edit "$TAG" -R "$REPO" --draft=false --latest
+    echo "Publié (Mac + Windows) : $TAG"
+  else
+    echo "Mac envoyé. La version sera publiée dès que Windows sera prêt (brouillon $TAG)."
+  fi
 fi

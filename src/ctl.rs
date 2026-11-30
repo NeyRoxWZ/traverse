@@ -29,6 +29,8 @@ pub struct Snapshot {
     pub peers: Vec<(String, String, bool, String)>,
     /// Dernier message d'appairage par demande ("Demande envoyée…", "Connecté…").
     pub pair_msg: String,
+    /// Transferts de fichiers en cours ou récents.
+    pub xfers: Vec<crate::bulk::XferView>,
 }
 
 pub static STATUS: Mutex<Snapshot> = Mutex::new(Snapshot {
@@ -44,6 +46,7 @@ pub static STATUS: Mutex<Snapshot> = Mutex::new(Snapshot {
     devices: Vec::new(),
     peers: Vec::new(),
     pair_msg: String::new(),
+    xfers: Vec::new(),
 });
 
 impl Snapshot {
@@ -56,6 +59,9 @@ impl Snapshot {
             extra.push_str(&format!("peer={edge}|{code}|{}|{}\n", *online as u8, name.replace('\n', " ")));
         }
         extra.push_str(&format!("pairmsg={}\n", self.pair_msg.replace('\n', " ")));
+        for x in crate::bulk::transfers() {
+            extra.push_str(&format!("xfer={}\n", x.encode()));
+        }
         extra + &format!(
             "connected={}\ntext={}\nupdate={}\nautostart={}\nversion={}\nscreen={}\nip={}\nenabled={}\nsetup={}\naccess={}\nlang={}\ndropdir={}\n",
             self.connected as u8,
@@ -89,6 +95,7 @@ impl Snapshot {
                 "lang" => out.lang = v.into(),
                 "dropdir" => out.drop_dir = v.into(),
                 "pairmsg" => out.pair_msg = v.into(),
+                "xfer" => out.xfers.extend(crate::bulk::decode_xfer(v)),
                 "peer" => {
                     let p: Vec<&str> = v.splitn(4, '|').collect();
                     if let [edge, code, online, name] = p[..] {

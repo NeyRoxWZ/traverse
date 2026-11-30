@@ -6,7 +6,7 @@
 //!   HELLO  : heure u64 (s)               — première trame, refusée si trop ancienne
 //!   TEXT   : texte utf8
 //!   IMAGE  : PNG
-//!   FILES  : but u8 (0 presse-papier, 1 dépôt) — annonce des fichiers qui suivent
+//!   FILES  : but u8 (0 presse-papier, 1 dépôt) | taille totale u64 (facultative) — annonce des fichiers qui suivent
 //!   DIR    : chemin relatif ("dossier/sous-dossier", séparateur /)
 //!   FILE   : taille u64 | chemin relatif — suivi de CHUNK jusqu'à la taille
 //!   CHUNK  : morceau du fichier en cours
@@ -18,7 +18,134 @@ use std::fs::File;
 use std::io::{BufReader, BufWriter, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::sync::Mutex;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+// ---------------------------------------------------------------- progression
+
+/// Un transfert de fichiers en cours (ou fini depuis peu), affiché dans la fenêtre de transfert.
+#[derive(Clone, Debug)]
+pub struct Xfer {
+    pub id: u64,
+    pub sending: bool,
+    pub name: String,
+    pub count: usize,
+    pub done: u64,
+    pub total: u64,
+    /// 0 en cours, 1 terminé, 2 échoué.
+    pub state: u8,
+    pub path: String,
+    started: Instant,
+    ended: Option<Instant>,
+}
+
+static XFERS: Mutex<Vec<Xfer>> = Mutex::new(Vec::new());
+static NEXT_XFER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+/// Combien de temps un transfert fini reste affiché.
+const XFER_KEEP: Duration = Duration::from_secs(8);
+
+fn xfer_start(sending: bool, name: String, count: usize, total: u64) -> u64 {
+    let id = NEXT_XFER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let first = {
+        let mut v = XFERS.lock().unwrap();
+        v.retain(|x| x.ended.is_none_or(|t| t.elapsed() < XFER_KEEP));
+        let first = v.iter().all(|x| x.state != 0);
+        v.push(Xfer { id, sending, name, count, done: 0, total, state: 0, path: String::new(), started: Instant::now(), ended: None });
+        first
+    };
+    if first {
+        crate::platform::show_transfers();
+    }
+    id
+}
+
+fn xfer_update(id: u64, f: impl FnOnce(&mut Xfer)) {
+    if let Some(x) = XFERS.lock().unwrap().iter_mut().find(|x| x.id == id) {
+        f(x);
+    }
+}
+
+fn xfer_end(id: u64, ok: bool, path: Option<&Path>) {
+    xfer_update(id, |x| {
+        x.state = if ok { 1 } else { 2 };
+        x.ended = Some(Instant::now());
+        if ok {
+            x.done = x.total.max(x.done);
+        }
+        if let Some(p) = path {
+            x.path = p.display().to_string();
+        }
+    });
+}
+
+/// Transferts à afficher (une ligne `xfer=` chacun dans l'état).
+pub fn transfers() -> Vec<Xfer> {
+    let mut v = XFERS.lock().unwrap();
+    v.retain(|x| x.ended.is_none_or(|t| t.elapsed() < XFER_KEEP));
+    v.clone()
+}
+
+impl Xfer {
+    /// "id|envoi?|état|fait|total|débit o/s|nombre|chemin|nom"
+    pub fn encode(&self) -> String {
+        let secs = self.ended.unwrap_or_else(Instant::now).duration_since(self.started).as_secs_f64().max(0.2);
+        let rate = (self.done as f64 / secs) as u64;
+        format!(
+            "{}|{}|{}|{}|{}|{}|{}|{}|{}",
+            self.id,
+            self.sending as u8,
+            self.state,
+            self.done,
+            self.total,
+            rate,
+            self.count,
+            self.path.replace(['|', '\n'], " "),
+            self.name.replace('\n', " ")
+        )
+    }
+}
+
+/// Ligne `xfer=` décodée (fenêtre de transfert).
+#[derive(Clone, Debug, Default)]
+#[allow(dead_code)]
+pub struct XferView {
+    pub id: u64,
+    pub sending: bool,
+    pub state: u8,
+    pub done: u64,
+    pub total: u64,
+    pub rate: u64,
+    pub count: usize,
+    pub path: String,
+    pub name: String,
+}
+
+#[allow(dead_code)]
+pub fn decode_xfer(v: &str) -> Option<XferView> {
+    let p: Vec<&str> = v.splitn(9, '|').collect();
+    let [id, s, st, d, t, r, c, path, name] = p[..] else { return None };
+    Some(XferView {
+        id: id.parse().ok()?,
+        sending: s == "1",
+        state: st.parse().ok()?,
+        done: d.parse().ok()?,
+        total: t.parse().ok()?,
+        rate: r.parse().ok()?,
+        count: c.parse().ok()?,
+        path: path.into(),
+        name: name.into(),
+    })
+}
+
+/// "Photo.png" ou "Photo.png et 3 autres".
+fn label_for(paths: &[PathBuf]) -> String {
+    let first = paths.first().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    if paths.len() > 1 {
+        crate::i18n::trf("{} et {} autre(s)", &[&first, &(paths.len() - 1).to_string()])
+    } else {
+        first
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Clip {
@@ -145,7 +272,7 @@ fn collect(paths: &[PathBuf]) -> Vec<(String, PathBuf, bool, u64)> {
     out
 }
 
-fn send_files(w: &mut Writer, paths: &[PathBuf], purpose: Purpose, max: Option<u64>) -> std::io::Result<bool> {
+fn send_files(w: &mut Writer, paths: &[PathBuf], purpose: Purpose, max: Option<u64>, xfer: Option<u64>) -> std::io::Result<bool> {
     let items = collect(paths);
     let total: u64 = items.iter().map(|i| i.3).sum();
     if let Some(max) = max {
@@ -154,7 +281,12 @@ fn send_files(w: &mut Writer, paths: &[PathBuf], purpose: Purpose, max: Option<u
             return Ok(false);
         }
     }
-    w.frame(FILES, &[(purpose == Purpose::Drop) as u8])?;
+    if let Some(id) = xfer {
+        xfer_update(id, |x| x.total = total);
+    }
+    let mut head = vec![(purpose == Purpose::Drop) as u8];
+    head.extend_from_slice(&total.to_le_bytes());
+    w.frame(FILES, &head)?;
     let mut buf = vec![0u8; CHUNK_SIZE];
     for (rel, path, is_dir, size) in items {
         if is_dir {
@@ -181,6 +313,9 @@ fn send_files(w: &mut Writer, paths: &[PathBuf], purpose: Purpose, max: Option<u
             }
             w.frame(CHUNK, &buf[..n])?;
             left -= n as u64;
+            if let Some(id) = xfer {
+                xfer_update(id, |x| x.done += n as u64);
+            }
         }
     }
     Ok(true)
@@ -202,7 +337,7 @@ pub fn send_clip(target: Target, clip: Clip) {
                     Clip::Text(t) => w.frame(TEXT, t.as_bytes())?,
                     Clip::Image(png) => w.frame(IMAGE, png)?,
                     Clip::Files(paths) => {
-                        if !send_files(&mut w, paths, Purpose::Clipboard, Some(CLIP_FILES_MAX))? {
+                        if !send_files(&mut w, paths, Purpose::Clipboard, Some(CLIP_FILES_MAX), None)? {
                             return Ok(false);
                         }
                     }
@@ -224,11 +359,13 @@ pub fn send_drop(target: Target, paths: Vec<PathBuf>) {
     std::thread::Builder::new()
         .name("bulk-drop".into())
         .spawn(move || {
+            let id = xfer_start(true, label_for(&paths), paths.len(), 0);
             let r = (|| -> std::io::Result<()> {
                 let mut w = Writer::connect(target)?;
-                send_files(&mut w, &paths, Purpose::Drop, None)?;
+                send_files(&mut w, &paths, Purpose::Drop, None, Some(id))?;
                 w.finish()
             })();
+            xfer_end(id, r.is_ok(), None);
             match r {
                 Ok(()) => config::log(&format!("{} élément(s) glissé(s) envoyé(s)", paths.len())),
                 Err(e) => config::log(&format!("glisser-déposer échoué : {e}")),
@@ -325,6 +462,8 @@ struct Receive {
     /// Éléments de premier niveau créés (nom reçu → nom choisi sur le disque).
     tops: Vec<(String, String)>,
     file: Option<(BufWriter<File>, u64)>,
+    /// Suivi affiché (fichiers glissés seulement).
+    xfer: Option<u64>,
 }
 
 impl Receive {
@@ -336,6 +475,13 @@ impl Receive {
             None => {
                 let b = unique(&self.dest, &first);
                 self.tops.push((first, b.clone()));
+                if let Some(id) = self.xfer {
+                    let (n, name) = (self.tops.len(), self.tops[0].1.clone());
+                    xfer_update(id, |x| {
+                        x.count = n;
+                        x.name = if n > 1 { crate::i18n::trf("{} et {} autre(s)", &[&name, &(n - 1).to_string()]) } else { name };
+                    });
+                }
                 b
             }
         };
@@ -349,6 +495,20 @@ impl Receive {
 }
 
 fn handle(stream: TcpStream, opener: &dyn Fn(&[u8]) -> Option<Vec<u8>>, deliver: &dyn Fn(Incoming)) -> Result<(), String> {
+    let mut current: Option<u64> = None;
+    let r = handle_inner(stream, opener, deliver, &mut current);
+    if let (Err(_), Some(id)) = (&r, current) {
+        xfer_end(id, false, None);
+    }
+    r
+}
+
+fn handle_inner(
+    stream: TcpStream,
+    opener: &dyn Fn(&[u8]) -> Option<Vec<u8>>,
+    deliver: &dyn Fn(Incoming),
+    current: &mut Option<u64>,
+) -> Result<(), String> {
     stream.set_read_timeout(Some(Duration::from_secs(60))).map_err(|e| e.to_string())?;
     let mut input = BufReader::with_capacity(MAX_FRAME, &stream);
     let mut expected: u32 = 0;
@@ -383,7 +543,10 @@ fn handle(stream: TcpStream, opener: &dyn Fn(&[u8]) -> Option<Vec<u8>>, deliver:
                 let purpose = if data.first() == Some(&1) { Purpose::Drop } else { Purpose::Clipboard };
                 let dest = if purpose == Purpose::Drop { downloads_dir() } else { clipboard_dir() };
                 std::fs::create_dir_all(&dest).map_err(|e| e.to_string())?;
-                rx = Some(Receive { dest, purpose, tops: Vec::new(), file: None });
+                let total = data.get(1..9).map(|b| u64::from_le_bytes(b.try_into().unwrap())).unwrap_or(0);
+                let xfer = (purpose == Purpose::Drop).then(|| xfer_start(false, String::new(), 0, total));
+                *current = xfer;
+                rx = Some(Receive { dest, purpose, tops: Vec::new(), file: None, xfer });
             }
             DIR => {
                 let r = rx.as_mut().ok_or("dossier hors transfert")?;
@@ -411,6 +574,9 @@ fn handle(stream: TcpStream, opener: &dyn Fn(&[u8]) -> Option<Vec<u8>>, deliver:
                 }
                 f.write_all(data).map_err(|e| e.to_string())?;
                 *left -= data.len() as u64;
+                if let Some(id) = r.xfer {
+                    xfer_update(id, |x| x.done += data.len() as u64);
+                }
                 if *left == 0 {
                     let (mut f, _) = r.file.take().unwrap();
                     f.flush().map_err(|e| e.to_string())?;
@@ -422,6 +588,9 @@ fn handle(stream: TcpStream, opener: &dyn Fn(&[u8]) -> Option<Vec<u8>>, deliver:
                         let _ = f.flush();
                     }
                     let paths = r.paths();
+                    if let Some(id) = r.xfer {
+                        xfer_end(id, true, paths.first().map(|p| p.as_path()));
+                    }
                     config::log(&format!("{} élément(s) reçu(s) dans {}", paths.len(), r.dest.display()));
                     if !paths.is_empty() {
                         deliver(match r.purpose {
@@ -518,7 +687,7 @@ mod tests {
             }
         });
         let mut w = Writer::connect((addr, cipher, 1)).unwrap();
-        assert!(send_files(&mut w, &[src.join("dossier"), src.join("seul.txt")], Purpose::Clipboard, None).unwrap());
+        assert!(send_files(&mut w, &[src.join("dossier"), src.join("seul.txt")], Purpose::Clipboard, None, None).unwrap());
         w.finish().unwrap();
         server.join().unwrap();
         assert_eq!(std::fs::read(dest.join("dossier/a.txt")).unwrap(), b"bonjour");

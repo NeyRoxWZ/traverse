@@ -820,6 +820,10 @@ impl Engine {
 
     fn on_msg(&mut self, b: &mut dyn Backend, from: u64, m: Msg) {
         match m {
+            Msg::Enter { .. } if self.mode == Mode::Receiving && self.controller == Some(from) => {
+                // « J'arrive » renvoyé (accusé perdu) : déjà piloté par lui, on ne replace pas le curseur.
+                self.send(Msg::Ping);
+            }
             Msg::Enter { edge, frac } => {
                 config::log(&format!("le curseur arrive de {} (bord {edge:?}, {frac:.2})", self.name_of(Some(from))));
                 if self.mode == Mode::Sending {
@@ -1008,6 +1012,19 @@ mod tests {
         e.on_net(&mut b, NetEvent::Msg(1, Msg::Abort));
         assert_eq!(e.mode(), Mode::Idle);
         let _ = before;
+    }
+
+    #[test]
+    fn repeated_enter_does_not_move_cursor() {
+        let mut e = Engine::new(Config::load());
+        let mut b = Fake { cur: (500, 400), captured: false };
+        e.on_net(&mut b, NetEvent::Peers(vec![peer(1, Edge::Left)]));
+        e.on_net(&mut b, NetEvent::Msg(1, Msg::Enter { edge: Edge::Right, frac: 0.5 }));
+        b.cur = (700, 300);
+        // Le même « j'arrive » renvoyé ne doit pas replacer le curseur au bord.
+        e.on_net(&mut b, NetEvent::Msg(1, Msg::Enter { edge: Edge::Right, frac: 0.5 }));
+        assert_eq!(b.cur, (700, 300));
+        assert_eq!(e.mode(), Mode::Receiving);
     }
 
     /// Clavier de l'autre système : touches réellement envoyées pour un geste.

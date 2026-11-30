@@ -28,8 +28,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes build 2>/dev/null || true
+          # Brouillon tant que la version Mac n'est pas là : Mac et Windows sortent ensemble.
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "Traverse $GITHUB_REF_NAME" --notes "Traverse $GITHUB_REF_NAME" --draft 2>/dev/null || true
           for f in dist/*; do echo "envoi $f"; gh release upload "$GITHUB_REF_NAME" "$f" --repo "$GITHUB_REPOSITORY" --clobber; done
+          assets=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+          if echo "$assets" | grep -q Traverse-macos-arm64.zip; then
+            gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+            echo "Mac déjà là : version publiée."
+          else
+            echo "En attente de la version Mac (brouillon)."
+          fi
 
   # Les Mac de GitHub sont souvent saturés : la version Mac se compile sur le Mac (scripts/build-mac.sh).
   # Ce job ne tourne que sur demande manuelle.

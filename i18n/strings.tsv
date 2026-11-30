@@ -88,7 +88,7 @@ Un lien ou le cadenas de la barre d'adresse glissé contre le bord ouvre la page
 Mes ordinateurs	My computers	Mis ordenadores	Meine Computer	Meus computadores	I miei computer
 Aucun pour l'instant	None yet	Ninguno por ahora	Noch keiner	Nenhum por enquanto	Nessuno per ora
 Connecte un ordinateur de la liste ci-dessous (jusqu'à 4, un par côté de l'écran).	Connect a computer from the list below (up to 4, one per side of the screen).	Conecta un ordenador de la lista de abajo (hasta 4, uno por lado de la pantalla).	Verbinde einen Computer aus der Liste unten (bis zu 4, einer pro Bildschirmseite).	Conecte um computador da lista abaixo (até 4, um por lado da tela).	Connetti un computer dall'elenco qui sotto (fino a 4, uno per lato dello schermo).
-Connecté — choisis de quel côté de l'écran il se trouve.	Connected — choose which side of the screen it's on.	Conectado — elige en qué lado de la pantalla está.	Verbunden — wähle, auf welcher Bildschirmseite er steht.	Conectado — escolha de que lado da tela ele está.	Connesso — scegli su quale lato dello schermo si trova.
+Connecté. Choisis de quel côté de l'écran il se trouve.	Connected. Choose which side of the screen it's on.	Conectado. Elige en qué lado de la pantalla está.	Verbunden. Wähle, auf welcher Bildschirmseite er steht.	Conectado. Escolha de que lado da tela ele está.	Connesso. Scegli su quale lato dello schermo si trova.
 Hors ligne	Offline	Sin conexión	Offline	Offline	Offline
 Oublier	Forget	Olvidar	Vergessen	Esquecer	Dimentica
 Gauche	Left	Izquierda	Links	Esquerda	Sinistra
@@ -100,7 +100,7 @@ Ordinateur oublié	Computer forgotten	Ordenador olvidado	Computer vergessen	Comp
 Sur ce réseau	On this network	En esta red	In diesem Netzwerk	Nesta rede	Su questa rete
 Aucun autre ordinateur trouvé	No other computer found	No se encontró ningún otro ordenador	Kein anderer Computer gefunden	Nenhum outro computador encontrado	Nessun altro computer trovato
 Lance Traverse sur l'autre ordinateur (même Wi-Fi ou même box).	Start Traverse on the other computer (same Wi-Fi or router).	Abre Traverse en el otro ordenador (misma Wi-Fi o router).	Starte Traverse auf dem anderen Computer (gleiches WLAN oder gleicher Router).	Abra o Traverse no outro computador (mesmo Wi-Fi ou roteador).	Avvia Traverse sull'altro computer (stesso Wi-Fi o router).
-{} — clique sur Connecter, puis accepte sur cet ordinateur	{} — click Connect, then accept on that computer	{} — pulsa Conectar y acepta en ese ordenador	{} — klicke auf Verbinden und bestätige auf diesem Computer	{} — clique em Conectar e aceite naquele computador	{} — clicca Connetti, poi accetta su quel computer
+{}. Clique sur Connecter, puis accepte sur cet ordinateur.	{}. Click Connect, then accept on that computer.	{}. Pulsa Conectar y acepta en ese ordenador.	{}. Klicke auf Verbinden und bestätige auf diesem Computer.	{}. Clique em Conectar e aceite naquele computador.	{}. Clicca Connetti, poi accetta su quel computer.
 Code de cet appareil	This device's code	Código de este dispositivo	Code dieses Geräts	Código deste dispositivo	Codice di questo dispositivo
 À taper sur l'autre ordinateur.	To type on the other computer.	Para escribir en el otro ordenador.	Auf dem anderen Computer eingeben.	Para digitar no outro computador.	Da digitare sull'altro computer.
 Copier	Copy	Copiar	Kopieren	Copiar	Copia
@@ -216,3 +216,17 @@ Retire l'appli de cet ordinateur. Tes réglages sont gardés.	Removes the app fr
 Autoriser	Allow	Permitir	Erlauben	Permitir	Consenti
 Ne jamais mettre en veille	Never sleep	No suspender nunca	Nie in den Ruhezustand	Nunca entrar em repouso	Mai in stop
 Cet ordinateur ne se met plus en veille et l'écran ne s'éteint plus tout seul.	This computer no longer goes to sleep and the screen no longer turns off on its own.	Este ordenador ya no se suspende y la pantalla no se apaga sola.	Dieser Computer geht nicht mehr in den Ruhezustand, und der Bildschirm schaltet sich nicht mehr von selbst aus.	Este computador não entra mais em repouso e a tela não se apaga sozinha.	Questo computer non va più in stop e lo schermo non si spegne da solo.
+Tes options	Your options	Tus opciones	Deine Optionen	Suas opções	Le tue opzioni
+Choisis ce que Traverse partage. Tout reste modifiable dans les réglages.	Choose what Traverse shares. You can change everything later in settings.	Elige lo que comparte Traverse. Todo se puede cambiar en los ajustes.	Wähle, was Traverse teilt. Alles lässt sich später in den Einstellungen ändern.	Escolha o que o Traverse compartilha. Tudo pode ser alterado nos ajustes.	Scegli cosa condivide Traverse. Tutto resta modificabile nelle impostazioni.
+Envoi en cours	Sending	Enviando	Wird gesendet	Enviando	Invio in corso
+Envoyé	Sent	Enviado	Gesendet	Enviado	Inviato
+Réception en cours	Receiving	Recibiendo	Wird empfangen	Recebendo	Ricezione in corso
+Reçu	Received	Recibido	Empfangen	Recebido	Ricevuto
+Transfert interrompu	Transfer interrupted	Transferencia interrumpida	Übertragung abgebrochen	Transferência interrompida	Trasferimento interrotto
+Fichiers	Files	Archivos	Dateien	Arquivos	File
+Afficher	Show	Mostrar	Anzeigen	Mostrar	Mostra
+{} sur {}	{} of {}	{} de {}	{} von {}	{} de {}	{} di {}
+{} sur {}, {}/s, encore {}	{} of {}, {}/s, {} left	{} de {}, {}/s, quedan {}	{} von {}, {}/s, noch {}	{} de {}, {}/s, faltam {}	{} di {}, {}/s, ancora {}
+Et {} autre(s)	And {} more	Y {} más	Und {} weitere	E mais {}	E altri {}
+{} et {} autre(s)	{} and {} more	{} y {} más	{} und {} weitere	{} e mais {}	{} e altri {}
+Transferts	Transfers	Transferencias	Übertragungen	Transferências	Trasferimenti

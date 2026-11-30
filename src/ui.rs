@@ -136,7 +136,8 @@ impl Tray {
 
     pub fn set_status(&mut self, text: &str, light: Light) {
         self.status.set_text(text);
-        let _ = self.icon.set_tooltip(Some(format!("Traverse — {text}")));
+        let _ = self.icon.set_tooltip(Some(format!("Traverse
+{text}")));
         if self.light != Some(light) {
             self.light = Some(light);
             let (icon, _template) = make_icon(light);

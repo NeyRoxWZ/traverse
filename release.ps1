@@ -12,5 +12,5 @@ Write-Host "Attente du build $tag…"
 Start-Sleep -Seconds 10
 $run = gh run list --workflow build.yml --branch $tag --limit 1 --json databaseId --jq ".[0].databaseId"
 gh run watch $run --exit-status
-Write-Host "Windows publié : https://github.com/NeyRoxWZ/traverse/releases/tag/$tag"
-Write-Host "Reste la version Mac : sur le Mac, git pull && ./scripts/build-mac.sh --publish"
+Write-Host "Windows prêt (brouillon tant que le Mac n'a pas envoyé sa version, sinon publié)."
+Write-Host "Sur le Mac : git pull && ./scripts/build-mac.sh --publish  (publie Mac + Windows ensemble)"

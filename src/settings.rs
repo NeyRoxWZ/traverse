@@ -235,6 +235,8 @@ fn row_colored(ui: &mut Ui, p: &Pal, label: &str, sub: Option<&str>, sub_color: 
     // Contrôle aligné à droite, jamais par-dessus le texte.
     let right_rect = Rect::from_min_max(Pos2::new(rect.left() + text_w + 12.0, rect.top()), rect.max);
     ui.scope_builder(egui::UiBuilder::new().max_rect(right_rect).layout(Layout::right_to_left(Align::Center)), right);
+    // Le contrôle (même vide) ne doit pas faire remonter la suite par-dessus la ligne.
+    ui.advance_cursor_after_rect(rect);
 }
 
 /// Curseur façon macOS : piste fine, partie remplie en bleu, pastille blanche ombrée.
@@ -346,11 +348,11 @@ fn segmented(ui: &mut Ui, p: &Pal, labels: &[&str], selected: usize) -> Option<u
         let seg = Rect::from_min_size(Pos2::new(x, rect.top() + 2.0), Vec2::new(*w, 24.0));
         let resp = ui.interact(seg, egui::Id::new(("seg", *label, i)), Sense::click());
         if i == selected {
-            ui.painter().rect_filled(seg.translate(Vec2::new(0.0, 0.6)), 6.0, Color32::from_black_alpha(30));
-            ui.painter().rect_filled(seg, 6.0, p.ctrl_sel);
+            ui.painter().rect_filled(seg, 5.0, p.ctrl_sel);
         } else if resp.hovered() {
-            ui.painter().rect_filled(seg, 6.0, p.hover);
+            ui.painter().rect_filled(seg, 5.0, p.ctrl_sel.gamma_multiply(0.45));
         }
+        let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
         ui.painter().text(seg.center(), Align2::CENTER_CENTER, *label, font.clone(), p.text);
         if resp.clicked() {
             clicked = Some(i);
@@ -381,6 +383,8 @@ struct Settings {
     picked: Arc<Mutex<Option<String>>>,
     /// Taille de fenêtre appliquée : Some(vrai) = assistant (étroite).
     narrow: Option<bool>,
+    /// Dernier défilement (la barre ne s'affiche que pendant).
+    scrolled_at: Option<Instant>,
     status: Arc<Mutex<Option<Snapshot>>>,
     flash: Option<(String, Instant)>,
     last_dark: Option<bool>,
@@ -390,6 +394,51 @@ struct Settings {
 }
 
 const RED: Color32 = Color32::from_rgb(255, 69, 58);
+
+/// État partagé avec le fil de rafraîchissement (pour réagir tout de suite après un clic).
+static LIVE: std::sync::OnceLock<(Arc<Mutex<Option<Snapshot>>>, egui::Context)> = std::sync::OnceLock::new();
+
+/// Côtés choisis à l'instant : affichés tels quels le temps que l'appli (et l'autre ordinateur) confirment.
+static EDGE_CHOICE: Mutex<Vec<(String, String, Instant)>> = Mutex::new(Vec::new());
+
+fn keep_choices(s: &mut Snapshot) {
+    let mut o = EDGE_CHOICE.lock().unwrap();
+    o.retain(|(_, _, t)| t.elapsed() < Duration::from_millis(2500));
+    for (code, edge, _) in o.iter() {
+        for peer in s.peers.iter_mut().filter(|p| &p.1 == code) {
+            peer.0 = edge.clone();
+        }
+    }
+}
+
+/// Envoie une commande à l'appli, met l'écran à jour sans attendre, puis relit l'état aussitôt.
+fn cmd(c: &str) -> Option<String> {
+    let r = ctl::request(c);
+    let Some((status, ctx)) = LIVE.get() else { return r };
+    if let Some((code, edge)) = c.strip_prefix("peer-edge=").and_then(|x| x.split_once('|')) {
+        let mut o = EDGE_CHOICE.lock().unwrap();
+        o.retain(|(c, _, _)| c != code);
+        o.push((code.to_string(), edge.to_string(), Instant::now()));
+        drop(o);
+        if let Some(s) = status.lock().unwrap().as_mut() {
+            keep_choices(s);
+        }
+    }
+    ctx.request_repaint();
+    let (status, ctx) = (status.clone(), ctx.clone());
+    std::thread::spawn(move || {
+        for ms in [40, 160, 450] {
+            std::thread::sleep(Duration::from_millis(ms));
+            if let Some(s) = ctl::request("status") {
+                let mut snap = Snapshot::decode(&s);
+                keep_choices(&mut snap);
+                *status.lock().unwrap() = Some(snap);
+                ctx.request_repaint();
+            }
+        }
+    });
+    r
+}
 
 /// Touche egui → code HID (pour enregistrer la touche panique).
 fn egui_key_hid(k: egui::Key) -> Option<u16> {
@@ -432,66 +481,84 @@ fn egui_key_hid(k: egui::Key) -> Option<u16> {
 
 impl Settings {
     /// Configuration du premier lancement : petit assistant vertical (langue → ordinateur → place).
+    /// En-tête et boutons fixes ; seule la liste du milieu défile.
     fn wizard(&mut self, ui: &mut Ui, p: &Pal, st: &Snapshot) {
         // Windows : pas d'autorisation à donner, l'écran 2 est sauté.
         if self.wizard_step == 1 {
             self.wizard_step = 2;
         }
         let (n, total) = match self.wizard_step {
-            0 => (1, 3),
-            2 => (2, 3),
-            _ => (3, 3),
+            0 => (1, 4),
+            2 => (2, 4),
+            3 => (3, 4),
+            _ => (4, 4),
         };
         if self.logo.is_none() {
             let img = egui::ColorImage::from_rgba_unmultiplied([64, 64], APP_ICON_64);
             self.logo = Some(ui.ctx().load_texture("logo", img, Default::default()));
         }
-        let width = ui.available_width().min(400.0);
-        let side = ((ui.available_width() - width) / 2.0).max(0.0);
-        ui.horizontal(|ui| {
-            ui.add_space(side);
-            ui.vertical(|ui| {
+        const COL: f32 = 400.0;
+        let full = ui.available_width();
+        let width = full.min(COL);
+        let side = ((full - width) / 2.0).max(0.0);
+        let (title, sub) = match self.wizard_step {
+            0 => (tr("Bienvenue dans Traverse"), tr("Une souris et un clavier pour tous tes ordinateurs. Quelques réglages et c'est parti.")),
+            2 => (tr("Trouve ton autre ordinateur"), tr("Installe Traverse sur l'autre ordinateur (même Wi-Fi ou même box), puis clique sur Connecter et accepte là-bas.")),
+            3 => (tr("Où est-il ?"), tr("Clique sur le côté de ton écran où se trouve chaque ordinateur. La souris passera par ce bord.")),
+            _ => (tr("Tes options"), tr("Choisis ce que Traverse partage. Tout reste modifiable dans les réglages.")),
+        };
+
+        // En-tête fixe.
+        column(ui, side, width, |ui| {
+            ui.vertical_centered(|ui| {
+                if let Some(t) = &self.logo {
+                    ui.add(egui::Image::new(t).fit_to_exact_size(Vec2::splat(52.0)));
+                }
+                ui.add_space(8.0);
+                ui.label(RichText::new(crate::i18n::trf("Étape {} sur {}", &[&n.to_string(), &total.to_string()])).color(p.sub).size(12.0));
+                ui.add_space(4.0);
+                let dots = total as f32 * 28.0;
+                let (r, _) = ui.allocate_exact_size(Vec2::new(dots, 6.0), Sense::hover());
+                for i in 0..total {
+                    let d = Rect::from_min_size(Pos2::new(r.left() + i as f32 * 28.0 + 3.0, r.top()), Vec2::new(22.0, 5.0));
+                    ui.painter().rect_filled(d, 2.5, if i < n { p.accent } else { p.ctrl });
+                }
+                ui.add_space(14.0);
+                ui.label(RichText::new(title).family(semibold()).size(22.0));
+                ui.add_space(6.0);
+                ui.label(RichText::new(sub).color(p.sub).size(13.5));
+                ui.add_space(12.0);
+            });
+        });
+
+        // Liste qui défile (barre fine collée au bord de la fenêtre).
+        const FOOTER: f32 = 40.0 + 10.0 + 22.0;
+        let list_h = (ui.available_height() - FOOTER - 14.0).max(80.0);
+        let pad = side.min(120.0) as i8;
+        egui::ScrollArea::vertical()
+            .id_salt(("wizard", self.wizard_step))
+            .auto_shrink([false, false])
+            .max_height(list_h)
+            .min_scrolled_height(list_h)
+            .content_margin(Margin { left: pad, right: pad, top: 2, bottom: 2 })
+            .show(ui, |ui| {
                 ui.set_width(width);
-                ui.vertical_centered(|ui| {
-                    if let Some(t) = &self.logo {
-                        ui.add(egui::Image::new(t).fit_to_exact_size(Vec2::splat(56.0)));
-                    }
-                    ui.add_space(8.0);
-                    ui.label(RichText::new(crate::i18n::trf("Étape {} sur {}", &[&n.to_string(), &total.to_string()])).color(p.sub).size(12.0));
-                    ui.add_space(4.0);
-                    let dots = total as f32 * 28.0;
-                    let (r, _) = ui.allocate_exact_size(Vec2::new(dots, 6.0), Sense::hover());
-                    for i in 0..total {
-                        let d = Rect::from_min_size(Pos2::new(r.left() + i as f32 * 28.0 + 3.0, r.top()), Vec2::new(22.0, 5.0));
-                        ui.painter().rect_filled(d, 2.5, if i < n { p.accent } else { p.ctrl });
-                    }
-                    ui.add_space(16.0);
-                });
-                let header = |ui: &mut Ui, title: &str, sub: &str| {
-                    ui.vertical_centered(|ui| {
-                        ui.label(RichText::new(title).family(semibold()).size(22.0));
-                        ui.add_space(6.0);
-                        ui.label(RichText::new(sub).color(p.sub).size(13.5));
-                        ui.add_space(14.0);
-                    });
-                };
                 match self.wizard_step {
                     0 => {
-                        header(ui, tr("Bienvenue dans Traverse"), tr("Une souris et un clavier pour tous tes ordinateurs. Quelques réglages et c'est parti."));
                         let cur = if st.lang.is_empty() { "auto" } else { st.lang.as_str() };
                         let mut choices = vec![("auto", tr("Automatique (langue du système)"))];
                         choices.extend(crate::i18n::LANGS.iter().map(|(c, n)| (*c, *n)));
                         for (code, name) in choices {
                             if choice_row(ui, p, name, cur == code) {
-                                ctl::request(&format!("lang={code}"));
+                                cmd(&format!("lang={code}"));
                             }
                             ui.add_space(6.0);
                         }
                     }
                     2 => {
-                        header(ui, tr("Trouve ton autre ordinateur"), tr("Installe Traverse sur l'autre ordinateur (même Wi-Fi ou même box), puis clique sur Connecter et accepte là-bas."));
                         if st.devices.is_empty() {
                             ui.vertical_centered(|ui| {
+                                ui.add_space(10.0);
                                 ui.add(egui::Spinner::new());
                                 ui.label(RichText::new(tr("Aucun autre ordinateur avec Traverse pour l'instant.")).color(p.sub));
                             });
@@ -510,7 +577,7 @@ impl Settings {
                             });
                         }
                         if let Some(id) = ask {
-                            ctl::request(&format!("pair-request={id}"));
+                            cmd(&format!("pair-request={id}"));
                         }
                         ui.vertical_centered(|ui| {
                             if !st.pair_msg.is_empty() {
@@ -524,8 +591,8 @@ impl Settings {
                             );
                         });
                     }
+                    4 => self.sharing_card(ui, p, st, true),
                     _ => {
-                        header(ui, tr("Où est-il ?"), tr("Clique sur le côté de ton écran où se trouve chaque ordinateur. La souris passera par ce bord."));
                         if st.peers.is_empty() {
                             ui.vertical_centered(|ui| {
                                 ui.label(RichText::new(tr("Tu pourras en ajouter plus tard dans Réglages › Appareils.")).color(p.sub));
@@ -533,45 +600,164 @@ impl Settings {
                         }
                         for (edge, code, _, name) in &st.peers {
                             card(ui, p, |ui| {
-                                ui.add_space(8.0);
-                                ui.vertical_centered(|ui| ui.label(RichText::new(name).family(semibold()).size(15.0)));
+                                ui.add_space(10.0);
+                                let w = ui.available_width();
+                                let g = elided(ui, name, FontId::new(15.0, semibold()), p.text, w - 16.0);
+                                let (r, _) = ui.allocate_exact_size(Vec2::new(w, g.size().y), Sense::hover());
+                                ui.painter().galley(Pos2::new(r.center().x - g.size().x / 2.0, r.top()), g, p.text);
                                 let cur = Edge::parse(edge).unwrap_or(Edge::Right);
                                 if let Some(e) = edge_picker(ui, p, cur, name, code) {
-                                    ctl::request(&format!("peer-edge={code}|{}", e.name()));
+                                    cmd(&format!("peer-edge={code}|{}", e.name()));
                                 }
                                 ui.add_space(6.0);
                             });
                         }
                     }
                 }
-                ui.add_space(18.0);
-                let last = self.wizard_step >= 3;
-                let label = if last {
-                    tr("Terminer")
-                } else if self.wizard_step == 2 && st.peers.is_empty() {
-                    tr("Passer")
-                } else {
-                    tr("Suivant")
-                };
-                if wide_button(ui, p, label) {
-                    if last {
-                        ctl::request("setup-done");
-                    } else {
-                        self.wizard_step += 1;
-                    }
-                }
-                ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    if self.wizard_step > 0 && ui.link(RichText::new(tr("Retour")).color(p.accent)).clicked() {
-                        self.wizard_step = if self.wizard_step == 2 { 0 } else { self.wizard_step - 1 };
-                    }
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if !last && ui.link(RichText::new(tr("Plus tard")).color(p.sub)).clicked() {
-                            ctl::request("setup-done");
-                        }
-                    });
-                });
             });
+
+        // Boutons fixes, toujours au même endroit.
+        ui.add_space(14.0);
+        let last = self.wizard_step >= 4;
+        let label = if last {
+            tr("Terminer")
+        } else if self.wizard_step == 2 && st.peers.is_empty() {
+            tr("Passer")
+        } else {
+            tr("Suivant")
+        };
+        column(ui, side, width, |ui| {
+            if wide_button(ui, p, label) {
+                if last {
+                    if !std::env::args().any(|a| a == "--wizard" || a.starts_with("--wizard=")) {
+                        cmd("setup-done");
+                    }
+                } else {
+                    self.wizard_step += 1;
+                }
+            }
+            ui.add_space(10.0);
+            let (r, _) = ui.allocate_exact_size(Vec2::new(width, 22.0), Sense::hover());
+            if self.wizard_step > 0 && text_link(ui, r, Align2::LEFT_CENTER, tr("Retour"), p.accent, "back") {
+                self.wizard_step = if self.wizard_step == 2 { 0 } else { self.wizard_step - 1 };
+            }
+            if !last && text_link(ui, r, Align2::RIGHT_CENTER, tr("Plus tard"), p.sub, "later") {
+                cmd("setup-done");
+            }
+        });
+    }
+
+    /// Options de partage (page Général et dernière étape de l'assistant).
+    fn sharing_card(&mut self, ui: &mut Ui, p: &Pal, st: &Snapshot, with_autostart: bool) {
+        card(ui, p, |ui| {
+            if with_autostart {
+                let mut flip = false;
+                row(ui, p, tr("Lancer au démarrage"), Some(tr("Traverse démarre avec l'ordinateur.")), |ui| flip = toggle(ui, p, st.autostart));
+                if flip {
+                    cmd(if st.autostart { "autostart=0" } else { "autostart=1" });
+                }
+                separator(ui, p);
+            }
+            let mut flip_clip = false;
+            row(ui, p, tr("Presse-papier partagé"), Some(tr("Texte, images et fichiers copiés sur un ordinateur se collent sur l'autre.")), |ui| {
+                flip_clip = toggle(ui, p, self.cfg.clipboard)
+            });
+            if flip_clip {
+                self.cfg.clipboard = !self.cfg.clipboard;
+                self.save(if self.cfg.clipboard { tr("Presse-papier partagé activé") } else { tr("Presse-papier partagé désactivé") });
+            }
+            separator(ui, p);
+            let mut flip_lock = false;
+            row(ui, p, tr("Verrouillage et veille synchronisés"), Some(tr("Verrouiller ou mettre en veille un ordinateur fait pareil sur l'autre.")), |ui| {
+                flip_lock = toggle(ui, p, self.cfg.lock_sync)
+            });
+            if flip_lock {
+                self.cfg.lock_sync = !self.cfg.lock_sync;
+                self.save(if self.cfg.lock_sync { tr("Synchronisation activée") } else { tr("Synchronisation désactivée") });
+            }
+            separator(ui, p);
+            let mut flip_awake = false;
+            row(ui, p, tr("Ne jamais mettre en veille"), Some(tr("Cet ordinateur ne se met plus en veille et l'écran ne s'éteint plus tout seul.")), |ui| {
+                flip_awake = toggle(ui, p, self.cfg.never_sleep)
+            });
+            if flip_awake {
+                self.cfg.never_sleep = !self.cfg.never_sleep;
+                self.save(tr("Réglage enregistré"));
+            }
+            separator(ui, p);
+            let mut flip_files = false;
+            row(ui, p, tr("Glisser des fichiers"), Some(tr("Un fichier glissé contre le bord arrive dans Téléchargements sur l'autre ordinateur.")), |ui| {
+                flip_files = toggle(ui, p, self.cfg.drop_files)
+            });
+            if flip_files {
+                self.cfg.drop_files = !self.cfg.drop_files;
+                self.save(tr("Réglage enregistré"));
+            }
+            if self.cfg.drop_files {
+                separator(ui, p);
+                let mut choice = None;
+                row(ui, p, tr("Dossier des fichiers reçus"), Some(&st.drop_dir), |ui| {
+                    if button(ui, p, tr("Choisir…"), false).clicked() {
+                        choice = Some("pick");
+                    }
+                    if button(ui, p, tr("Bureau"), false).clicked() {
+                        choice = Some("desktop");
+                    }
+                    if button(ui, p, tr("Téléchargements"), false).clicked() {
+                        choice = Some("");
+                    }
+                });
+                match choice {
+                    Some("pick") => {
+                        let out = self.picked.clone();
+                        let title = tr("Où ranger les fichiers reçus ?").replace('\'', "''");
+                        std::thread::spawn(move || {
+                            use std::os::windows::process::CommandExt;
+                            let script = format!(
+                                "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms; \
+                                 $d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description = '{title}'; \
+                                 if ($d.ShowDialog() -eq 'OK') {{ [Console]::Out.Write($d.SelectedPath) }}"
+                            );
+                            let r = std::process::Command::new("powershell")
+                                .args(["-NoProfile", "-STA", "-Command", &script])
+                                .creation_flags(0x0800_0000)
+                                .output();
+                            if let Ok(o) = r {
+                                let path = String::from_utf8_lossy(&o.stdout).trim().to_string();
+                                if !path.is_empty() {
+                                    *out.lock().unwrap() = Some(path);
+                                    if let Some((_, ctx)) = LIVE.get() {
+                                        ctx.request_repaint();
+                                    }
+                                }
+                            }
+                        });
+                    }
+                    Some(d) => {
+                        self.cfg.drop_dir = if d == "desktop" {
+                            config::home().join("Desktop").display().to_string()
+                        } else {
+                            String::new()
+                        };
+                        self.save(tr("Dossier enregistré"));
+                    }
+                    None => {}
+                }
+                let picked = self.picked.lock().unwrap().take();
+                if let Some(path) = picked {
+                    self.cfg.drop_dir = path;
+                    self.save(tr("Dossier enregistré"));
+                }
+            }
+            separator(ui, p);
+            let mut flip_links = false;
+            row(ui, p, tr("Glisser des liens"), Some(tr("Un lien ou le cadenas de la barre d'adresse glissé contre le bord ouvre la page sur l'autre ordinateur.")), |ui| {
+                flip_links = toggle(ui, p, self.cfg.drop_links)
+            });
+            if flip_links {
+                self.cfg.drop_links = !self.cfg.drop_links;
+                self.save(tr("Réglage enregistré"));
+            }
         });
     }
 
@@ -635,7 +821,7 @@ impl Settings {
 
     fn save(&mut self, msg: &str) {
         self.cfg.save();
-        ctl::request("reload");
+        cmd("reload");
         self.flash = Some((msg.to_string(), Instant::now()));
     }
 
@@ -713,7 +899,7 @@ impl Settings {
                     };
                     row(ui, p, tr("Traverse activé"), Some(sub), |ui| flip = toggle(ui, p, st.enabled));
                     if flip {
-                        ctl::request(if st.enabled { "enabled=0" } else { "enabled=1" });
+                        cmd(if st.enabled { "enabled=0" } else { "enabled=1" });
                         self.flash = Some((if st.enabled { tr("Traverse en pause") } else { tr("Traverse activé") }.into(), Instant::now()));
                     }
                 });
@@ -734,7 +920,7 @@ impl Settings {
                         });
                     });
                     if let Some(c) = pick {
-                        ctl::request(&format!("lang={c}"));
+                        cmd(&format!("lang={c}"));
                     }
                     separator(ui, p);
                     let mut again = false;
@@ -743,7 +929,7 @@ impl Settings {
                     });
                     if again {
                         self.wizard_step = 0;
-                        ctl::request("setup-again");
+                        cmd("setup-again");
                     }
                 });
                 card(ui, p, |ui| {
@@ -764,7 +950,7 @@ impl Settings {
                         flip = toggle(ui, p, st.autostart)
                     });
                     if flip {
-                        ctl::request(if st.autostart { "autostart=0" } else { "autostart=1" });
+                        cmd(if st.autostart { "autostart=0" } else { "autostart=1" });
                     }
                 });
                 card(ui, p, |ui| {
@@ -779,110 +965,12 @@ impl Settings {
                         self.save(tr("Nom enregistré"));
                     }
                 });
-                card(ui, p, |ui| {
-                    let mut flip_clip = false;
-                    row(ui, p, tr("Presse-papier partagé"), Some(tr("Texte, images et fichiers copiés sur un ordinateur se collent sur l'autre.")), |ui| {
-                        flip_clip = toggle(ui, p, self.cfg.clipboard)
-                    });
-                    if flip_clip {
-                        self.cfg.clipboard = !self.cfg.clipboard;
-                        self.save(if self.cfg.clipboard { tr("Presse-papier partagé activé") } else { tr("Presse-papier partagé désactivé") });
-                    }
-                    separator(ui, p);
-                    let mut flip_lock = false;
-                    row(ui, p, tr("Verrouillage et veille synchronisés"), Some(tr("Verrouiller ou mettre en veille un ordinateur fait pareil sur l'autre.")), |ui| {
-                        flip_lock = toggle(ui, p, self.cfg.lock_sync)
-                    });
-                    if flip_lock {
-                        self.cfg.lock_sync = !self.cfg.lock_sync;
-                        self.save(if self.cfg.lock_sync { tr("Synchronisation activée") } else { tr("Synchronisation désactivée") });
-                    }
-                    separator(ui, p);
-                    let mut flip_awake = false;
-                    row(ui, p, tr("Ne jamais mettre en veille"), Some(tr("Cet ordinateur ne se met plus en veille et l'écran ne s'éteint plus tout seul.")), |ui| {
-                        flip_awake = toggle(ui, p, self.cfg.never_sleep)
-                    });
-                    if flip_awake {
-                        self.cfg.never_sleep = !self.cfg.never_sleep;
-                        self.save(tr("Réglage enregistré"));
-                    }
-                    separator(ui, p);
-                    let mut flip_files = false;
-                    row(ui, p, tr("Glisser des fichiers"), Some(tr("Un fichier glissé contre le bord arrive dans Téléchargements sur l'autre ordinateur.")), |ui| {
-                        flip_files = toggle(ui, p, self.cfg.drop_files)
-                    });
-                    if flip_files {
-                        self.cfg.drop_files = !self.cfg.drop_files;
-                        self.save(tr("Réglage enregistré"));
-                    }
-                    if self.cfg.drop_files {
-                        separator(ui, p);
-                        let mut choice = None;
-                        row(ui, p, tr("Dossier des fichiers reçus"), Some(&st.drop_dir), |ui| {
-                            if button(ui, p, tr("Choisir…"), false).clicked() {
-                                choice = Some("pick");
-                            }
-                            if button(ui, p, tr("Bureau"), false).clicked() {
-                                choice = Some("desktop");
-                            }
-                            if button(ui, p, tr("Téléchargements"), false).clicked() {
-                                choice = Some("");
-                            }
-                        });
-                        match choice {
-                            Some("pick") => {
-                                let out = self.picked.clone();
-                                let title = tr("Où ranger les fichiers reçus ?").replace('\'', "''");
-                                std::thread::spawn(move || {
-                                    use std::os::windows::process::CommandExt;
-                                    let script = format!(
-                                        "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms; \
-                                         $d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description = '{title}'; \
-                                         if ($d.ShowDialog() -eq 'OK') {{ [Console]::Out.Write($d.SelectedPath) }}"
-                                    );
-                                    let r = std::process::Command::new("powershell")
-                                        .args(["-NoProfile", "-STA", "-Command", &script])
-                                        .creation_flags(0x0800_0000)
-                                        .output();
-                                    if let Ok(o) = r {
-                                        let path = String::from_utf8_lossy(&o.stdout).trim().to_string();
-                                        if !path.is_empty() {
-                                            *out.lock().unwrap() = Some(path);
-                                        }
-                                    }
-                                });
-                            }
-                            Some(d) => {
-                                self.cfg.drop_dir = if d == "desktop" {
-                                    config::home().join("Desktop").display().to_string()
-                                } else {
-                                    String::new()
-                                };
-                                self.save(tr("Dossier enregistré"));
-                            }
-                            None => {}
-                        }
-                        let picked = self.picked.lock().unwrap().take();
-                        if let Some(path) = picked {
-                            self.cfg.drop_dir = path;
-                            self.save(tr("Dossier enregistré"));
-                        }
-                    }
-                    separator(ui, p);
-                    let mut flip_links = false;
-                    row(ui, p, tr("Glisser des liens"), Some(tr("Un lien ou le cadenas de la barre d'adresse glissé contre le bord ouvre la page sur l'autre ordinateur.")), |ui| {
-                        flip_links = toggle(ui, p, self.cfg.drop_links)
-                    });
-                    if flip_links {
-                        self.cfg.drop_links = !self.cfg.drop_links;
-                        self.save(tr("Réglage enregistré"));
-                    }
-                });
+                self.sharing_card(ui, p, &st, false);
             }
             Page::Devices => {
                 card(ui, p, |ui| {
                     row(ui, p, tr("État"), None, |ui| {
-                        ui.label(RichText::new(if st.text.is_empty() { "—" } else { st.text.as_str() }).color(p.sub));
+                        ui.label(RichText::new(if st.text.is_empty() { "" } else { st.text.as_str() }).color(p.sub));
                         let (r, _) = ui.allocate_exact_size(Vec2::splat(10.0), Sense::hover());
                         let c = if st.connected { Color32::from_rgb(52, 199, 89) } else { p.sub };
                         ui.painter().circle_filled(r.center(), 4.5, c);
@@ -901,28 +989,26 @@ impl Settings {
                         if i > 0 {
                             separator(ui, p);
                         }
-                        let sub = if *online { tr("Connecté — choisis de quel côté de l'écran il se trouve.") } else { tr("Hors ligne") };
+                        let sub = if *online { tr("Connecté. Choisis de quel côté de l'écran il se trouve.") } else { tr("Hors ligne") };
                         row(ui, p, name, Some(sub), |ui| {
                             if button(ui, p, tr("Oublier"), false).clicked() {
                                 forget = Some(code.clone());
-                            }
-                            ui.add_space(6.0);
-                            let cur = ["left", "right", "top", "bottom"].iter().position(|e| e == edge).unwrap_or(1);
-                            if let Some(k) = segmented(ui, p, &[tr("Gauche"), tr("Droite"), tr("Haut"), tr("Bas")], cur) {
-                                set_edge = Some((code.clone(), ["left", "right", "top", "bottom"][k]));
                             }
                             ui.add_space(6.0);
                             let (r, _) = ui.allocate_exact_size(Vec2::splat(10.0), Sense::hover());
                             let c = if *online { Color32::from_rgb(52, 199, 89) } else { p.sub };
                             ui.painter().circle_filled(r.center(), 4.5, c);
                         });
+                        if let Some(e) = edge_line(ui, p, edge) {
+                            set_edge = Some((code.clone(), e));
+                        }
                     }
                     if let Some((code, edge)) = set_edge {
-                        ctl::request(&format!("peer-edge={code}|{edge}"));
+                        cmd(&format!("peer-edge={code}|{edge}"));
                         self.flash = Some((tr("Place enregistrée (aussi sur l'autre ordinateur)").into(), Instant::now()));
                     }
                     if let Some(code) = forget {
-                        ctl::request(&format!("peer-forget={code}"));
+                        cmd(&format!("peer-forget={code}"));
                         self.flash = Some((tr("Ordinateur oublié").into(), Instant::now()));
                     }
                     ui.add_space(8.0);
@@ -940,7 +1026,7 @@ impl Settings {
                         if i > 0 {
                             separator(ui, p);
                         }
-                        let sub = crate::i18n::trf("{} — clique sur Connecter, puis accepte sur cet ordinateur", &[os]);
+                        let sub = crate::i18n::trf("{}. Clique sur Connecter, puis accepte sur cet ordinateur.", &[os]);
                         row(ui, p, name, Some(&sub), |ui| {
                             if button(ui, p, tr("Connecter"), true).clicked() {
                                 ask = Some(*id);
@@ -948,7 +1034,7 @@ impl Settings {
                         });
                     }
                     if let Some(id) = ask {
-                        ctl::request(&format!("pair-request={id}"));
+                        cmd(&format!("pair-request={id}"));
                     }
                     if !st.pair_msg.is_empty() {
                         ui.label(RichText::new(&st.pair_msg).color(p.accent).size(12.5));
@@ -991,7 +1077,7 @@ impl Settings {
                         pair |= r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                     });
                     if pair && !self.other.is_empty() {
-                        ctl::request(&format!("peer-add={}", normalize_code(&self.other)));
+                        cmd(&format!("peer-add={}", normalize_code(&self.other)));
                         self.other.clear();
                     }
                 });
@@ -1036,15 +1122,13 @@ impl Settings {
                         if i > 0 {
                             separator(ui, p);
                         }
-                        row(ui, p, name, Some(if *online { tr("Connecté") } else { tr("Hors ligne") }), |ui| {
-                            let cur = ["left", "right", "top", "bottom"].iter().position(|e| e == edge).unwrap_or(1);
-                            if let Some(k) = segmented(ui, p, &[tr("Gauche"), tr("Droite"), tr("Haut"), tr("Bas")], cur) {
-                                set_edge = Some((code.clone(), ["left", "right", "top", "bottom"][k]));
-                            }
-                        });
+                        row(ui, p, name, Some(if *online { tr("Connecté") } else { tr("Hors ligne") }), |_| {});
+                        if let Some(e) = edge_line(ui, p, edge) {
+                            set_edge = Some((code.clone(), e));
+                        }
                     }
                     if let Some((code, edge)) = set_edge {
-                        ctl::request(&format!("peer-edge={code}|{edge}"));
+                        cmd(&format!("peer-edge={code}|{edge}"));
                         self.flash = Some((tr("Place enregistrée (aussi sur l'autre ordinateur)").into(), Instant::now()));
                     }
                     ui.add_space(8.0);
@@ -1119,7 +1203,7 @@ impl Settings {
                         check = button(ui, p, tr("Rechercher"), false).clicked();
                     });
                     if check {
-                        ctl::request("update");
+                        cmd("update");
                     }
                 });
             }
@@ -1140,7 +1224,7 @@ impl Settings {
                         go = button(ui, p, tr("Désinstaller…"), false).clicked();
                     });
                     if go {
-                        ctl::request("uninstall");
+                        cmd("uninstall");
                     }
                 });
             }
@@ -1155,6 +1239,117 @@ impl Settings {
         }
     }
 }
+
+/// Colonne centrée de largeur fixe.
+fn column(ui: &mut Ui, side: f32, width: f32, add: impl FnOnce(&mut Ui)) {
+    ui.horizontal(|ui| {
+        ui.add_space(side);
+        ui.vertical(|ui| {
+            ui.set_width(width);
+            add(ui);
+        });
+    });
+}
+
+/// Lien texte placé dans `r` (à gauche ou à droite) : sa position ne dépend pas du texte voisin.
+fn text_link(ui: &mut Ui, r: Rect, align: Align2, text: &str, color: Color32, id: &str) -> bool {
+    let g = ui.painter().layout_no_wrap(text.to_string(), FontId::proportional(13.5), color);
+    let x = if align == Align2::LEFT_CENTER { r.left() } else { r.right() - g.size().x };
+    let tr_ = Rect::from_min_size(Pos2::new(x, r.center().y - g.size().y / 2.0), g.size());
+    let resp = ui.interact(tr_.expand(4.0), egui::Id::new(("link", id)), Sense::click());
+    let c = if resp.hovered() { color.gamma_multiply(0.8) } else { color };
+    ui.painter().galley(tr_.min, g, c);
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+}
+
+/// Texte sur une ligne, coupé avec « … » s'il dépasse.
+fn elided(ui: &Ui, text: &str, font: FontId, color: Color32, max_w: f32) -> Arc<egui::Galley> {
+    let mut job = egui::text::LayoutJob::simple_singleline(text.to_string(), font, color);
+    job.wrap = egui::text::TextWrapping { max_width: max_w.max(10.0), max_rows: 1, break_anywhere: true, overflow_character: Some('…') };
+    ui.painter().layout_job(job)
+}
+
+/// Barre de défilement fine, collée au bord, visible seulement pendant le défilement.
+fn thin_scroll(ui: &mut Ui, alpha: f32) {
+    let s = &mut ui.spacing_mut().scroll;
+    s.floating = true;
+    s.bar_width = 5.0;
+    s.floating_width = 5.0;
+    s.floating_allocated_width = 0.0;
+    s.handle_min_length = 28.0;
+    s.bar_inner_margin = 0.0;
+    s.bar_outer_margin = 3.0;
+    s.foreground_color = true;
+    s.dormant_background_opacity = 0.0;
+    s.active_background_opacity = 0.0;
+    s.interact_background_opacity = 0.0;
+    s.dormant_handle_opacity = 0.45 * alpha;
+    s.active_handle_opacity = 0.45 * alpha;
+    s.interact_handle_opacity = (0.45 * alpha).max(0.35);
+}
+
+/// Côté de l'écran, sur sa propre ligne (ne recouvre jamais le texte).
+fn edge_line(ui: &mut Ui, p: &Pal, edge: &str) -> Option<&'static str> {
+    const EDGES: [&str; 4] = ["left", "right", "top", "bottom"];
+    let cur = EDGES.iter().position(|e| *e == edge).unwrap_or(1);
+    let mut out = None;
+    ui.horizontal(|ui| {
+        if let Some(k) = segmented(ui, p, &[tr("Gauche"), tr("Droite"), tr("Haut"), tr("Bas")], cur) {
+            out = Some(EDGES[k]);
+        }
+    });
+    ui.add_space(12.0);
+    out
+}
+
+/// Barre de titre maison : glisser pour déplacer, réduire, fermer (pas de plein écran).
+fn title_bar(ui: &mut Ui, p: &Pal, sidebar: bool) {
+    title_bar_with(ui, p, sidebar, WINDOW_TITLE);
+}
+
+fn title_bar_with(ui: &mut Ui, p: &Pal, sidebar: bool, title: &str) {
+    let r = ui.max_rect();
+    let painter = ui.painter().clone();
+    painter.rect_filled(r, 0.0, p.bg);
+    if sidebar {
+        painter.rect_filled(Rect::from_min_size(r.min, Vec2::new(SIDEBAR_W, r.height())), 0.0, p.sidebar);
+    }
+    let drag = ui.interact(r, egui::Id::new("titlebar"), Sense::click_and_drag());
+    if drag.drag_started_by(egui::PointerButton::Primary) {
+        ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
+    }
+    painter.text(Pos2::new(r.left() + 16.0, r.center().y), Align2::LEFT_CENTER, title, FontId::proportional(12.5), p.sub);
+    let bw = 44.0;
+    let close = Rect::from_min_max(Pos2::new(r.right() - bw, r.top()), r.max);
+    let min = close.translate(Vec2::new(-bw, 0.0));
+    let rc = ui.interact(close, egui::Id::new("tb-close"), Sense::click());
+    let rm = ui.interact(min, egui::Id::new("tb-min"), Sense::click());
+    let mut glyph = p.sub;
+    if rc.hovered() {
+        painter.rect_filled(close, 0.0, Color32::from_rgb(232, 17, 35));
+        glyph = Color32::WHITE;
+    }
+    let c = close.center();
+    let s = Stroke::new(1.2, glyph);
+    painter.line_segment([c + Vec2::new(-5.0, -5.0), c + Vec2::new(5.0, 5.0)], s);
+    painter.line_segment([c + Vec2::new(-5.0, 5.0), c + Vec2::new(5.0, -5.0)], s);
+    if rm.hovered() {
+        painter.rect_filled(min, 0.0, p.hover);
+    }
+    let m = min.center();
+    painter.line_segment([m + Vec2::new(-5.0, 0.0), m + Vec2::new(5.0, 0.0)], Stroke::new(1.2, if rm.hovered() { p.text } else { p.sub }));
+    if rc.clicked() {
+        ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+    }
+    if rm.clicked() {
+        ui.ctx().send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+    }
+}
+
+const SIDEBAR_W: f32 = 210.0;
+const TITLE_H: f32 = 34.0;
+const WIZARD_SIZE: [f32; 2] = [480.0, 660.0];
+const MAIN_SIZE: [f32; 2] = [800.0, 560.0];
 
 /// Ligne de choix pleine largeur (cochée si choisie). Renvoie vrai si cliquée.
 fn choice_row(ui: &mut Ui, p: &Pal, text: &str, selected: bool) -> bool {
@@ -1179,6 +1374,11 @@ fn choice_row(ui: &mut Ui, p: &Pal, text: &str, selected: bool) -> bool {
 
 /// Barre de titre Windows aux couleurs de l'appli (Windows 11 ; ignoré ailleurs).
 fn style_title_bar(dark: bool, caption: Color32, text: Color32) -> bool {
+    style_window(WINDOW_TITLE, dark, caption, text)
+}
+
+/// Coins arrondis et bordure fine (Windows 11) pour la fenêtre qui porte ce titre.
+fn style_window(window_title: &str, dark: bool, caption: Color32, text: Color32) -> bool {
     #[link(name = "dwmapi")]
     extern "system" {
         fn DwmSetWindowAttribute(hwnd: *mut std::ffi::c_void, attr: u32, value: *const std::ffi::c_void, size: u32) -> i32;
@@ -1187,7 +1387,7 @@ fn style_title_bar(dark: bool, caption: Color32, text: Color32) -> bool {
     extern "system" {
         fn FindWindowW(class: *const u16, title: *const u16) -> *mut std::ffi::c_void;
     }
-    let title: Vec<u16> = WINDOW_TITLE.encode_utf16().chain(Some(0)).collect();
+    let title: Vec<u16> = window_title.encode_utf16().chain(Some(0)).collect();
     let rgb = |c: Color32| (c.r() as u32) | (c.g() as u32) << 8 | (c.b() as u32) << 16;
     unsafe {
         let hwnd = FindWindowW(std::ptr::null(), title.as_ptr());
@@ -1197,11 +1397,19 @@ fn style_title_bar(dark: bool, caption: Color32, text: Color32) -> bool {
         let dark_flag: i32 = dark as i32;
         // 20 : thème sombre des contrôles du cadre ; 35/36/34 : couleurs du titre, du texte, de la bordure.
         DwmSetWindowAttribute(hwnd, 20, &dark_flag as *const i32 as *const _, 4);
-        for (attr, color) in [(35u32, rgb(caption)), (36, rgb(text)), (34, rgb(caption))] {
+        // 33 : coins arrondis (Windows 11), même sans cadre système.
+        let round: i32 = 2;
+        DwmSetWindowAttribute(hwnd, 33, &round as *const i32 as *const _, 4);
+        for (attr, color) in [(35u32, rgb(caption)), (36, rgb(text)), (34, rgb(p_border(caption)))] {
             DwmSetWindowAttribute(hwnd, attr, &color as *const u32 as *const _, 4);
         }
     }
     true
+}
+
+/// Bordure fine un peu plus claire que le fond.
+fn p_border(c: Color32) -> Color32 {
+    Color32::from_rgb(c.r().saturating_add(28), c.g().saturating_add(28), c.b().saturating_add(30))
 }
 
 /// Logo couleur de Traverse (assets/logo-color.png), décodé une fois.
@@ -1260,7 +1468,8 @@ fn edge_picker(ui: &mut Ui, p: &Pal, current: Edge, label: &str, id: &str) -> Op
         if edge == current {
             ui.painter().rect_filled(r, 8.0, p.accent.gamma_multiply(0.16));
             ui.painter().rect_stroke(r, 8.0, Stroke::new(1.5, p.accent), egui::StrokeKind::Inside);
-            ui.painter().text(r.center(), Align2::CENTER_CENTER, label, FontId::proportional(12.5), p.accent);
+            let g = elided(ui, label, FontId::proportional(12.5), p.accent, r.width() - 12.0);
+            ui.painter().galley(r.center() - g.size() / 2.0, g, p.accent);
         } else {
             let fill = if resp.hovered() { p.hover } else { Color32::TRANSPARENT };
             ui.painter().rect_filled(r, 8.0, fill);
@@ -1294,7 +1503,27 @@ impl eframe::App for Settings {
             let t = if dark { egui::SystemTheme::Dark } else { egui::SystemTheme::Light };
             ctx.send_viewport_cmd(egui::ViewportCommand::SetTheme(t));
         }
+        // Barre de défilement : visible pendant le défilement, puis s'efface.
+        if ctx.input(|i| i.smooth_scroll_delta != Vec2::ZERO || i.raw.events.iter().any(|e| matches!(e, egui::Event::MouseWheel { .. }))) {
+            self.scrolled_at = Some(Instant::now());
+        }
+        let since = self.scrolled_at.map(|t| t.elapsed().as_secs_f32()).unwrap_or(9.0);
+        let alpha = if since < 0.8 { 1.0 } else { (1.0 - (since - 0.8) / 0.35).max(0.0) };
+        if alpha > 0.0 {
+            ctx.request_repaint();
+        }
+        thin_scroll(ui, alpha);
+
         let st = self.status.lock().unwrap().clone();
+        // `--wizard` : aperçu de l'assistant sans toucher à la configuration.
+        let preview = std::env::args().any(|a| a == "--wizard" || a.starts_with("--wizard="));
+        let mut st = st;
+        if preview {
+            if let Some(s) = st.as_mut() {
+                s.setup_done = false;
+            }
+        }
+        let wizard = st.as_ref().is_some_and(|s| !s.setup_done);
         if let Some(s) = &st {
             if !s.lang.is_empty() && s.lang != self.lang_seen {
                 self.lang_seen = s.lang.clone();
@@ -1302,29 +1531,215 @@ impl eframe::App for Settings {
             }
             if self.narrow != Some(!s.setup_done) {
                 self.narrow = Some(!s.setup_done);
-                let size = if s.setup_done { [780.0, 520.0] } else { [480.0, 700.0] };
-                ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size.into()));
+                let size = Vec2::from(if s.setup_done { MAIN_SIZE } else { WIZARD_SIZE });
+                ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
+                if let Some(m) = ctx.input(|i| i.viewport().monitor_size) {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(((m - size) / 2.0).max(Vec2::ZERO).to_pos2()));
+                }
             }
-            if !s.setup_done {
-                egui::CentralPanel::default()
-                    .frame(Frame::default().fill(p.bg).inner_margin(Margin { left: 24, right: 24, top: 24, bottom: 20 }))
-                    .show(ui, |ui| egui::ScrollArea::vertical().show(ui, |ui| self.wizard(ui, &p, s)));
-                return;
-            }
+        }
+        egui::Panel::top("titlebar")
+            .exact_size(TITLE_H)
+            .resizable(false)
+            .show_separator_line(false)
+            .frame(Frame::NONE)
+            .show(ui, |ui| title_bar(ui, &p, !wizard));
+        if let (true, Some(s)) = (wizard, &st) {
+            egui::CentralPanel::default()
+                .frame(Frame::default().fill(p.bg).inner_margin(Margin { left: 0, right: 0, top: 6, bottom: 20 }))
+                .show(ui, |ui| self.wizard(ui, &p, s));
+            return;
         }
 
         egui::Panel::left("categories")
-            .exact_size(210.0)
+            .exact_size(SIDEBAR_W)
             .resizable(false)
             .show_separator_line(false)
-            .frame(Frame::default().fill(p.sidebar).inner_margin(Margin { left: 10, right: 10, top: 14, bottom: 10 }))
+            .frame(Frame::default().fill(p.sidebar).inner_margin(Margin { left: 10, right: 10, top: 4, bottom: 10 }))
             .show(ui, |ui| self.sidebar(ui, &p));
         egui::CentralPanel::default()
-            .frame(Frame::default().fill(p.bg).inner_margin(Margin { left: 28, right: 28, top: 22, bottom: 16 }))
+            .frame(Frame::default().fill(p.bg))
             .show(ui, |ui| {
-                egui::ScrollArea::vertical().show(ui, |ui| self.content(ui, &p, &st));
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .content_margin(Margin { left: 28, right: 28, top: 8, bottom: 16 })
+                    .show(ui, |ui| self.content(ui, &p, &st));
             });
     }
+}
+
+// ---------------------------------------------------------------- fenêtre de transfert
+
+/// "12,3 Mo", "850 Ko"…
+fn human_size(b: u64) -> String {
+    let b = b as f64;
+    let (v, unit) = if b >= 1e9 {
+        (b / 1e9, "Go")
+    } else if b >= 1e6 {
+        (b / 1e6, "Mo")
+    } else {
+        (b / 1e3, "Ko")
+    };
+    let s = if v >= 100.0 { format!("{v:.0}") } else { format!("{v:.1}") };
+    format!("{} {unit}", s.replace('.', ","))
+}
+
+struct Transfers {
+    status: Arc<Mutex<Option<Snapshot>>>,
+    seen: bool,
+    empty_since: Option<Instant>,
+    placed: bool,
+    title_styled: bool,
+}
+
+impl eframe::App for Transfers {
+    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        let cfg_theme = Config::load().theme;
+        let dark = match cfg_theme.as_str() {
+            "dark" => true,
+            "light" => false,
+            _ => ctx.system_theme() != Some(egui::Theme::Light),
+        };
+        let p = pal(dark);
+        apply_style(&ctx, &p);
+        if !self.title_styled {
+            self.title_styled = style_window(TRANSFER_TITLE, dark, p.bg, p.text);
+        }
+        if !self.placed {
+            if let Some(m) = ctx.input(|i| i.viewport().monitor_size) {
+                let pos = Pos2::new(m.x - TRANSFER_SIZE[0] - 24.0, m.y - TRANSFER_SIZE[1] - 72.0);
+                ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(pos.max(Pos2::ZERO)));
+                self.placed = true;
+            }
+        }
+        let xfers = self.status.lock().unwrap().as_ref().map(|s| s.xfers.clone()).unwrap_or_default();
+        if xfers.is_empty() {
+            let t = *self.empty_since.get_or_insert_with(Instant::now);
+            if self.seen && t.elapsed() > Duration::from_millis(600) || t.elapsed() > Duration::from_secs(6) {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+        } else {
+            self.seen = true;
+            self.empty_since = None;
+        }
+        egui::Panel::top("titlebar")
+            .exact_size(TITLE_H)
+            .resizable(false)
+            .show_separator_line(false)
+            .frame(Frame::NONE)
+            .show(ui, |ui| title_bar_with(ui, &p, false, TRANSFER_TITLE));
+        egui::CentralPanel::default()
+            .frame(Frame::default().fill(p.bg).inner_margin(Margin { left: 18, right: 18, top: 4, bottom: 16 }))
+            .show(ui, |ui| {
+                // Le plus récent en premier, deux au plus.
+                for x in xfers.iter().rev().take(2) {
+                    transfer_row(ui, &p, x);
+                    ui.add_space(10.0);
+                }
+                if xfers.len() > 2 {
+                    ui.label(RichText::new(crate::i18n::trf("Et {} autre(s)", &[&(xfers.len() - 2).to_string()])).color(p.sub).size(12.0));
+                }
+            });
+        ctx.request_repaint_after(Duration::from_millis(200));
+    }
+}
+
+fn transfer_row(ui: &mut Ui, p: &Pal, x: &crate::bulk::XferView) {
+    let head = match (x.sending, x.state) {
+        (true, 0) => tr("Envoi en cours"),
+        (true, 1) => tr("Envoyé"),
+        (false, 0) => tr("Réception en cours"),
+        (false, 1) => tr("Reçu"),
+        _ => tr("Transfert interrompu"),
+    };
+    let w = ui.available_width();
+    let name = if x.name.is_empty() { tr("Fichiers").to_string() } else { x.name.clone() };
+    let reveal = !x.sending && x.state == 1 && !x.path.is_empty();
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(head).color(if x.state == 2 { RED } else { p.sub }).size(12.0));
+    });
+    let btn_w = if reveal { 92.0 } else { 0.0 };
+    let (r, _) = ui.allocate_exact_size(Vec2::new(w, 22.0), Sense::hover());
+    let g = elided(ui, &name, FontId::new(15.0, semibold()), p.text, w - btn_w);
+    ui.painter().galley(Pos2::new(r.left(), r.center().y - g.size().y / 2.0), g, p.text);
+    if reveal {
+        let b = Rect::from_min_size(Pos2::new(r.right() - 84.0, r.top() - 2.0), Vec2::new(84.0, 26.0));
+        let resp = ui.interact(b, egui::Id::new(("reveal", x.id)), Sense::click());
+        ui.painter().rect_filled(b, 7.0, if resp.hovered() { p.hover } else { p.ctrl });
+        ui.painter().text(b.center(), Align2::CENTER_CENTER, tr("Afficher"), FontId::proportional(13.0), p.text);
+        if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+            let mut arg = std::ffi::OsString::from("/select,");
+            arg.push(&x.path);
+            let _ = std::process::Command::new("explorer").arg(arg).spawn();
+        }
+    }
+    ui.add_space(8.0);
+    let (bar, _) = ui.allocate_exact_size(Vec2::new(w, 6.0), Sense::hover());
+    ui.painter().rect_filled(bar, 3.0, p.ctrl);
+    let frac = if x.total > 0 { (x.done as f32 / x.total as f32).clamp(0.0, 1.0) } else if x.state == 1 { 1.0 } else { 0.0 };
+    if x.total == 0 && x.state == 0 {
+        // Taille inconnue (ancienne version en face) : segment qui va et vient.
+        let t = ui.input(|i| i.time) as f32;
+        let k = (t * 1.3).fract();
+        let seg = Rect::from_min_size(Pos2::new(bar.left() + (bar.width() * 1.3 * k) - bar.width() * 0.3, bar.top()), Vec2::new(bar.width() * 0.3, bar.height()));
+        ui.painter().with_clip_rect(bar).rect_filled(seg, 3.0, p.accent);
+    } else if frac > 0.0 {
+        let fill = Rect::from_min_size(bar.min, Vec2::new((bar.width() * frac).max(6.0), bar.height()));
+        let c = if x.state == 2 { RED } else if x.state == 1 { Color32::from_rgb(52, 199, 89) } else { p.accent };
+        ui.painter().rect_filled(fill, 3.0, c);
+    }
+    ui.add_space(6.0);
+    let detail = if x.total > 0 {
+        if x.state == 0 && x.rate > 0 {
+            let left = x.total.saturating_sub(x.done) / x.rate.max(1);
+            let eta = if left >= 60 { format!("{} min", left / 60 + 1) } else { format!("{} s", left.max(1)) };
+            crate::i18n::trf("{} sur {}, {}/s, encore {}", &[&human_size(x.done), &human_size(x.total), &human_size(x.rate), &eta])
+        } else {
+            crate::i18n::trf("{} sur {}", &[&human_size(x.done), &human_size(x.total)])
+        }
+    } else {
+        human_size(x.done)
+    };
+    ui.label(RichText::new(detail).color(p.sub).size(12.0));
+}
+
+const TRANSFER_TITLE: &str = "Transferts Traverse";
+const TRANSFER_SIZE: [f32; 2] = [380.0, 150.0];
+
+pub fn run_transfers() {
+    let cfg = Config::load();
+    crate::i18n::set_lang(&cfg.lang);
+    let status: Arc<Mutex<Option<Snapshot>>> = Arc::new(Mutex::new(None));
+    let icon = egui::IconData { rgba: APP_ICON_64.to_vec(), width: 64, height: 64 };
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title(TRANSFER_TITLE)
+            .with_inner_size(TRANSFER_SIZE)
+            .with_decorations(false)
+            .with_resizable(false)
+            .with_maximize_button(false)
+            .with_always_on_top()
+            .with_active(false)
+            .with_icon(Arc::new(icon)),
+        ..Default::default()
+    };
+    let st = status.clone();
+    let _ = eframe::run_native(
+        "Traverse transferts",
+        options,
+        Box::new(move |cc| {
+            setup_fonts(&cc.egui_ctx);
+            let ctx = cc.egui_ctx.clone();
+            std::thread::spawn(move || loop {
+                let s = ctl::request("status").map(|s| Snapshot::decode(&s));
+                *st.lock().unwrap() = s;
+                ctx.request_repaint();
+                std::thread::sleep(Duration::from_millis(250));
+            });
+            Ok(Box::new(Transfers { status, seen: false, empty_since: None, placed: false, title_styled: false }))
+        }),
+    );
 }
 
 pub fn run() {
@@ -1335,9 +1750,12 @@ pub fn run() {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title(WINDOW_TITLE)
-            .with_inner_size(if cfg.setup_done { [780.0, 520.0] } else { [480.0, 700.0] })
-            .with_min_inner_size([460.0, 440.0])
+            .with_inner_size(if cfg.setup_done { MAIN_SIZE } else { WIZARD_SIZE })
+            .with_decorations(false)
+            .with_resizable(false)
+            .with_maximize_button(false)
             .with_icon(Arc::new(icon)),
+        centered: true,
         ..Default::default()
     };
     let st = status.clone();
@@ -1348,10 +1766,14 @@ pub fn run() {
         options,
         Box::new(move |cc| {
             setup_fonts(&cc.egui_ctx);
+            let _ = LIVE.set((status.clone(), cc.egui_ctx.clone()));
             // État de l'appli rafraîchi chaque seconde, hors du fil d'affichage.
             let ctx = cc.egui_ctx.clone();
             std::thread::spawn(move || loop {
-                let s = ctl::request("status").map(|s| Snapshot::decode(&s));
+                let mut s = ctl::request("status").map(|s| Snapshot::decode(&s));
+                if let Some(s) = s.as_mut() {
+                    keep_choices(s);
+                }
                 *st.lock().unwrap() = s;
                 ctx.request_repaint();
                 std::thread::sleep(Duration::from_secs(1));
@@ -1359,13 +1781,15 @@ pub fn run() {
             Ok(Box::new(Settings {
                 name: cfg.name.clone(),
                 peer_ip: cfg.peer_ip.clone(),
-                wizard_step: 0,
+                // `--wizard=N` : aperçu d'une étape précise.
+                wizard_step: std::env::args().find_map(|a| a.strip_prefix("--wizard=").and_then(|n| n.parse().ok())).unwrap_or(0),
                 lang_seen: String::new(),
                 title_styled: None,
                 logo: None,
                 mark: None,
                 picked: Default::default(),
                 narrow: Some(!setup_done),
+                scrolled_at: None,
                 exclude: cfg.exclude.clone(),
                 cfg,
                 page: start_page,
