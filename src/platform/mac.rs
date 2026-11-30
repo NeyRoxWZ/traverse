@@ -1,0 +1,816 @@
+//! macOS : CGEventTap (détection + capture), CGEventPost (injection),
+//! NSWindow transparente (animation), NSApplication sans icône de Dock.
+//!
+//! Demande la permission Accessibilité au premier lancement.
+
+#![allow(non_upper_case_globals, non_snake_case, clippy::upper_case_acronyms)]
+
+use crate::app::Runtime;
+use crate::config::{self, Config};
+use crate::detect::Edge;
+use crate::engine::{Backend, Engine, Rect};
+use crate::keymap;
+use crate::net::Net;
+use crate::overlay::{self, Fx};
+use crate::ui::Tray;
+use crate::update;
+use core::ffi::{c_char, c_void};
+use objc2::rc::{Allocated, Retained};
+use objc2::runtime::AnyObject;
+use objc2::{class, msg_send, Encode, Encoding};
+use std::cell::{Cell, RefCell};
+use std::path::{Path, PathBuf};
+use std::ptr::{null, null_mut};
+
+pub type Rt = Runtime<Mac>;
+
+// ---------------------------------------------------------------- FFI
+
+type CFTypeRef = *const c_void;
+type CFStringRef = *const c_void;
+type CGEventRef = *mut c_void;
+type CFMachPortRef = *mut c_void;
+type CFRunLoopRef = *mut c_void;
+type CFRunLoopSourceRef = *mut c_void;
+type CFRunLoopTimerRef = *mut c_void;
+type CGContextRef = *mut c_void;
+type CGImageRef = *mut c_void;
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct CGPoint {
+    x: f64,
+    y: f64,
+}
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct CGSize {
+    width: f64,
+    height: f64,
+}
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct CGRect {
+    origin: CGPoint,
+    size: CGSize,
+}
+
+unsafe impl Encode for CGPoint {
+    const ENCODING: Encoding = Encoding::Struct("CGPoint", &[f64::ENCODING, f64::ENCODING]);
+}
+unsafe impl Encode for CGSize {
+    const ENCODING: Encoding = Encoding::Struct("CGSize", &[f64::ENCODING, f64::ENCODING]);
+}
+unsafe impl Encode for CGRect {
+    const ENCODING: Encoding = Encoding::Struct("CGRect", &[CGPoint::ENCODING, CGSize::ENCODING]);
+}
+
+type TapCallback = extern "C" fn(*mut c_void, u32, CGEventRef, *mut c_void) -> CGEventRef;
+type TimerCallback = extern "C" fn(CFRunLoopTimerRef, *mut c_void);
+
+#[link(name = "AppKit", kind = "framework")]
+extern "C" {}
+
+#[link(name = "CoreFoundation", kind = "framework")]
+extern "C" {
+    static kCFRunLoopCommonModes: CFStringRef;
+    static kCFBooleanTrue: CFTypeRef;
+    static kCFTypeDictionaryKeyCallBacks: c_void;
+    static kCFTypeDictionaryValueCallBacks: c_void;
+    fn CFRelease(x: CFTypeRef);
+    fn CFRunLoopGetMain() -> CFRunLoopRef;
+    fn CFRunLoopAddSource(rl: CFRunLoopRef, src: CFRunLoopSourceRef, mode: CFStringRef);
+    fn CFMachPortCreateRunLoopSource(alloc: CFTypeRef, port: CFMachPortRef, order: isize) -> CFRunLoopSourceRef;
+    fn CFRunLoopTimerCreate(
+        alloc: CFTypeRef,
+        fire: f64,
+        interval: f64,
+        flags: u64,
+        order: isize,
+        cb: TimerCallback,
+        ctx: *mut c_void,
+    ) -> CFRunLoopTimerRef;
+    fn CFRunLoopAddTimer(rl: CFRunLoopRef, t: CFRunLoopTimerRef, mode: CFStringRef);
+    fn CFRunLoopTimerInvalidate(t: CFRunLoopTimerRef);
+    fn CFAbsoluteTimeGetCurrent() -> f64;
+    fn CFStringCreateWithCString(alloc: CFTypeRef, s: *const c_char, enc: u32) -> CFStringRef;
+    fn CFDictionaryCreate(
+        alloc: CFTypeRef,
+        keys: *const CFTypeRef,
+        values: *const CFTypeRef,
+        n: isize,
+        kcb: *const c_void,
+        vcb: *const c_void,
+    ) -> CFTypeRef;
+}
+
+#[link(name = "CoreGraphics", kind = "framework")]
+extern "C" {
+    fn CGEventTapCreate(tap: u32, place: u32, options: u32, mask: u64, cb: TapCallback, user: *mut c_void) -> CFMachPortRef;
+    fn CGEventTapEnable(tap: CFMachPortRef, enable: bool);
+    fn CGEventGetIntegerValueField(ev: CGEventRef, field: u32) -> i64;
+    fn CGEventSetIntegerValueField(ev: CGEventRef, field: u32, v: i64);
+    fn CGEventGetFlags(ev: CGEventRef) -> u64;
+    fn CGEventSetFlags(ev: CGEventRef, f: u64);
+    fn CGEventSetType(ev: CGEventRef, ty: u32);
+    fn CGEventGetLocation(ev: CGEventRef) -> CGPoint;
+    fn CGEventCreate(src: *mut c_void) -> CGEventRef;
+    fn CGEventCreateMouseEvent(src: *mut c_void, ty: u32, pos: CGPoint, button: u32) -> CGEventRef;
+    fn CGEventCreateKeyboardEvent(src: *mut c_void, key: u16, down: bool) -> CGEventRef;
+    fn CGEventCreateScrollWheelEvent2(src: *mut c_void, units: u32, count: u32, w1: i32, w2: i32, w3: i32) -> CGEventRef;
+    fn CGEventPost(tap: u32, ev: CGEventRef);
+    fn CGWarpMouseCursorPosition(p: CGPoint) -> i32;
+    fn CGAssociateMouseAndMouseCursorPosition(connected: u32) -> i32;
+    fn CGDisplayHideCursor(d: u32) -> i32;
+    fn CGDisplayShowCursor(d: u32) -> i32;
+    fn CGMainDisplayID() -> u32;
+    fn CGGetActiveDisplayList(max: u32, displays: *mut u32, count: *mut u32) -> i32;
+    fn CGDisplayBounds(d: u32) -> CGRect;
+    fn CGCursorIsVisible() -> u32;
+    fn CGColorSpaceCreateDeviceRGB() -> *mut c_void;
+    fn CGBitmapContextCreate(data: *mut c_void, w: usize, h: usize, bpc: usize, bpr: usize, cs: *mut c_void, info: u32) -> CGContextRef;
+    fn CGBitmapContextCreateImage(ctx: CGContextRef) -> CGImageRef;
+    fn _CGSDefaultConnection() -> i32;
+    fn CGSSetConnectionProperty(cid: i32, target: i32, key: CFStringRef, value: CFTypeRef) -> i32;
+}
+
+#[link(name = "ApplicationServices", kind = "framework")]
+extern "C" {
+    static kAXTrustedCheckOptionPrompt: CFStringRef;
+    fn AXIsProcessTrustedWithOptions(opts: CFTypeRef) -> bool;
+}
+
+extern "C" {
+    static _dispatch_main_q: c_void;
+    fn dispatch_async_f(queue: *const c_void, ctx: *mut c_void, work: extern "C" fn(*mut c_void));
+}
+
+// Types d'évènements CGEvent.
+const LDOWN: u32 = 1;
+const LUP: u32 = 2;
+const RDOWN: u32 = 3;
+const RUP: u32 = 4;
+const MOVED: u32 = 5;
+const LDRAG: u32 = 6;
+const RDRAG: u32 = 7;
+const KEYDOWN: u32 = 10;
+const KEYUP: u32 = 11;
+const FLAGS_CHANGED: u32 = 12;
+const SCROLL: u32 = 22;
+const ODOWN: u32 = 25;
+const OUP: u32 = 26;
+const ODRAG: u32 = 27;
+const TAP_DISABLED_TIMEOUT: u32 = 0xFFFF_FFFE;
+const TAP_DISABLED_USER: u32 = 0xFFFF_FFFF;
+
+// Champs CGEvent.
+const F_CLICK_STATE: u32 = 1;
+const F_BUTTON_NUMBER: u32 = 3;
+const F_DELTA_X: u32 = 4;
+const F_DELTA_Y: u32 = 5;
+const F_KEYCODE: u32 = 9;
+const F_USER_DATA: u32 = 42;
+const F_POINT_DELTA_1: u32 = 96;
+const F_POINT_DELTA_2: u32 = 97;
+
+/// Marque nos évènements injectés pour que notre propre tap les ignore.
+const MAGIC: i64 = 0x5452_4156; // "TRAV"
+const HID_TAP: u32 = 0;
+const SESSION_TAP: u32 = 1;
+
+// Masques de modificateurs (génériques | gauche/droite).
+const M_SHIFT: u64 = 0x20000;
+const M_CTRL: u64 = 0x40000;
+const M_ALT: u64 = 0x80000;
+const M_CMD: u64 = 0x100000;
+
+/// keycode Mac d'un modificateur → (bit gauche/droite, masque générique).
+fn modifier_bits(vk: u16) -> Option<(u64, u64)> {
+    Some(match vk {
+        0x3B => (0x1, M_CTRL),
+        0x3E => (0x2000, M_CTRL),
+        0x38 => (0x2, M_SHIFT),
+        0x3C => (0x4, M_SHIFT),
+        0x3A => (0x20, M_ALT),
+        0x3D => (0x40, M_ALT),
+        0x37 => (0x8, M_CMD),
+        0x36 => (0x10, M_CMD),
+        _ => return None,
+    })
+}
+
+// ---------------------------------------------------------------- état global (thread principal)
+
+thread_local! {
+    static RT: RefCell<Option<Rt>> = const { RefCell::new(None) };
+    static TAP: Cell<CFMachPortRef> = const { Cell::new(null_mut()) };
+}
+
+pub fn with_rt<R>(f: impl FnOnce(&mut Rt) -> R) -> Option<R> {
+    RT.with(|a| a.try_borrow_mut().ok().and_then(|mut g| g.as_mut().map(f)))
+}
+
+extern "C" fn run_job(ctx: *mut c_void) {
+    let job = unsafe { Box::from_raw(ctx as *mut Box<dyn FnOnce() + Send>) };
+    job();
+}
+
+pub fn run_on_main(f: impl FnOnce() + Send + 'static) {
+    let job: Box<Box<dyn FnOnce() + Send>> = Box::new(Box::new(f));
+    unsafe { dispatch_async_f(&_dispatch_main_q as *const c_void, Box::into_raw(job) as *mut c_void, run_job) };
+}
+
+pub fn quit() {
+    run_on_main(|| {
+        let rt = RT.with(|r| r.try_borrow_mut().ok().and_then(|mut g| g.take()));
+        drop(rt);
+        std::process::exit(0);
+    });
+}
+
+fn cfstr(s: &str) -> CFStringRef {
+    let c = std::ffi::CString::new(s).unwrap();
+    unsafe { CFStringCreateWithCString(null(), c.as_ptr(), 0x0800_0100) }
+}
+
+// ---------------------------------------------------------------- installation / système
+
+fn app_bundle() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let app = exe.parent()?.parent()?.parent()?.to_path_buf();
+    (app.extension()? == "app").then_some(app)
+}
+
+fn launch_agent() -> PathBuf {
+    config::home().join("Library/LaunchAgents/app.traverse.Traverse.plist")
+}
+
+pub fn autostart_enabled() -> bool {
+    launch_agent().exists()
+}
+
+pub fn set_autostart(on: bool) {
+    let p = launch_agent();
+    if !on {
+        let _ = std::fs::remove_file(p);
+        return;
+    }
+    let Ok(exe) = std::env::current_exe() else { return };
+    let plist = format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
+<plist version=\"1.0\"><dict>\n\
+<key>Label</key><string>app.traverse.Traverse</string>\n\
+<key>ProgramArguments</key><array><string>{}</string></array>\n\
+<key>RunAtLoad</key><true/>\n\
+</dict></plist>\n",
+        exe.display()
+    );
+    if let Some(d) = p.parent() {
+        let _ = std::fs::create_dir_all(d);
+    }
+    let _ = std::fs::write(p, plist);
+}
+
+pub fn prompt_code() -> Option<String> {
+    let script = "text returned of (display dialog \"Tape le code affiché dans le menu Traverse de l'autre appareil :\" \
+        default answer \"\" with title \"Traverse — appairage\")";
+    let out = std::process::Command::new("/usr/bin/osascript").args(["-e", script]).output().ok()?;
+    let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    (!s.is_empty()).then_some(s)
+}
+
+/// Remplace le .app par la nouvelle version puis relance.
+pub fn install_update(zip: &Path) -> Result<(), String> {
+    let app = app_bundle().ok_or("Traverse ne tourne pas depuis un .app")?;
+    let tmp = zip.parent().ok_or("dossier invalide")?.join("unzipped");
+    let _ = std::fs::remove_dir_all(&tmp);
+    let ok = std::process::Command::new("/usr/bin/ditto")
+        .args(["-x", "-k"])
+        .arg(zip)
+        .arg(&tmp)
+        .status()
+        .map_err(|e| e.to_string())?
+        .success();
+    let new_app = tmp.join("Traverse.app");
+    if !ok || !new_app.exists() {
+        return Err("archive invalide".into());
+    }
+    let old = app.with_extension("app.old");
+    let _ = std::fs::remove_dir_all(&old);
+    std::fs::rename(&app, &old).map_err(|e| format!("déplacement : {e}"))?;
+    if let Err(e) = std::fs::rename(&new_app, &app) {
+        let _ = std::fs::rename(&old, &app);
+        return Err(format!("remplacement : {e}"));
+    }
+    let _ = std::fs::remove_dir_all(&old);
+    let _ = std::process::Command::new("/bin/sh")
+        .arg("-c")
+        .arg(format!("sleep 1; /usr/bin/open -n '{}'", app.display()))
+        .spawn();
+    quit();
+    Ok(())
+}
+
+// ---------------------------------------------------------------- écrans
+
+fn displays() -> Vec<Rect> {
+    let mut ids = [0u32; 16];
+    let mut n = 0u32;
+    unsafe { CGGetActiveDisplayList(16, ids.as_mut_ptr(), &mut n) };
+    ids[..n as usize]
+        .iter()
+        .map(|&d| {
+            let b = unsafe { CGDisplayBounds(d) };
+            Rect {
+                l: b.origin.x as i32,
+                t: b.origin.y as i32,
+                r: (b.origin.x + b.size.width) as i32,
+                b: (b.origin.y + b.size.height) as i32,
+            }
+        })
+        .collect()
+}
+
+fn on_screen(x: i32, y: i32) -> bool {
+    displays().iter().any(|r| x >= r.l && x < r.r && y >= r.t && y < r.b)
+}
+
+fn display_for(p: (i32, i32)) -> Rect {
+    let ds = displays();
+    let dist = |r: &Rect| {
+        let dx = (r.l - p.0).max(0).max(p.0 - (r.r - 1));
+        let dy = (r.t - p.1).max(0).max(p.1 - (r.b - 1));
+        dx as i64 * dx as i64 + dy as i64 * dy as i64
+    };
+    ds.into_iter().min_by_key(dist).unwrap_or(Rect { l: 0, t: 0, r: 1440, b: 900 })
+}
+
+fn primary_height() -> f64 {
+    unsafe { CGDisplayBounds(CGMainDisplayID()).size.height }
+}
+
+fn cursor_f() -> CGPoint {
+    unsafe {
+        let ev = CGEventCreate(null_mut());
+        let p = CGEventGetLocation(ev);
+        CFRelease(ev as CFTypeRef);
+        p
+    }
+}
+
+// ---------------------------------------------------------------- backend
+
+pub struct Mac {
+    window: *mut AnyObject,
+    layer: *mut AnyObject,
+    visible: bool,
+    ctx: CGContextRef,
+    buf: Vec<u32>,
+    ov: (i32, i32),
+    timer: CFRunLoopTimerRef,
+    capturing: bool,
+    held: [bool; 5],
+    flags: u64,
+    last_click: (u8, f64, i64),
+}
+
+impl Mac {
+    fn post(ev: CGEventRef) {
+        unsafe {
+            CGEventSetIntegerValueField(ev, F_USER_DATA, MAGIC);
+            CGEventPost(HID_TAP, ev);
+            CFRelease(ev as CFTypeRef);
+        }
+    }
+
+    fn generic_flags(&self) -> u64 {
+        let mut f = self.flags;
+        for (lr, generic) in [(0x1 | 0x2000, M_CTRL), (0x2 | 0x4, M_SHIFT), (0x20 | 0x40, M_ALT), (0x8 | 0x10, M_CMD)] {
+            if self.flags & lr != 0 {
+                f |= generic;
+            }
+        }
+        f
+    }
+}
+
+impl Drop for Mac {
+    fn drop(&mut self) {
+        self.set_capture(false);
+    }
+}
+
+impl Backend for Mac {
+    fn cursor(&self) -> (i32, i32) {
+        let p = cursor_f();
+        (p.x as i32, p.y as i32)
+    }
+
+    fn warp(&mut self, p: (i32, i32)) {
+        unsafe {
+            CGWarpMouseCursorPosition(CGPoint { x: p.0 as f64, y: p.1 as f64 });
+            if !self.capturing {
+                CGAssociateMouseAndMouseCursorPosition(1);
+            }
+        }
+    }
+
+    fn screen_at(&self, p: (i32, i32)) -> Rect {
+        display_for(p)
+    }
+
+    fn desktop(&self) -> Rect {
+        displays().into_iter().reduce(|a, b| Rect { l: a.l.min(b.l), t: a.t.min(b.t), r: a.r.max(b.r), b: a.b.max(b.b) }).unwrap_or(
+            Rect { l: 0, t: 0, r: 1440, b: 900 },
+        )
+    }
+
+    fn at_outer_edge(&self, edge: Edge, p: (i32, i32)) -> bool {
+        let m = display_for(p);
+        let (x, y) = p;
+        match edge {
+            Edge::Right => x >= m.r - 1 && !on_screen(m.r, y),
+            Edge::Left => x <= m.l && !on_screen(m.l - 1, y),
+            Edge::Bottom => y >= m.b - 1 && !on_screen(x, m.b),
+            Edge::Top => y <= m.t && !on_screen(x, m.t - 1),
+        }
+    }
+
+    fn input_free(&self) -> bool {
+        unsafe { CGCursorIsVisible() != 0 }
+    }
+
+    fn set_capture(&mut self, on: bool) {
+        if on == self.capturing {
+            return;
+        }
+        self.capturing = on;
+        unsafe {
+            if on {
+                // Permet de cacher le curseur alors que Traverse n'est pas l'appli active.
+                let cid = _CGSDefaultConnection();
+                CGSSetConnectionProperty(cid, cid, cfstr("SetsCursorInBackground"), kCFBooleanTrue);
+                CGDisplayHideCursor(CGMainDisplayID());
+                CGAssociateMouseAndMouseCursorPosition(0); // curseur figé, les deltas arrivent quand même
+            } else {
+                CGAssociateMouseAndMouseCursorPosition(1);
+                CGDisplayShowCursor(CGMainDisplayID());
+            }
+        }
+    }
+
+    fn inject_motion(&mut self, dx: i32, dy: i32) {
+        let c = cursor_f();
+        let (mut x, mut y) = (c.x + dx as f64, c.y + dy as f64);
+        if !on_screen(x as i32, y as i32) {
+            let m = display_for((c.x as i32, c.y as i32));
+            x = x.clamp(m.l as f64, (m.r - 1) as f64);
+            y = y.clamp(m.t as f64, (m.b - 1) as f64);
+        }
+        let (ty, btn) = if self.held[0] {
+            (LDRAG, 0)
+        } else if self.held[1] {
+            (RDRAG, 1)
+        } else if self.held[2..].iter().any(|h| *h) {
+            (ODRAG, 2)
+        } else {
+            (MOVED, 0)
+        };
+        unsafe {
+            let ev = CGEventCreateMouseEvent(null_mut(), ty, CGPoint { x, y }, btn);
+            CGEventSetIntegerValueField(ev, F_DELTA_X, dx as i64);
+            CGEventSetIntegerValueField(ev, F_DELTA_Y, dy as i64);
+            CGEventSetFlags(ev, self.generic_flags());
+            Self::post(ev);
+        }
+    }
+
+    fn inject_button(&mut self, button: u8, down: bool) {
+        if button as usize >= 5 {
+            return;
+        }
+        self.held[button as usize] = down;
+        let ty = match (button, down) {
+            (0, true) => LDOWN,
+            (0, false) => LUP,
+            (1, true) => RDOWN,
+            (1, false) => RUP,
+            (_, true) => ODOWN,
+            (_, false) => OUP,
+        };
+        let now = unsafe { CFAbsoluteTimeGetCurrent() };
+        if down {
+            let (b, t, n) = self.last_click;
+            let count = if b == button && now - t < 0.4 && n < 3 { n + 1 } else { 1 };
+            self.last_click = (button, now, count);
+        }
+        let c = cursor_f();
+        unsafe {
+            let ev = CGEventCreateMouseEvent(null_mut(), ty, c, button.min(2) as u32);
+            CGEventSetIntegerValueField(ev, F_CLICK_STATE, self.last_click.2);
+            if button >= 2 {
+                CGEventSetIntegerValueField(ev, F_BUTTON_NUMBER, button as i64);
+            }
+            CGEventSetFlags(ev, self.generic_flags());
+            Self::post(ev);
+        }
+    }
+
+    fn inject_wheel(&mut self, dx: i32, dy: i32) {
+        // Réseau : 120 = un cran ≈ 40 px.
+        unsafe { Self::post(CGEventCreateScrollWheelEvent2(null_mut(), 0, 2, dy / 3, dx / 3, 0)) };
+    }
+
+    fn inject_key(&mut self, hid: u16, down: bool) {
+        let Some(vk) = keymap::mac_from_hid(hid) else { return };
+        let modifier = modifier_bits(vk);
+        if let Some((bit, _)) = modifier {
+            if down {
+                self.flags |= bit;
+            } else {
+                self.flags &= !bit;
+            }
+        }
+        unsafe {
+            let ev = CGEventCreateKeyboardEvent(null_mut(), vk, down);
+            if modifier.is_some() {
+                CGEventSetType(ev, FLAGS_CHANGED);
+            }
+            CGEventSetFlags(ev, self.generic_flags());
+            Self::post(ev);
+        }
+    }
+
+    fn show_fx(&mut self, fx: Option<(Fx, Edge, (i32, i32))>) {
+        let Some((fx, edge, at)) = fx else {
+            if self.visible {
+                unsafe {
+                    let _: () = msg_send![self.window, orderOut: null::<AnyObject>()];
+                }
+                self.visible = false;
+            }
+            return;
+        };
+        let (w, h) = overlay::size(edge);
+        if self.ov != (w, h) || self.ctx.is_null() {
+            self.buf = vec![0u32; (w * h) as usize];
+            unsafe {
+                if !self.ctx.is_null() {
+                    CFRelease(self.ctx as CFTypeRef);
+                }
+                let cs = CGColorSpaceCreateDeviceRGB();
+                // BGRA prémultiplié little-endian = notre format 0xAARRGGBB.
+                self.ctx = CGBitmapContextCreate(self.buf.as_mut_ptr() as *mut c_void, w as usize, h as usize, 8, w as usize * 4, cs, 0x2002);
+                CFRelease(cs as CFTypeRef);
+            }
+            self.ov = (w, h);
+        }
+        let m = display_for(at);
+        let (x, y) = match edge {
+            Edge::Right => (m.r - w, (at.1 - h / 2).clamp(m.t, m.b - h)),
+            Edge::Left => (m.l, (at.1 - h / 2).clamp(m.t, m.b - h)),
+            Edge::Bottom => ((at.0 - w / 2).clamp(m.l, m.r - w), m.b - h),
+            Edge::Top => ((at.0 - w / 2).clamp(m.l, m.r - w), m.t),
+        };
+        let t = unsafe { CFAbsoluteTimeGetCurrent() } % 100_000.0;
+        overlay::render(&mut self.buf, w, h, edge, fx, t as f32);
+        unsafe {
+            let img = CGBitmapContextCreateImage(self.ctx);
+            let _: () = msg_send![self.layer, setContents: img as *mut AnyObject];
+            CFRelease(img as CFTypeRef);
+            // Cocoa : origine en bas à gauche de l'écran principal.
+            let frame = CGRect {
+                origin: CGPoint { x: x as f64, y: primary_height() - (y + h) as f64 },
+                size: CGSize { width: w as f64, height: h as f64 },
+            };
+            let _: () = msg_send![self.window, setFrame: frame, display: true];
+            if !self.visible {
+                let _: () = msg_send![self.window, orderFrontRegardless];
+                self.visible = true;
+            }
+        }
+    }
+
+    fn set_ticking(&mut self, on: bool) {
+        unsafe {
+            if on && self.timer.is_null() {
+                let now = CFAbsoluteTimeGetCurrent();
+                self.timer = CFRunLoopTimerCreate(null(), now, 1.0 / 60.0, 0, 0, tick_cb, null_mut());
+                CFRunLoopAddTimer(CFRunLoopGetMain(), self.timer, kCFRunLoopCommonModes);
+            } else if !on && !self.timer.is_null() {
+                CFRunLoopTimerInvalidate(self.timer);
+                CFRelease(self.timer as CFTypeRef);
+                self.timer = null_mut();
+            }
+        }
+    }
+}
+
+extern "C" fn tick_cb(_t: CFRunLoopTimerRef, _ctx: *mut c_void) {
+    with_rt(|rt| rt.on_tick());
+}
+
+// ---------------------------------------------------------------- capture des évènements
+
+extern "C" fn tap_cb(_proxy: *mut c_void, ty: u32, ev: CGEventRef, _user: *mut c_void) -> CGEventRef {
+    if ty == TAP_DISABLED_TIMEOUT || ty == TAP_DISABLED_USER {
+        TAP.with(|t| unsafe { CGEventTapEnable(t.get(), true) });
+        return ev;
+    }
+    unsafe {
+        if CGEventGetIntegerValueField(ev, F_USER_DATA) == MAGIC {
+            return ev;
+        }
+    }
+    let swallow = with_rt(|rt| unsafe { handle_event(rt, ty, ev) }).unwrap_or(false);
+    if swallow {
+        null_mut()
+    } else {
+        ev
+    }
+}
+
+unsafe fn handle_event(rt: &mut Rt, ty: u32, ev: CGEventRef) -> bool {
+    let capturing = rt.backend.capturing;
+    let field = |f| CGEventGetIntegerValueField(ev, f);
+    let r = match ty {
+        MOVED | LDRAG | RDRAG | ODRAG => {
+            let (dx, dy) = (field(F_DELTA_X) as i32, field(F_DELTA_Y) as i32);
+            if capturing {
+                rt.engine.on_captured_motion(dx, dy);
+                true
+            } else {
+                rt.on_local_motion(dx, dy);
+                false
+            }
+        }
+        _ if !capturing => false,
+        LDOWN | LUP | RDOWN | RUP | ODOWN | OUP => {
+            let button = match ty {
+                LDOWN | LUP => 0,
+                RDOWN | RUP => 1,
+                _ => field(F_BUTTON_NUMBER).clamp(2, 4) as u8,
+            };
+            rt.engine.on_captured_button(button, matches!(ty, LDOWN | RDOWN | ODOWN));
+            true
+        }
+        SCROLL => {
+            let dy = field(F_POINT_DELTA_1) as i32 * 3;
+            let dx = field(F_POINT_DELTA_2) as i32 * 3;
+            rt.engine.on_captured_wheel(dx, dy);
+            true
+        }
+        KEYDOWN | KEYUP => {
+            if let Some(hid) = keymap::hid_from_mac(field(F_KEYCODE) as u16) {
+                rt.on_captured_key(hid, ty == KEYDOWN);
+            }
+            true
+        }
+        FLAGS_CHANGED => {
+            let vk = field(F_KEYCODE) as u16;
+            if let Some(hid) = keymap::hid_from_mac(vk) {
+                if vk == 0x39 {
+                    // Verr. Maj : un évènement par bascule → appui + relâchement.
+                    rt.on_captured_key(hid, true);
+                    rt.on_captured_key(hid, false);
+                } else if let Some((bit, _)) = modifier_bits(vk) {
+                    rt.on_captured_key(hid, CGEventGetFlags(ev) & bit != 0);
+                }
+            }
+            true
+        }
+        _ => true,
+    };
+    rt.after();
+    r
+}
+
+fn install_tap() -> bool {
+    let mask: u64 = [LDOWN, LUP, RDOWN, RUP, MOVED, LDRAG, RDRAG, KEYDOWN, KEYUP, FLAGS_CHANGED, SCROLL, ODOWN, OUP, ODRAG]
+        .iter()
+        .fold(0, |m, t| m | (1u64 << t));
+    unsafe {
+        let tap = CGEventTapCreate(SESSION_TAP, 0, 0, mask, tap_cb, null_mut());
+        if tap.is_null() {
+            return false;
+        }
+        let src = CFMachPortCreateRunLoopSource(null(), tap, 0);
+        CFRunLoopAddSource(CFRunLoopGetMain(), src, kCFRunLoopCommonModes);
+        CGEventTapEnable(tap, true);
+        TAP.with(|t| t.set(tap));
+    }
+    true
+}
+
+extern "C" fn retry_tap(timer: CFRunLoopTimerRef, _ctx: *mut c_void) {
+    if install_tap() {
+        config::log("accessibilité accordée");
+        unsafe {
+            CFRunLoopTimerInvalidate(timer);
+        }
+        with_rt(|rt| rt.after());
+    }
+}
+
+// ---------------------------------------------------------------- démarrage
+
+unsafe fn make_overlay_window() -> (*mut AnyObject, *mut AnyObject) {
+    let frame = CGRect { origin: CGPoint { x: 0.0, y: 0.0 }, size: CGSize { width: 1.0, height: 1.0 } };
+    let alloc: Allocated<AnyObject> = msg_send![class!(NSWindow), alloc];
+    // styleMask 0 = sans bordure, backing 2 = buffered.
+    let w: Retained<AnyObject> = msg_send![alloc, initWithContentRect: frame, styleMask: 0usize, backing: 2usize, defer: false];
+    let w = Retained::into_raw(w);
+    let clear: *mut AnyObject = msg_send![class!(NSColor), clearColor];
+    let _: () = msg_send![w, setOpaque: false];
+    let _: () = msg_send![w, setBackgroundColor: clear];
+    let _: () = msg_send![w, setHasShadow: false];
+    let _: () = msg_send![w, setIgnoresMouseEvents: true];
+    let _: () = msg_send![w, setReleasedWhenClosed: false];
+    let _: () = msg_send![w, setLevel: 1000isize]; // au-dessus de tout
+    // Tous les bureaux + au-dessus des applis plein écran.
+    let _: () = msg_send![w, setCollectionBehavior: (1usize << 0) | (1usize << 4) | (1usize << 8)];
+    let view: *mut AnyObject = msg_send![w, contentView];
+    let _: () = msg_send![view, setWantsLayer: true];
+    let layer: *mut AnyObject = msg_send![view, layer];
+    (w, layer)
+}
+
+pub fn main() {
+    let first_run = !config::dir().join("config.txt").exists();
+    unsafe {
+        let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+        let _: bool = msg_send![app, setActivationPolicy: 1isize]; // pas d'icône dans le Dock
+
+        let cfg = Config::load();
+        config::log(&format!("démarrage v{} ({})", env!("CARGO_PKG_VERSION"), cfg.name));
+        if first_run {
+            set_autostart(true);
+        }
+
+        let tray = match Tray::new(&cfg, autostart_enabled()) {
+            Ok(t) => Some(t),
+            Err(e) => {
+                config::log(&format!("icône impossible : {e}"));
+                None
+            }
+        };
+        let mut engine = Engine::new(cfg);
+        match Net::start(&engine.cfg, |ev| {
+            run_on_main(move || {
+                with_rt(|rt| rt.on_net(ev));
+            })
+        }) {
+            Ok(n) => engine.net = Some(n),
+            Err(e) => config::log(&format!("réseau impossible : {e}")),
+        }
+
+        let (window, layer) = make_overlay_window();
+        let backend = Mac {
+            window,
+            layer,
+            visible: false,
+            ctx: null_mut(),
+            buf: Vec::new(),
+            ov: (0, 0),
+            timer: null_mut(),
+            capturing: false,
+            held: [false; 5],
+            flags: 0,
+            last_click: (0, 0.0, 0),
+        };
+        RT.with(|r| *r.borrow_mut() = Some(Runtime { engine, backend, tray }));
+        with_rt(|rt| rt.after());
+
+        tray_icon::menu::MenuEvent::set_event_handler(Some(std::sync::Arc::new(|e: tray_icon::menu::MenuEvent| {
+            run_on_main(move || {
+                with_rt(|rt| rt.on_menu(e.id));
+            });
+        })));
+
+        // Permission Accessibilité : la boîte de dialogue système s'ouvre si besoin.
+        let keys = [kAXTrustedCheckOptionPrompt as CFTypeRef];
+        let vals = [kCFBooleanTrue];
+        let opts = CFDictionaryCreate(
+            null(),
+            keys.as_ptr(),
+            vals.as_ptr(),
+            1,
+            &kCFTypeDictionaryKeyCallBacks as *const c_void,
+            &kCFTypeDictionaryValueCallBacks as *const c_void,
+        );
+        AXIsProcessTrustedWithOptions(opts);
+        CFRelease(opts);
+        if !install_tap() {
+            config::log("en attente de la permission Accessibilité");
+            if let Some(Some(t)) = with_rt(|rt| rt.tray.as_mut().map(|t| t as *mut Tray)) {
+                (*t).set_status("Autorise Traverse : Réglages › Confidentialité › Accessibilité", false);
+            }
+            let timer = CFRunLoopTimerCreate(null(), CFAbsoluteTimeGetCurrent() + 2.0, 2.0, 0, 0, retry_tap, null_mut());
+            CFRunLoopAddTimer(CFRunLoopGetMain(), timer, kCFRunLoopCommonModes);
+        }
+
+        update::spawn_auto();
+        let _: () = msg_send![app, run];
+    }
+}

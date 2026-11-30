@@ -1,0 +1,29 @@
+//! Traverse — une souris et un clavier pour plusieurs ordinateurs.
+//!
+//! On pousse la souris contre un bord de l'écran → elle passe sur l'autre machine
+//! (même réseau local). Inactif tant qu'aucun appareil appairé n'est connecté.
+
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
+mod app;
+mod config;
+mod detect;
+mod engine;
+mod keymap;
+mod net;
+mod overlay;
+mod proto;
+mod ui;
+mod update;
+
+#[cfg(windows)]
+#[path = "platform/win.rs"]
+mod platform;
+
+#[cfg(target_os = "macos")]
+#[path = "platform/mac.rs"]
+mod platform;
+
+fn main() {
+    platform::main();
+}

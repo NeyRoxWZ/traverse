@@ -1,0 +1,72 @@
+name: build
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test --release
+      - run: cargo build --release
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item target/release/traverse.exe dist/Traverse-windows-x64.exe
+          $h = (Get-FileHash dist/Traverse-windows-x64.exe -Algorithm SHA256).Hash.ToLower()
+          Set-Content -NoNewline dist/Traverse-windows-x64.exe.sha256 "$h  Traverse-windows-x64.exe"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/*
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup target add aarch64-apple-darwin
+      - run: cargo build --release --target aarch64-apple-darwin
+      - name: Bundle .app
+        run: |
+          VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          APP=dist/Traverse.app
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+          cp target/aarch64-apple-darwin/release/traverse "$APP/Contents/MacOS/traverse"
+          sed "s/__VERSION__/$VERSION/g" packaging/Info.plist > "$APP/Contents/Info.plist"
+      - name: Sign (certificat auto-signé stable → la permission Accessibilité survit aux mises à jour)
+        env:
+          MAC_CERT_P12: ${{ secrets.MAC_CERT_P12 }}
+          MAC_CERT_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
+        run: |
+          APP=dist/Traverse.app
+          if [ -n "$MAC_CERT_P12" ]; then
+            KC=build.keychain
+            security create-keychain -p ci "$KC"
+            security set-keychain-settings "$KC"
+            security unlock-keychain -p ci "$KC"
+            echo "$MAC_CERT_P12" | base64 --decode > cert.p12
+            security import cert.p12 -k "$KC" -P "$MAC_CERT_PASSWORD" -T /usr/bin/codesign
+            security set-key-partition-list -S apple-tool:,apple: -s -k ci "$KC" > /dev/null
+            security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+            ID=$(security find-identity -p codesigning "$KC" | awk '/Traverse/ {print $2; exit}')
+            echo "identité : $ID"
+            codesign --force --deep --keychain "$KC" -s "$ID" -i app.traverse.Traverse "$APP"
+          else
+            echo "::warning::pas de certificat, signature ad-hoc"
+            codesign --force --deep -s - -i app.traverse.Traverse "$APP"
+          fi
+          codesign -dv --verbose=2 "$APP"
+      - name: Zip
+        run: |
+          cd dist
+          ditto -c -k --keepParent Traverse.app Traverse-macos-arm64.zip
+          shasum -a 256 Traverse-macos-arm64.zip > Traverse-macos-arm64.zip.sha256
+          rm -rf Traverse.app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: dist/*
