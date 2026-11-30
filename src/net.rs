@@ -140,7 +140,19 @@ fn beacon_for(cfg: &Config) -> Beacon {
 impl Net {
     /// Démarre le thread réseau. `notify` est appelé depuis ce thread.
     pub fn start(cfg: &Config, notify: impl Fn(NetEvent) + Send + 'static) -> std::io::Result<Net> {
-        let sock = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, PORT))?;
+        // Après une mise à jour, l'ancienne instance peut tenir le port quelques secondes.
+        let mut tries = 0;
+        let sock = loop {
+            match UdpSocket::bind((Ipv4Addr::UNSPECIFIED, PORT)) {
+                Ok(s) => break s,
+                Err(_) if tries < 50 => {
+                    tries += 1;
+                    std::thread::sleep(Duration::from_millis(200));
+                }
+                Err(e) => return Err(e),
+            }
+        };
+        no_inherit(&sock);
         sock.set_broadcast(true)?;
         sock.set_read_timeout(Some(Duration::from_millis(250)))?;
         let shared = Arc::new(Mutex::new(Shared {
@@ -223,6 +235,17 @@ pub fn local_ip() -> Option<Ipv4Addr> {
 
 fn broadcast_targets() -> Vec<SocketAddr> {
     vec![SocketAddr::from((Ipv4Addr::BROADCAST, PORT))]
+}
+
+/// Empêche les processus lancés (curl, nouvelle version) d'hériter du socket :
+/// sinon le port reste pris après la fermeture de l'ancienne instance.
+pub fn no_inherit(_sock: &UdpSocket) {
+    #[cfg(windows)]
+    unsafe {
+        use std::os::windows::io::AsRawSocket;
+        use windows_sys::Win32::Foundation::{SetHandleInformation, HANDLE_FLAG_INHERIT};
+        SetHandleInformation(_sock.as_raw_socket() as _, HANDLE_FLAG_INHERIT, 0);
+    }
 }
 
 fn run(sock: UdpSocket, shared: Arc<Mutex<Shared>>, notify: impl Fn(NetEvent)) {

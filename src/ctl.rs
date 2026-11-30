@@ -67,6 +67,7 @@ pub fn serve(on_command: impl Fn(&str) + Send + 'static) {
         crate::config::log("canal de contrôle indisponible");
         return;
     };
+    crate::net::no_inherit(&sock);
     std::thread::Builder::new()
         .name("ctl".into())
         .spawn(move || {

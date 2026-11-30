@@ -155,8 +155,33 @@ pub fn install_update(file: &Path) -> Result<(), String> {
         let _ = std::fs::rename(&old, &me);
         return Err(format!("copie : {e}"));
     }
-    std::process::Command::new(&me).arg("--after-update").spawn().map_err(|e| e.to_string())?;
+    let portable = std::env::args().any(|a| a == "--portable");
+    spawn_clean(&me, if portable { "--after-update --portable" } else { "--after-update" })?;
     quit();
+    // Filet de sécurité : l'ancienne instance doit disparaître pour libérer le port.
+    std::thread::spawn(|| {
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        std::process::exit(0);
+    });
+    Ok(())
+}
+
+/// Lance l'exe sans lui transmettre nos handles (sockets compris) : sinon la nouvelle
+/// instance garde le port UDP de l'ancienne et ne peut plus l'ouvrir elle-même.
+fn spawn_clean(exe: &Path, args: &str) -> Result<(), String> {
+    use windows_sys::Win32::System::Threading::{CreateProcessW, PROCESS_INFORMATION, STARTUPINFOW};
+    let mut cmdline = wide(&format!("\"{}\" {args}", exe.display()));
+    unsafe {
+        let mut si: STARTUPINFOW = zeroed();
+        si.cb = size_of::<STARTUPINFOW>() as u32;
+        let mut pi: PROCESS_INFORMATION = zeroed();
+        let ok = CreateProcessW(null(), cmdline.as_mut_ptr(), null(), null(), 0, 0, null(), null(), &si, &mut pi);
+        if ok == 0 {
+            return Err(format!("relance : erreur {}", GetLastError()));
+        }
+        CloseHandle(pi.hProcess);
+        CloseHandle(pi.hThread);
+    }
     Ok(())
 }
 
@@ -1476,6 +1501,17 @@ pub fn main() {
             Ok(n) => engine.net = Some(n),
             Err(e) => {
                 config::log(&format!("réseau impossible : {e}"));
+                // Lancé par une ancienne version qui nous a passé son socket : on se relance proprement.
+                if after_update && !std::env::args().any(|a| a == "--clean") {
+                    if let Ok(me) = std::env::current_exe() {
+                        let portable = std::env::args().any(|a| a == "--portable");
+                        let args = if portable { "--after-update --clean --portable" } else { "--after-update --clean" };
+                        if spawn_clean(&me, args).is_ok() {
+                            CloseHandle(_mutex);
+                            std::process::exit(0);
+                        }
+                    }
+                }
                 message_box(&format!("Réseau indisponible (port UDP {} occupé ?) : {e}", crate::proto::PORT));
             }
         }
