@@ -50,6 +50,17 @@ jobs:
           mkdir -p "$HELPER/Contents/MacOS"
           swiftc -O -parse-as-library -target arm64-apple-macos13.0 mac-settings/Settings.swift -o "$HELPER/Contents/MacOS/TraverseSettings"
           sed "s/__VERSION__/$VERSION/g" packaging/Settings-Info.plist > "$HELPER/Contents/Info.plist"
+          # Icône (carré blanc + logo ; macOS arrondit lui-même)
+          ICONSET=build/Traverse.iconset
+          mkdir -p "$ICONSET"
+          for s in 16 32 128 256 512; do
+            sips -z $s $s assets/app-mac-1024.png --out "$ICONSET/icon_${s}x${s}.png" >/dev/null
+            sips -z $((s*2)) $((s*2)) assets/app-mac-1024.png --out "$ICONSET/icon_${s}x${s}@2x.png" >/dev/null
+          done
+          iconutil -c icns "$ICONSET" -o build/Traverse.icns
+          mkdir -p "$HELPER/Contents/Resources"
+          cp build/Traverse.icns "$APP/Contents/Resources/Traverse.icns"
+          cp build/Traverse.icns "$HELPER/Contents/Resources/Traverse.icns"
       - name: Sign (certificat auto-signé stable → la permission Accessibilité survit aux mises à jour)
         env:
           MAC_CERT_P12: ${{ secrets.MAC_CERT_P12 }}

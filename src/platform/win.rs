@@ -708,6 +708,7 @@ pub fn main() {
         SetLayeredWindowAttributes(blank, 0, 1, LWA_ALPHA);
         // WDA_EXCLUDEFROMCAPTURE : l'overlay n'apparaît pas dans ses propres captures.
         let live_capture = SetWindowDisplayAffinity(overlay, 0x11) != 0;
+        config::log(&format!("capture en direct de l'écran : {live_capture}"));
         MAIN_HWND.store(overlay, Ordering::Relaxed);
 
         // Mouvements bruts de la souris, même sans le focus.

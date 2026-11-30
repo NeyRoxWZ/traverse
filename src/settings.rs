@@ -7,7 +7,7 @@ use crate::config::{self, display_code, Config};
 use crate::ctl::{self, Snapshot};
 use crate::detect::Edge;
 use crate::proto::normalize_code;
-use crate::ui::icon_rgba;
+use crate::ui::APP_ICON_64;
 use eframe::egui::{
     self, Align, Align2, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Frame, Layout, Margin, Pos2,
     Rect, Response, RichText, Sense, Shadow, Stroke, Ui, Vec2,
@@ -752,7 +752,7 @@ impl eframe::App for Settings {
 pub fn run() {
     let cfg = Config::load();
     let status: Arc<Mutex<Option<Snapshot>>> = Arc::new(Mutex::new(ctl::request("status").map(|s| Snapshot::decode(&s))));
-    let icon = egui::IconData { rgba: icon_rgba(64, (10, 132, 255), 1.0), width: 64, height: 64 };
+    let icon = egui::IconData { rgba: APP_ICON_64.to_vec(), width: 64, height: 64 };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title(WINDOW_TITLE)

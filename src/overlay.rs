@@ -125,7 +125,7 @@ fn warp(src: &[u32], f: &Frame, d: f32, s: f32) -> u32 {
             let tremble = (f.t * 50.0).sin() * p * p * 1.5 * fall;
             let rr = r * (1.0 + 1.25 * p * fall) + tremble;
             let glow = p * (-(r / 22.0).powi(2)).exp();
-            (rr, (fall * 5.0).min(1.0), glow * 0.85 - 0.28 * p * fall)
+            (rr, 1.0, glow * 0.85 - 0.28 * p * fall)
         }
         Fx::Pop(k) => {
             // Onde de choc qui part du trou et se calme.
@@ -133,10 +133,11 @@ fn warp(src: &[u32], f: &Frame, d: f32, s: f32) -> u32 {
             if r >= big_r {
                 return 0;
             }
-            let amp = 18.0 * (1.0 - k);
+            // L'onde s'éteint avant le bord de la zone : pas de raccord visible.
+            let amp = 18.0 * (1.0 - k) * (1.0 - r / big_r).powi(2);
             let rr = r + amp * (r * 0.07 - k * 20.0).sin() * (-r / 110.0).exp();
             let flash = (1.0 - k) * (-(r / 30.0).powi(2)).exp();
-            (rr, ((1.0 - r / big_r) * 6.0).min(1.0), flash)
+            (rr, 1.0, flash)
         }
         Fx::Enter(k) => {
             // Bombement : l'image est poussée vers l'intérieur puis reprend sa place.
@@ -147,7 +148,7 @@ fn warp(src: &[u32], f: &Frame, d: f32, s: f32) -> u32 {
             let fall = (1.0 - r / big_r).powi(2);
             let amp = 0.6 * (1.0 - k).powi(2);
             let rr = r * (1.0 - amp * fall) + 6.0 * (1.0 - k) * (r * 0.08 - k * 16.0).sin() * fall;
-            (rr, (fall * 5.0).min(1.0), (1.0 - k) * (-(r / 26.0).powi(2)).exp() * 0.8)
+            (rr, 1.0, (1.0 - k) * (-(r / 26.0).powi(2)).exp() * 0.8)
         }
     };
     let (rd, rs) = (ud * read_r * f.scale, us * read_r * f.scale + f.s0);

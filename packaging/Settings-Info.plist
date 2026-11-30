@@ -7,6 +7,7 @@
     <key>CFBundleIdentifier</key><string>app.traverse.Settings</string>
     <key>CFBundleExecutable</key><string>TraverseSettings</string>
     <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleIconFile</key><string>Traverse</string>
     <key>CFBundleVersion</key><string>__VERSION__</string>
     <key>CFBundleShortVersionString</key><string>__VERSION__</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>

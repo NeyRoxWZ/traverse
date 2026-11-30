@@ -16,26 +16,18 @@ pub struct Tray {
     connected: Option<bool>,
 }
 
-/// Icône dessinée à la volée : anneau + chevron "›" qui traverse.
-pub fn icon_rgba(size: usize, rgb: (u8, u8, u8), alpha: f32) -> Vec<u8> {
-    let k = size as f32 / 32.0;
-    let seg = |px: f32, py: f32, ax: f32, ay: f32, bx: f32, by: f32| {
-        let (vx, vy, wx, wy) = (bx - ax, by - ay, px - ax, py - ay);
-        let t = ((wx * vx + wy * vy) / (vx * vx + vy * vy)).clamp(0.0, 1.0);
-        ((wx - t * vx).powi(2) + (wy - t * vy).powi(2)).sqrt()
-    };
-    let mut rgba = Vec::with_capacity(size * size * 4);
-    for y in 0..size {
-        for x in 0..size {
-            let (px, py) = ((x as f32 + 0.5) / k, (y as f32 + 0.5) / k);
-            let ring = (((px - 16.0).powi(2) + (py - 16.0).powi(2)).sqrt() - 13.0).abs() - 1.6;
-            let chev = seg(px, py, 11.0, 9.0, 20.0, 16.0).min(seg(px, py, 20.0, 16.0, 11.0, 23.0)) - 2.0;
-            let d = ring.min(chev) * k;
-            let a = ((0.5 - d).clamp(0.0, 1.0) * alpha * 255.0) as u8;
-            rgba.extend_from_slice(&[rgb.0, rgb.1, rgb.2, a]);
-        }
-    }
-    rgba
+/// Logo unicolore 32×32 (noir + transparence), recoloré à la volée.
+const TRAY_MASK: &[u8] = include_bytes!("../assets/tray-32.rgba");
+
+/// Icône d'appli 64×64 (carré blanc arrondi + logo), pour les fenêtres.
+#[allow(dead_code)]
+pub const APP_ICON_64: &[u8] = include_bytes!("../assets/app-64.rgba");
+
+fn tinted(rgb: (u8, u8, u8), alpha: f32) -> Vec<u8> {
+    TRAY_MASK
+        .chunks_exact(4)
+        .flat_map(|p| [rgb.0, rgb.1, rgb.2, (p[3] as f32 * alpha) as u8])
+        .collect()
 }
 
 fn make_icon(connected: bool) -> Icon {
@@ -45,9 +37,9 @@ fn make_icon(connected: bool) -> Icon {
     } else if connected {
         ((10, 132, 255), 1.0)
     } else {
-        ((160, 160, 160), 1.0)
+        ((150, 150, 155), 1.0)
     };
-    Icon::from_rgba(icon_rgba(32, rgb, alpha), 32, 32).expect("icône")
+    Icon::from_rgba(tinted(rgb, alpha), 32, 32).expect("icône")
 }
 
 impl Tray {

@@ -22,6 +22,14 @@ mkdir -p "$HELPER/Contents/MacOS"
 swiftc -O -parse-as-library -target arm64-apple-macos13.0 mac-settings/Settings.swift -o "$HELPER/Contents/MacOS/TraverseSettings"
 sed "s/__VERSION__/$VERSION/g" packaging/Settings-Info.plist > "$HELPER/Contents/Info.plist"
 
+ICONSET=build/Traverse.iconset; mkdir -p "$ICONSET" "$APP/Contents/Resources" "$HELPER/Contents/Resources"
+for s in 16 32 128 256 512; do
+  sips -z $s $s assets/app-mac-1024.png --out "$ICONSET/icon_${s}x${s}.png" >/dev/null
+  sips -z $((s*2)) $((s*2)) assets/app-mac-1024.png --out "$ICONSET/icon_${s}x${s}@2x.png" >/dev/null
+done
+iconutil -c icns "$ICONSET" -o build/Traverse.icns
+cp build/Traverse.icns "$APP/Contents/Resources/"; cp build/Traverse.icns "$HELPER/Contents/Resources/"
+
 # Certificat stable si présent dans le trousseau, sinon ad-hoc.
 ID=$(security find-identity -p codesigning 2>/dev/null | awk '/Traverse Self-Signed/ {print $2; exit}')
 codesign --force --deep -s "${ID:--}" -i app.traverse.Traverse "$APP"
