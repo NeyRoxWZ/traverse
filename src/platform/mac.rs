@@ -158,6 +158,7 @@ extern "C" {
 
 extern "C" {
     fn CGSessionCopyCurrentDictionary() -> CFTypeRef;
+    fn CGWindowListCopyWindowInfo(option: u32, relative_to: u32) -> CFTypeRef;
     fn CGEventSourceSecondsSinceLastEventType(state: i32, ty: u32) -> f64;
     fn CFDictionaryGetValue(dict: CFTypeRef, key: CFTypeRef) -> CFTypeRef;
     fn dlopen(path: *const c_char, mode: i32) -> *mut c_void;
@@ -402,6 +403,8 @@ pub struct Mac {
     watch_panic: Option<(u8, u16)>,
     /// Compteur du presse-papier "glisser" au dernier clic gauche (pour savoir si un glisser a commencé).
     drag_mark: isize,
+    /// Plein écran au premier plan : (heure du test, résultat), pour ne pas le refaire à chaque mouvement.
+    fullscreen_cache: Cell<(f64, bool)>,
 }
 
 impl Mac {
@@ -524,6 +527,51 @@ unsafe fn pasteboard_files(pb: *mut AnyObject) -> Vec<PathBuf> {
         }
     }
     files
+}
+
+/// Une fenêtre de l'appli au premier plan occupe exactement tout un écran (jeu, vidéo…).
+fn frontmost_fullscreen() -> bool {
+    objc2::rc::autoreleasepool(|_| unsafe {
+        let ws: *mut AnyObject = msg_send![class!(NSWorkspace), sharedWorkspace];
+        let app: *mut AnyObject = msg_send![ws, frontmostApplication];
+        if app.is_null() {
+            return false;
+        }
+        let pid: i32 = msg_send![app, processIdentifier];
+        let mut ids = [0u32; 16];
+        let mut n = 0u32;
+        CGGetActiveDisplayList(16, ids.as_mut_ptr(), &mut n);
+        let screens: Vec<CGRect> = ids[..n as usize].iter().map(|d| CGDisplayBounds(*d)).collect();
+        // Fenêtres visibles, hors bureau (1 = à l'écran, 16 = sans le bureau).
+        let list = CGWindowListCopyWindowInfo(1 | 16, 0) as *mut AnyObject;
+        if list.is_null() {
+            return false;
+        }
+        let num = |d: *mut AnyObject, k: &str| -> f64 {
+            let v: *mut AnyObject = msg_send![d, objectForKey: nsstring(k)];
+            if v.is_null() { f64::NAN } else { msg_send![v, doubleValue] }
+        };
+        let count: usize = msg_send![list, count];
+        let mut full = false;
+        for i in 0..count {
+            let w: *mut AnyObject = msg_send![list, objectAtIndex: i];
+            if num(w, "kCGWindowOwnerPID") as i32 != pid || num(w, "kCGWindowLayer") != 0.0 {
+                continue;
+            }
+            let b: *mut AnyObject = msg_send![w, objectForKey: nsstring("kCGWindowBounds")];
+            if b.is_null() {
+                continue;
+            }
+            let (x, y, wd, ht) = (num(b, "X"), num(b, "Y"), num(b, "Width"), num(b, "Height"));
+            full = screens.iter().any(|s| {
+                (x - s.origin.x).abs() < 1.0 && (y - s.origin.y).abs() < 1.0 && (wd - s.size.width).abs() < 1.0 && (ht - s.size.height).abs() < 1.0
+            });
+            // Fenêtres de devant en premier : seule la plus haute de l'appli compte.
+            break;
+        }
+        CFRelease(list as CFTypeRef);
+        full
+    })
 }
 
 /// Presse-papier du glisser-déposer en cours (rempli par le Finder pendant un glisser).
@@ -676,6 +724,31 @@ fn watch_sleep() {
     }
 }
 
+/// Question Oui/Non dans une fenêtre système (sans bloquer l'appli).
+pub fn ask_yes_no(message: String, done: impl FnOnce(bool) + Send + 'static) {
+    std::thread::spawn(move || {
+        // Le texte passe en argument : pas d'injection possible dans le script.
+        let out = std::process::Command::new("osascript")
+            .args([
+                "-e",
+                "on run argv",
+                "-e",
+                "display dialog (item 1 of argv) with title \"Traverse\" buttons {\"Refuser\", \"Accepter\"} default button \"Accepter\" giving up after 60",
+                "-e",
+                "end run",
+                &message,
+            ])
+            .output();
+        let yes = out.map(|o| String::from_utf8_lossy(&o.stdout).contains("Accepter")).unwrap_or(false);
+        done(yes);
+    });
+}
+
+/// Ouvre un lien dans le navigateur par défaut.
+pub fn open_url(url: &str) {
+    let _ = std::process::Command::new("open").arg(url).spawn();
+}
+
 /// Montre un fichier dans le Finder.
 pub fn reveal(path: &Path) {
     let _ = std::process::Command::new("open").arg("-R").arg(path).spawn();
@@ -781,6 +854,17 @@ impl Backend for Mac {
         })
     }
 
+    fn foreground_fullscreen(&self) -> bool {
+        let now = unsafe { CFAbsoluteTimeGetCurrent() };
+        let (t, v) = self.fullscreen_cache.get();
+        if now - t < 0.5 {
+            return v;
+        }
+        let v = frontmost_fullscreen();
+        self.fullscreen_cache.set((now, v));
+        v
+    }
+
     fn dragged_files(&mut self) -> Vec<PathBuf> {
         // Bouton gauche enfoncé et un glisser a commencé depuis le clic.
         let left_down = unsafe { CGEventSourceButtonState(0, 0) };
@@ -788,6 +872,23 @@ impl Backend for Mac {
             return Vec::new();
         }
         objc2::rc::autoreleasepool(|_| unsafe { pasteboard_files(drag_pasteboard()) })
+    }
+
+    fn dragged_url(&mut self) -> Option<String> {
+        let left_down = unsafe { CGEventSourceButtonState(0, 0) };
+        if !left_down || drag_change_count() == self.drag_mark {
+            return None;
+        }
+        objc2::rc::autoreleasepool(|_| unsafe {
+            let pb = drag_pasteboard();
+            for ty in ["public.url", "public.utf8-plain-text"] {
+                let s: *mut AnyObject = msg_send![pb, stringForType: nsstring(ty)];
+                if let Some(u) = nsstring_to(s).filter(|u| crate::proto::safe_url(u).is_some()) {
+                    return Some(u.trim().to_string());
+                }
+            }
+            None
+        })
     }
 
     fn cancel_drag(&mut self) {
@@ -1197,6 +1298,7 @@ pub fn main() {
             cap_ctx: null_mut(),
             watch_panic: None,
             drag_mark: 0,
+            fullscreen_cache: Cell::new((0.0, false)),
         };
         RT.with(|r| *r.borrow_mut() = Some(Runtime { engine, backend, tray }));
         with_rt(|rt| rt.after());
@@ -1283,7 +1385,7 @@ mod tests {
     fn etat_session_mac() {
         let idle = super::idle_secs();
         let locked = super::screen_locked();
-        println!("inactif {idle:.1} s, verrouillé {locked:?}");
+        println!("inactif {idle:.1} s, verrouillé {locked:?}, plein écran {}", super::frontmost_fullscreen());
         assert!(idle >= 0.0 && locked.is_some());
     }
 }

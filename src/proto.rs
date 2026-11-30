@@ -97,6 +97,10 @@ pub enum Msg {
     Lock,
     /// L'expéditeur se met en veille.
     Sleep,
+    /// Interrupteur général basculé chez l'expéditeur.
+    Enabled(bool),
+    /// Lien glissé jusqu'au bord : à ouvrir dans le navigateur.
+    OpenUrl(String),
 }
 
 impl Msg {
@@ -143,6 +147,14 @@ impl Msg {
             }
             Msg::Lock => out.push(9),
             Msg::Sleep => out.push(10),
+            Msg::Enabled(on) => {
+                out.push(11);
+                out.push(on as u8);
+            }
+            Msg::OpenUrl(ref url) => {
+                out.push(12);
+                out.extend_from_slice(url.as_bytes());
+            }
         }
     }
 
@@ -161,9 +173,20 @@ impl Msg {
             8 => Msg::Clipboard(String::from_utf8(r.to_vec()).ok()?),
             9 => Msg::Lock,
             10 => Msg::Sleep,
+            11 => Msg::Enabled(*r.first()? != 0),
+            12 => Msg::OpenUrl(String::from_utf8(r.to_vec()).ok()?),
             _ => return None,
         })
     }
+}
+
+/// Lien web acceptable à ouvrir (http/https, pas d'espace ni de caractère de contrôle).
+pub fn safe_url(u: &str) -> Option<&str> {
+    let u = u.trim();
+    let ok = (u.starts_with("https://") || u.starts_with("http://"))
+        && u.len() <= 4096
+        && !u.chars().any(|c| c.is_whitespace() || c.is_control() || c == '"');
+    ok.then_some(u)
 }
 
 /// Code d'appairage normalisé : majuscules, lettres/chiffres seulement.
@@ -251,8 +274,61 @@ pub fn decode_bulk(buf: &[u8], c: &Cipher) -> Option<(u64, Vec<u8>)> {
     Some((id, plain))
 }
 
+/// Demande d'appairage (type 3, en clair) : clé publique éphémère X25519 + nom.
+pub fn encode_pair_request(id: u64, public: &[u8; 32], name: &str) -> Vec<u8> {
+    let mut out = Vec::with_capacity(HEADER + 32 + name.len());
+    out.extend_from_slice(MAGIC);
+    out.push(3);
+    out.extend_from_slice(&id.to_le_bytes());
+    out.extend_from_slice(public);
+    let n = name.as_bytes();
+    out.extend_from_slice(&n[..n.len().min(64)]);
+    out
+}
+
+/// Réponse (type 4) : accepté ? | clé publique [32] | nonce [12] | code chiffré avec la clé partagée.
+pub fn encode_pair_reply(id: u64, accepted: bool, public: &[u8; 32], shared: &[u8; 32], code: &str) -> Vec<u8> {
+    let mut out = Vec::with_capacity(HEADER + 64 + code.len());
+    out.extend_from_slice(MAGIC);
+    out.push(4);
+    out.extend_from_slice(&id.to_le_bytes());
+    out.push(accepted as u8);
+    out.extend_from_slice(public);
+    if accepted {
+        let key = Key::from(pair_key(shared));
+        let nonce = crate::config::random_bytes::<12>();
+        let aad = out.clone();
+        let ct = ChaCha20Poly1305::new(&key)
+            .encrypt(&Nonce::from(nonce), Payload { msg: code.as_bytes(), aad: &aad })
+            .expect("chiffrement");
+        out.extend_from_slice(&nonce);
+        out.extend_from_slice(&ct);
+    }
+    out
+}
+
+fn pair_key(shared: &[u8; 32]) -> [u8; 32] {
+    let mut h = Sha256::new();
+    h.update(b"traverse/v1/pair/");
+    h.update(shared);
+    h.finalize().into()
+}
+
+/// Déchiffre le code reçu dans une réponse d'appairage.
+pub fn open_pair_reply(raw: &[u8], shared: &[u8; 32]) -> Option<String> {
+    let aad = raw.get(..HEADER + 1 + 32)?;
+    let nonce: [u8; 12] = raw.get(HEADER + 33..HEADER + 45)?.try_into().ok()?;
+    let key = Key::from(pair_key(shared));
+    let plain = ChaCha20Poly1305::new(&key).decrypt(&Nonce::from(nonce), Payload { msg: raw.get(HEADER + 45..)?, aad }).ok()?;
+    String::from_utf8(plain).ok()
+}
+
 pub enum Packet {
     Beacon(Beacon),
+    /// Demande d'appairage : id, clé publique, nom.
+    PairRequest { id: u64, public: [u8; 32], name: String },
+    /// Réponse : id, accepté, clé publique (le reste se déchiffre avec open_pair_reply).
+    PairReply { id: u64, accepted: bool, public: [u8; 32] },
     /// id expéditeur, sel, compteur, message déchiffré
     Data { id: u64, salt: [u8; 4], counter: u64, msg: Msg },
 }
@@ -279,6 +355,12 @@ pub fn decode(buf: &[u8], cipher: Option<&Cipher>) -> Option<Packet> {
                 name: String::from_utf8_lossy(&r[12..]).into_owned(),
             }))
         }
+        3 if r.len() >= 32 => Some(Packet::PairRequest {
+            id,
+            public: r[..32].try_into().unwrap(),
+            name: String::from_utf8_lossy(&r[32..]).into_owned(),
+        }),
+        4 if r.len() >= 33 => Some(Packet::PairReply { id, accepted: r[0] == 1, public: r[1..33].try_into().unwrap() }),
         1 => {
             let c = cipher?;
             if r.len() < 12 + 16 {
@@ -315,6 +397,8 @@ mod tests {
             Msg::Clipboard("copié → collé ✓".into()),
             Msg::Lock,
             Msg::Sleep,
+            Msg::Enabled(false),
+            Msg::OpenUrl("https://youtu.be/x?t=42".into()),
         ];
         for (i, m) in msgs.iter().enumerate() {
             let p = encode_data(&c, 42, [1, 2, 3, 4], i as u64, m);
@@ -343,5 +427,25 @@ mod tests {
             _ => panic!(),
         }
         assert_eq!(code_tag("ab-cd"), code_tag("ABCD"));
+    }
+
+    #[test]
+    fn pairing_exchange() {
+        use x25519_dalek::{PublicKey, StaticSecret};
+        // A demande, B accepte et envoie son code chiffré.
+        let a = StaticSecret::from([7u8; 32]);
+        let a_pub = PublicKey::from(&a);
+        let req = encode_pair_request(1, a_pub.as_bytes(), "MacBook");
+        let Some(Packet::PairRequest { id, public, name }) = decode(&req, None) else { panic!() };
+        assert_eq!((id, name.as_str()), (1, "MacBook"));
+        let b = StaticSecret::from([9u8; 32]);
+        let b_shared = b.diffie_hellman(&PublicKey::from(public));
+        let reply = encode_pair_reply(2, true, PublicKey::from(&b).as_bytes(), b_shared.as_bytes(), "ABCD-EFGH");
+        let Some(Packet::PairReply { accepted, public, .. }) = decode(&reply, None) else { panic!() };
+        assert!(accepted);
+        let a_shared = a.diffie_hellman(&PublicKey::from(public));
+        assert_eq!(open_pair_reply(&reply, a_shared.as_bytes()).as_deref(), Some("ABCD-EFGH"));
+        // Un tiers sans la bonne clé ne lit rien.
+        assert_eq!(open_pair_reply(&reply, &[0u8; 32]), None);
     }
 }

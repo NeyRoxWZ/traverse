@@ -26,6 +26,13 @@ pub struct Runtime<B: Backend> {
 /// Démarre l'écoute des commandes des réglages (à appeler une fois, thread principal prêt).
 pub fn start_control() {
     start_clipboard_sync();
+    platform::with_rt(|rt| {
+        let on = rt.engine.cfg.enabled;
+        ctl::STATUS.lock().unwrap().enabled = on;
+        if let Some(t) = rt.tray.as_mut() {
+            t.set_enabled(on);
+        }
+    });
     {
         let mut s = ctl::STATUS.lock().unwrap();
         s.autostart = platform::autostart_enabled();
@@ -46,6 +53,8 @@ static CLIP_LAST: Mutex<Option<u64>> = Mutex::new(None);
 /// Verrouillage/veille demandés par l'autre appareil : on ne lui renvoie pas l'ordre.
 static REMOTE_POWER: Mutex<Option<std::time::Instant>> = Mutex::new(None);
 static WAS_LOCKED: AtomicBool = AtomicBool::new(false);
+/// Une fenêtre "X veut se connecter" est déjà affichée.
+static ASKING: AtomicBool = AtomicBool::new(false);
 
 /// Un verrouillage/une veille n'est transmis que s'il vient de l'utilisateur (activité très
 /// récente) : pas ceux déclenchés par l'inactivité, sinon le Mac qui s'éteint tout seul
@@ -80,6 +89,7 @@ pub fn start_clipboard_sync() {
                 platform::with_rt(|rt| {
                     rt.on_clipboard_poll();
                     rt.poll_lock();
+                    rt.refresh_devices();
                 });
             });
         })
@@ -111,6 +121,7 @@ impl<B: Backend> Runtime<B> {
             }
             let light = match (connected, self.engine.mode()) {
                 (false, _) => Light::Off,
+                (true, Mode::Idle) if !self.engine.cfg.enabled => Light::Off,
                 (true, Mode::Idle) => Light::Connected,
                 (true, Mode::Sending) => Light::Sending,
                 (true, Mode::Receiving) => Light::Receiving,
@@ -126,13 +137,59 @@ impl<B: Backend> Runtime<B> {
 
     pub fn on_net(&mut self, ev: NetEvent) {
         match ev {
+            NetEvent::PairRequest { id, name, addr, public } => {
+                if ASKING.swap(true, Ordering::SeqCst) {
+                    return; // une demande à la fois
+                }
+                config::log(&format!("demande d'appairage de {name}"));
+                let name2 = name.clone();
+                platform::ask_yes_no(
+                    format!("« {name} » veut se connecter à cet ordinateur avec Traverse.\n\nAccepter ?"),
+                    move |yes| {
+                        platform::run_on_main(move || {
+                            ASKING.store(false, Ordering::SeqCst);
+                            platform::with_rt(|rt| rt.answer_pair(id, &name2, addr, public, yes));
+                        })
+                    },
+                );
+                return;
+            }
+            NetEvent::Paired { name, code } => {
+                config::log(&format!("appairé avec {name}"));
+                self.engine.cfg.pair_code = config::display_code(&code);
+                self.engine.settings_changed();
+                ctl::STATUS.lock().unwrap().pair_msg = format!("Connecté à {name}");
+                self.after();
+                return;
+            }
+            NetEvent::PairRefused { name } => {
+                ctl::STATUS.lock().unwrap().pair_msg = format!("{name} a refusé la connexion");
+                return;
+            }
             NetEvent::Msg(Msg::Clipboard(text)) => {
                 // Ancien format (v0.3.5) : texte par UDP.
                 self.on_incoming(Incoming::Clip(Clip::Text(text)));
                 return;
             }
+            NetEvent::Msg(Msg::OpenUrl(url)) => {
+                if self.engine.cfg.enabled && self.engine.cfg.drop_links {
+                    if let Some(u) = crate::proto::safe_url(&url) {
+                        config::log("ouverture d'un lien reçu");
+                        platform::open_url(u);
+                    }
+                }
+                return;
+            }
+            NetEvent::Msg(Msg::Enabled(on)) => {
+                if self.engine.cfg.enabled != on {
+                    config::log(if on { "activé depuis l'autre appareil" } else { "mis en pause depuis l'autre appareil" });
+                    self.apply_enabled(on);
+                }
+                self.after();
+                return;
+            }
             NetEvent::Msg(m @ (Msg::Lock | Msg::Sleep)) => {
-                if self.engine.cfg.lock_sync {
+                if self.engine.cfg.lock_sync && self.engine.cfg.enabled {
                     *REMOTE_POWER.lock().unwrap() = Some(std::time::Instant::now());
                     self.engine.local_panic(&mut self.backend);
                     if m == Msg::Lock {
@@ -153,11 +210,71 @@ impl<B: Backend> Runtime<B> {
     }
 
     /// Cet ordinateur vient d'être verrouillé.
+    /// Réponse à "X veut se connecter".
+    fn answer_pair(&mut self, _id: u64, name: &str, addr: std::net::SocketAddr, public: [u8; 32], yes: bool) {
+        config::log(&format!("appairage avec {name} : {}", if yes { "accepté" } else { "refusé" }));
+        if let Some(n) = &self.engine.net {
+            n.answer_pair(addr, public, yes, &self.engine.cfg.code);
+        }
+        if yes {
+            // L'autre connaît maintenant notre code : on annonce le nôtre (ancien appairage oublié).
+            if !self.engine.cfg.pair_code.is_empty() {
+                self.engine.cfg.pair_code.clear();
+                self.engine.settings_changed();
+            }
+            ctl::STATUS.lock().unwrap().pair_msg = format!("Connecté à {name}");
+        }
+    }
+
+    /// Liste des ordinateurs vus, pour les réglages.
+    pub fn refresh_devices(&mut self) {
+        let Some(n) = &self.engine.net else { return };
+        let list = n
+            .devices()
+            .into_iter()
+            .map(|d| {
+                let os = match d.os {
+                    crate::proto::Os::Windows => "Windows",
+                    crate::proto::Os::Mac => "Mac",
+                    crate::proto::Os::Linux => "Autre",
+                };
+                (d.id, os.to_string(), d.paired, d.name)
+            })
+            .collect();
+        ctl::STATUS.lock().unwrap().devices = list;
+    }
+
+    /// Interrupteur général (sans prévenir l'autre appareil).
+    fn apply_enabled(&mut self, on: bool) {
+        self.engine.cfg.enabled = on;
+        if !on {
+            // Chacun reprend sa souris.
+            self.engine.local_panic(&mut self.backend);
+        }
+        self.engine.cfg.save();
+        self.engine.mark_status_dirty();
+        ctl::STATUS.lock().unwrap().enabled = on;
+        if let Some(t) = self.tray.as_mut() {
+            t.set_enabled(on);
+        }
+    }
+
+    /// Interrupteur général basculé ici : appliqué puis transmis à l'autre appareil.
+    pub fn set_enabled(&mut self, on: bool) {
+        if self.engine.cfg.enabled == on {
+            return;
+        }
+        config::log(if on { "Traverse activé" } else { "Traverse en pause" });
+        self.apply_enabled(on);
+        self.engine.send(Msg::Enabled(on));
+        self.after();
+    }
+
     pub fn on_local_lock(&mut self) {
         // Le clavier/la souris reviennent chacun chez soi.
         self.engine.local_panic(&mut self.backend);
         let idle = platform::idle_secs();
-        if self.engine.cfg.lock_sync && !remote_power_recent() {
+        if self.engine.cfg.lock_sync && self.engine.cfg.enabled && !remote_power_recent() {
             if idle < USER_ACTION_SECS {
                 config::log("verrouillage → l'autre appareil aussi");
                 self.engine.send(Msg::Lock);
@@ -172,7 +289,7 @@ impl<B: Backend> Runtime<B> {
     pub fn on_local_sleep(&mut self) {
         self.engine.local_panic(&mut self.backend);
         let idle = platform::idle_secs();
-        if self.engine.cfg.lock_sync && !remote_power_recent() {
+        if self.engine.cfg.lock_sync && self.engine.cfg.enabled && !remote_power_recent() {
             if idle < USER_ACTION_SECS {
                 config::log("veille → l'autre appareil aussi");
                 self.engine.send(Msg::Sleep);
@@ -204,7 +321,7 @@ impl<B: Backend> Runtime<B> {
     pub fn on_incoming(&mut self, inc: Incoming) {
         match inc {
             Incoming::Clip(clip) => {
-                if !self.engine.cfg.clipboard {
+                if !self.engine.cfg.clipboard || !self.engine.cfg.enabled {
                     return;
                 }
                 let what = match &clip {
@@ -219,6 +336,10 @@ impl<B: Backend> Runtime<B> {
                 config::log(&format!("presse-papier reçu ({what})"));
             }
             Incoming::Dropped(paths) => {
+                if !self.engine.cfg.enabled || !self.engine.cfg.drop_files {
+                    config::log("fichiers glissés refusés (désactivé dans les réglages)");
+                    return;
+                }
                 config::log(&format!("{} élément(s) déposé(s) dans Téléchargements", paths.len()));
                 if let Some(p) = paths.first() {
                     platform::reveal(p);
@@ -231,7 +352,7 @@ impl<B: Backend> Runtime<B> {
     pub fn on_clipboard_poll(&mut self) {
         let seq = platform::clipboard_change_count();
         let prev = CLIP_SEQ.swap(seq, Ordering::Relaxed);
-        if seq == prev || !self.engine.cfg.clipboard {
+        if seq == prev || !self.engine.cfg.clipboard || !self.engine.cfg.enabled {
             return;
         }
         let Some(clip) = platform::clipboard_read() else { return };
@@ -291,6 +412,10 @@ impl<B: Backend> Runtime<B> {
     pub fn on_menu(&mut self, id: MenuId) {
         match self.tray.as_ref().and_then(|t| t.action_for(&id)) {
             Some(Action::Settings) => platform::open_settings(),
+            Some(Action::Toggle) => {
+                let on = !self.engine.cfg.enabled;
+                self.set_enabled(on);
+            }
             Some(Action::Quit) => platform::quit(),
             None => {}
         }
@@ -300,8 +425,11 @@ impl<B: Backend> Runtime<B> {
         match cmd {
             "reload" => {
                 let id = self.engine.cfg.id;
+                let enabled = self.engine.cfg.enabled;
                 let mut cfg = Config::load();
                 cfg.id = id;
+                // L'interrupteur général passe par "enabled=0|1", pas par le fichier.
+                cfg.enabled = enabled;
                 self.engine.cfg = cfg;
                 self.engine.settings_changed();
                 config::log("réglages rechargés");
@@ -309,6 +437,16 @@ impl<B: Backend> Runtime<B> {
             "update" => check_update_in_background(),
             "screen-permission" => platform::request_screen_capture(),
             "open-settings" => platform::open_settings(),
+            "quit" => platform::quit(),
+            "enabled=1" | "enabled=0" => self.set_enabled(cmd.ends_with('1')),
+            _ if cmd.starts_with("pair-request=") => {
+                let id = cmd["pair-request=".len()..].parse::<u64>().ok();
+                let name = id.and_then(|id| self.engine.net.as_ref().and_then(|n| n.request_pair(id)));
+                ctl::STATUS.lock().unwrap().pair_msg = match name {
+                    Some(n) => format!("Demande envoyée à {n} : accepte sur cet ordinateur-là."),
+                    None => "Appareil introuvable : réessaie.".into(),
+                };
+            }
             "autostart=1" | "autostart=0" => {
                 platform::set_autostart(cmd.ends_with('1'));
                 ctl::STATUS.lock().unwrap().autostart = platform::autostart_enabled();

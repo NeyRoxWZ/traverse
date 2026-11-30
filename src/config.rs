@@ -18,6 +18,8 @@ pub struct Config {
     /// Touche panique : modificateurs (1 Ctrl, 2 Alt/Option, 4 Maj, 8 Win/Cmd) + touche HID.
     pub panic_mods: u8,
     pub panic_key: u16,
+    /// Interrupteur général : faux = on reste connecté mais plus rien ne passe.
+    pub enabled: bool,
     /// Presse-papier partagé (texte, images, fichiers).
     pub clipboard: bool,
     /// Verrouiller / mettre en veille un ordinateur fait pareil sur l'autre.
@@ -26,6 +28,12 @@ pub struct Config {
     pub peer_ip: String,
     /// Applis (noms séparés par des virgules) au premier plan desquelles on ne passe jamais.
     pub exclude: String,
+    /// Pas de passage quand l'appli au premier plan est en plein écran (jeux).
+    pub block_fullscreen: bool,
+    /// Glisser des fichiers vers l'autre ordinateur.
+    pub drop_files: bool,
+    /// Glisser un lien/une page vers l'autre ordinateur l'ouvre dans son navigateur.
+    pub drop_links: bool,
 }
 
 pub fn dir() -> PathBuf {
@@ -104,10 +112,14 @@ impl Config {
             theme: "system".into(),
             panic_mods: 3,
             panic_key: 0x29,
+            enabled: true,
             clipboard: true,
             lock_sync: true,
             peer_ip: String::new(),
             exclude: String::new(),
+            block_fullscreen: true,
+            drop_files: true,
+            drop_links: true,
         };
         let mut found = false;
         if let Ok(text) = std::fs::read_to_string(path()) {
@@ -137,10 +149,14 @@ impl Config {
                         }
                     }
                     "theme" if matches!(v, "system" | "light" | "dark") => c.theme = v.into(),
+                    "enabled" => c.enabled = v != "0",
                     "clipboard" => c.clipboard = v != "0",
                     "lock_sync" => c.lock_sync = v != "0",
                     "peer_ip" => c.peer_ip = v.into(),
                     "exclude" => c.exclude = v.into(),
+                    "block_fullscreen" => c.block_fullscreen = v != "0",
+                    "drop_files" => c.drop_files = v != "0",
+                    "drop_links" => c.drop_links = v != "0",
                     _ => {}
                 }
             }
@@ -161,7 +177,7 @@ impl Config {
             Edge::Bottom => "bottom",
         };
         let text = format!(
-            "id={}\nname={}\ncode={}\npair={}\nedge={}\nhold={}\ntheme={}\npanic={}:{}\nclipboard={}\nlock_sync={}\npeer_ip={}\nexclude={}\n",
+            "id={}\nname={}\ncode={}\npair={}\nedge={}\nhold={}\ntheme={}\npanic={}:{}\nenabled={}\nclipboard={}\nlock_sync={}\npeer_ip={}\nexclude={}\nblock_fullscreen={}\ndrop_files={}\ndrop_links={}\n",
             self.id,
             self.name,
             self.code,
@@ -171,10 +187,14 @@ impl Config {
             self.theme,
             self.panic_mods,
             self.panic_key,
+            self.enabled as u8,
             self.clipboard as u8,
             self.lock_sync as u8,
             self.peer_ip.trim(),
             self.exclude.replace('\n', " ").trim(),
+            self.block_fullscreen as u8,
+            self.drop_files as u8,
+            self.drop_links as u8,
         );
         let _ = std::fs::write(path(), text);
     }

@@ -68,6 +68,103 @@ fn message_box(text: &str) {
 
 // ---------------------------------------------------------------- installation
 
+const UNINSTALL_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Traverse";
+
+/// Lance une commande PowerShell sans fenêtre et attend la fin.
+fn powershell(script: &str) {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let _ = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script])
+        .creation_flags(CREATE_NO_WINDOW)
+        .status();
+}
+
+fn ps_quote(p: &Path) -> String {
+    format!("'{}'", p.display().to_string().replace('\'', "''"))
+}
+
+fn set_reg_str(key: &str, name: &str, value: &str) {
+    let (k, n, v) = (wide(key), wide(name), wide(value));
+    unsafe {
+        RegSetKeyValueW(HKEY_CURRENT_USER, k.as_ptr(), n.as_ptr(), REG_SZ, v.as_ptr() as *const _, (v.len() * 2) as u32);
+    }
+}
+
+fn set_reg_dword(key: &str, name: &str, value: u32) {
+    let (k, n) = (wide(key), wide(name));
+    unsafe {
+        RegSetKeyValueW(HKEY_CURRENT_USER, k.as_ptr(), n.as_ptr(), REG_DWORD, &value as *const u32 as *const _, 4);
+    }
+}
+
+/// Appli "comme les autres" : raccourcis menu Démarrer + Bureau, et entrée dans
+/// Paramètres › Applications installées (avec Désinstaller). Refait à chaque démarrage
+/// pour que la version affichée suive les mises à jour.
+fn register_app(first_install: bool) {
+    let exe = install_path();
+    let exe_s = exe.display().to_string();
+    set_reg_str(UNINSTALL_KEY, "DisplayName", "Traverse");
+    set_reg_str(UNINSTALL_KEY, "DisplayVersion", env!("CARGO_PKG_VERSION"));
+    set_reg_str(UNINSTALL_KEY, "Publisher", "NeyRox");
+    set_reg_str(UNINSTALL_KEY, "DisplayIcon", &exe_s);
+    set_reg_str(UNINSTALL_KEY, "InstallLocation", &install_dir().display().to_string());
+    set_reg_str(UNINSTALL_KEY, "UninstallString", &format!("\"{exe_s}\" --uninstall"));
+    set_reg_dword(UNINSTALL_KEY, "NoModify", 1);
+    set_reg_dword(UNINSTALL_KEY, "NoRepair", 1);
+    let size_kb = std::fs::metadata(&exe).map(|m| (m.len() / 1024) as u32).unwrap_or(0);
+    set_reg_dword(UNINSTALL_KEY, "EstimatedSize", size_kb);
+
+    let programs = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_default().join("Microsoft\\Windows\\Start Menu\\Programs");
+    let start_lnk = programs.join("Traverse.lnk");
+    // Raccourci Bureau seulement à la 1re installation (si on le supprime, il ne revient pas).
+    let first_install = first_install || !start_lnk.exists();
+    let desktop = if first_install { "[Environment]::GetFolderPath('Desktop') + '\\Traverse.lnk'".to_string() } else { String::new() };
+    if start_lnk.exists() && desktop.is_empty() {
+        return;
+    }
+    let mut targets = vec![ps_quote(&start_lnk)];
+    if !desktop.is_empty() {
+        targets.push(format!("({desktop})"));
+    }
+    let script = format!(
+        "$w = New-Object -ComObject WScript.Shell; foreach ($l in @({})) {{ $s = $w.CreateShortcut($l); $s.TargetPath = {}; $s.WorkingDirectory = {}; $s.IconLocation = {}; $s.Description = 'Une souris et un clavier pour plusieurs ordinateurs'; $s.Save() }}",
+        targets.join(", "),
+        ps_quote(&exe),
+        ps_quote(&install_dir()),
+        ps_quote(&exe),
+    );
+    powershell(&script);
+}
+
+/// Traverse.exe --uninstall : retire tout (réglages gardés dans %APPDATA%\Traverse).
+fn uninstall() {
+    let (t, c) = (wide("Désinstaller Traverse de cet ordinateur ?"), wide("Traverse"));
+    let answer = unsafe { MessageBoxW(null_mut(), t.as_ptr(), c.as_ptr(), MB_YESNO | MB_ICONQUESTION | MB_TOPMOST) };
+    if answer != IDYES {
+        return;
+    }
+    // Arrêter l'instance en cours.
+    crate::ctl::request("quit");
+    std::thread::sleep(std::time::Duration::from_millis(1500));
+    set_autostart(false);
+    let k = wide(UNINSTALL_KEY);
+    unsafe {
+        RegDeleteTreeW(HKEY_CURRENT_USER, k.as_ptr());
+    }
+    let programs = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_default().join("Microsoft\\Windows\\Start Menu\\Programs");
+    let _ = std::fs::remove_file(programs.join("Traverse.lnk"));
+    powershell("Remove-Item -LiteralPath ([Environment]::GetFolderPath('Desktop') + '\\Traverse.lnk') -ErrorAction SilentlyContinue");
+    // L'exe en cours ne peut pas s'effacer lui-même : un cmd le fait une fois qu'on a quitté.
+    use std::os::windows::process::CommandExt;
+    let dir = install_dir();
+    let _ = std::process::Command::new("cmd")
+        .args(["/C", &format!("ping -n 3 127.0.0.1 >nul & rmdir /s /q \"{}\"", dir.display())])
+        .creation_flags(0x0800_0000)
+        .spawn();
+    message_box("Traverse a été désinstallé.");
+}
+
 fn install_dir() -> PathBuf {
     let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(|| config::dir());
     base.join("Programs").join("Traverse")
@@ -141,6 +238,7 @@ fn ensure_installed() -> bool {
         return true;
     }
     set_autostart(true);
+    register_app(true);
     let _ = std::process::Command::new(&target).spawn();
     true
 }
@@ -576,6 +674,22 @@ fn watch_power(hwnd: HWND) {
     }
 }
 
+/// Question Oui/Non dans une fenêtre système (sans bloquer l'appli).
+pub fn ask_yes_no(message: String, done: impl FnOnce(bool) + Send + 'static) {
+    std::thread::spawn(move || {
+        let (t, c) = (wide(&message), wide("Traverse"));
+        let r = unsafe {
+            MessageBoxW(null_mut(), t.as_ptr(), c.as_ptr(), MB_YESNO | MB_ICONQUESTION | MB_TOPMOST | MB_SETFOREGROUND)
+        };
+        done(r == IDYES);
+    });
+}
+
+/// Ouvre un lien dans le navigateur par défaut.
+pub fn open_url(url: &str) {
+    let _ = std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).spawn();
+}
+
 /// Montre un fichier dans l'Explorateur.
 pub fn reveal(path: &Path) {
     let mut arg = std::ffi::OsString::from("/select,");
@@ -827,11 +941,47 @@ impl Backend for Win {
         }
     }
 
+    fn foreground_fullscreen(&self) -> bool {
+        unsafe {
+            let hwnd = GetForegroundWindow();
+            if hwnd.is_null() {
+                return false;
+            }
+            let mut cls = [0u16; 64];
+            let n = GetClassNameW(hwnd, cls.as_mut_ptr(), cls.len() as i32).max(0) as usize;
+            if matches!(String::from_utf16_lossy(&cls[..n]).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd") {
+                return false; // bureau, barre des tâches
+            }
+            // Fenêtre normale (même agrandie) : elle a une barre de titre.
+            if GetWindowLongW(hwnd, GWL_STYLE) as u32 & WS_CAPTION == WS_CAPTION {
+                return false;
+            }
+            let mut r: RECT = zeroed();
+            if GetWindowRect(hwnd, &mut r) == 0 {
+                return false;
+            }
+            let mut mi: MONITORINFO = zeroed();
+            mi.cbSize = size_of::<MONITORINFO>() as u32;
+            if GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mut mi) == 0 {
+                return false;
+            }
+            let m = mi.rcMonitor;
+            r.left <= m.left && r.top <= m.top && r.right >= m.right && r.bottom >= m.bottom
+        }
+    }
+
     fn dragged_files(&mut self) -> Vec<PathBuf> {
         if !left_button_down() {
             return Vec::new();
         }
         dnd::take_recent()
+    }
+
+    fn dragged_url(&mut self) -> Option<String> {
+        if !left_button_down() {
+            return None;
+        }
+        dnd::take_recent_url()
     }
 
     fn cancel_drag(&mut self) {
@@ -1246,6 +1396,53 @@ mod dnd {
 
     /// Derniers fichiers vus en glisser au-dessus de la bande (et quand).
     static FILES: Mutex<Option<(Instant, Vec<PathBuf>)>> = Mutex::new(None);
+    /// Dernier lien vu en glisser (onglet, cadenas de la barre d'adresse, lien d'une page).
+    static URL: Mutex<Option<(Instant, String)>> = Mutex::new(None);
+
+    unsafe fn global_bytes(h: *mut c_void) -> Vec<u8> {
+        use windows_sys::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
+        let p = GlobalLock(h) as *const u8;
+        if p.is_null() {
+            return Vec::new();
+        }
+        let v = std::slice::from_raw_parts(p, GlobalSize(h)).to_vec();
+        GlobalUnlock(h);
+        v
+    }
+
+    /// Texte d'un format du glisser (UTF-16 si `wide`), ou rien.
+    unsafe fn text_of(data: *mut c_void, cf: u16, wide: bool) -> Option<String> {
+        let vtbl = *(data as *const *const DataObjectVtbl);
+        let fmt = FormatEtc { cf, ptd: std::ptr::null_mut(), aspect: 1, lindex: -1, tymed: 1 };
+        let mut med = StgMedium { tymed: 0, data: std::ptr::null_mut(), release: std::ptr::null_mut() };
+        if ((*vtbl).get_data)(data, &fmt, &mut med) != S_OK {
+            return None;
+        }
+        let bytes = if med.tymed == 1 && !med.data.is_null() { global_bytes(med.data) } else { Vec::new() };
+        ReleaseStgMedium(&mut med);
+        let text = if wide {
+            let u: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|c| *c != 0).collect();
+            String::from_utf16_lossy(&u)
+        } else {
+            String::from_utf8_lossy(bytes.split(|b| *b == 0).next().unwrap_or(&[])).into_owned()
+        };
+        Some(text.trim().to_string()).filter(|t| !t.is_empty())
+    }
+
+    unsafe fn url_of(data: *mut c_void) -> Option<String> {
+        use windows_sys::Win32::System::DataExchange::RegisterClipboardFormatW;
+        if data.is_null() {
+            return None;
+        }
+        let reg = |n: &str| {
+            let w: Vec<u16> = n.encode_utf16().chain(Some(0)).collect();
+            RegisterClipboardFormatW(w.as_ptr()) as u16
+        };
+        [(reg("UniformResourceLocatorW"), true), (reg("UniformResourceLocator"), false), (13u16, true)]
+            .into_iter()
+            .filter_map(|(cf, wide)| text_of(data, cf, wide))
+            .find(|t| crate::proto::safe_url(t).is_some())
+    }
 
     /// IUnknown {00000000-…-C000-000000000046} ou IDropTarget {00000122-…}.
     fn is_ours(g: &GUID) -> bool {
@@ -1308,8 +1505,10 @@ mod dnd {
 
     unsafe extern "system" fn drag_enter(_this: *mut Target, data: *mut c_void, _keys: u32, _pt: Pt, effect: *mut u32) -> HRESULT {
         let files = files_of(data);
-        let has = !files.is_empty();
-        *FILES.lock().unwrap() = has.then(|| (Instant::now(), files));
+        let url = if files.is_empty() { url_of(data) } else { None };
+        let has = !files.is_empty() || url.is_some();
+        *FILES.lock().unwrap() = (!files.is_empty()).then(|| (Instant::now(), files));
+        *URL.lock().unwrap() = url.map(|u| (Instant::now(), u));
         set_effect(effect, has);
         S_OK
     }
@@ -1319,7 +1518,11 @@ mod dnd {
         if let Some((t, _)) = f.as_mut() {
             *t = Instant::now();
         }
-        set_effect(effect, f.is_some());
+        let mut u = URL.lock().unwrap();
+        if let Some((t, _)) = u.as_mut() {
+            *t = Instant::now();
+        }
+        set_effect(effect, f.is_some() || u.is_some());
         S_OK
     }
 
@@ -1347,6 +1550,14 @@ mod dnd {
                 crate::config::log(&format!("glisser-déposer indisponible (RegisterDragDrop {r:#x})"));
             }
             r >= 0
+        }
+    }
+
+    /// Lien glissé au-dessus de la bande dans les 3 dernières secondes.
+    pub fn take_recent_url() -> Option<String> {
+        match URL.lock().unwrap().take() {
+            Some((t, u)) if t.elapsed() < Duration::from_secs(3) => Some(u),
+            _ => None,
         }
     }
 
@@ -1381,6 +1592,10 @@ pub fn main() {
         crate::settings::run();
         return;
     }
+    if std::env::args().any(|a| a == "--uninstall") {
+        uninstall();
+        return;
+    }
     if ensure_installed() {
         return;
     }
@@ -1405,6 +1620,9 @@ pub fn main() {
         };
         if let Ok(me) = std::env::current_exe() {
             let _ = std::fs::remove_file(me.with_extension("old"));
+            if same_path(&me, &install_path()) {
+                std::thread::spawn(|| register_app(false));
+            }
         }
 
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);

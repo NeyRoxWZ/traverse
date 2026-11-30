@@ -61,6 +61,12 @@ final class Model: ObservableObject {
     @Published var peerIP = ""
     @Published var exclude = ""
     @Published var localIP = ""
+    @Published var enabled = true
+    @Published var devices: [(id: String, os: String, paired: Bool, name: String)] = []
+    @Published var pairMsg = ""
+    @Published var blockFullscreen = true
+    @Published var dropFiles = true
+    @Published var dropLinks = true
     private var monitor: Any?
 
     private var values: [String: String] = [:]
@@ -93,6 +99,9 @@ final class Model: ObservableObject {
         lockSync = (values["lock_sync"] ?? "1") != "0"
         peerIP = values["peer_ip"] ?? ""
         exclude = values["exclude"] ?? ""
+        blockFullscreen = (values["block_fullscreen"] ?? "1") != "0"
+        dropFiles = (values["drop_files"] ?? "1") != "0"
+        dropLinks = (values["drop_links"] ?? "1") != "0"
     }
 
     func save(_ message: String) {
@@ -107,7 +116,10 @@ final class Model: ObservableObject {
         values["lock_sync"] = lockSync ? "1" : "0"
         values["peer_ip"] = peerIP.trimmingCharacters(in: .whitespaces)
         values["exclude"] = exclude.trimmingCharacters(in: .whitespacesAndNewlines)
-        let order = ["id", "name", "code", "pair", "edge", "hold", "theme", "panic", "clipboard", "lock_sync", "peer_ip", "exclude"]
+        values["block_fullscreen"] = blockFullscreen ? "1" : "0"
+        values["drop_files"] = dropFiles ? "1" : "0"
+        values["drop_links"] = dropLinks ? "1" : "0"
+        let order = ["id", "name", "code", "pair", "edge", "hold", "theme", "panic", "enabled", "clipboard", "lock_sync", "peer_ip", "exclude", "block_fullscreen", "drop_files", "drop_links"]
         // Clés connues dans l'ordre, puis celles ajoutées par une version plus récente.
         let keys = order + values.keys.filter { !order.contains($0) }.sorted()
         let text = keys.compactMap { k in values[k].map { "\(k)=\($0)" } }.joined(separator: "\n") + "\n"
@@ -123,6 +135,8 @@ final class Model: ObservableObject {
             return
         }
         running = true
+        var found: [(id: String, os: String, paired: Bool, name: String)] = []
+        defer { devices = found }
         for line in reply.split(separator: "\n") {
             let parts = line.split(separator: "=", maxSplits: 1).map(String.init)
             guard parts.count == 2 else { continue }
@@ -133,6 +147,11 @@ final class Model: ObservableObject {
             case "autostart": autostart = parts[1] == "1"
             case "screen": screenAllowed = parts[1] == "1"
             case "ip": localIP = parts[1]
+            case "enabled": enabled = parts[1] == "1"
+            case "pairmsg": pairMsg = parts[1]
+            case "device":
+                let d = parts[1].split(separator: "|", maxSplits: 3).map(String.init)
+                if d.count == 4 { found.append((id: d[0], os: d[1], paired: d[2] == "1", name: d[3])) }
             default: break
             }
         }
@@ -388,10 +407,24 @@ struct ContentView: View {
             }
         }
         .formStyle(.grouped)
+        // Champs avec un cadre visible : on voit tout de suite où écrire.
+        .textFieldStyle(.roundedBorder)
     }
 
     var general: some View {
         Group {
+            Section {
+                Toggle(isOn: Binding(get: { m.enabled }, set: { on in
+                    m.enabled = on
+                    _ = control(on ? "enabled=1" : "enabled=0")
+                    m.show(on ? "Traverse activé" : "Traverse en pause")
+                })) {
+                    Text("Traverse activé").font(.headline)
+                    Text(m.enabled
+                         ? "Souris, clavier, presse-papier… Le basculer ici le bascule aussi sur l'autre ordinateur."
+                         : "En pause : on reste connecté mais plus rien ne passe d'un ordinateur à l'autre.")
+                }
+            }
             Section {
                 Picker("Apparence", selection: Binding(get: { m.theme }, set: { m.theme = $0; m.save("Apparence enregistrée") })) {
                     Text("Système").tag("system")
@@ -405,10 +438,17 @@ struct ContentView: View {
                 }
             }
             Section {
-                TextField("Nom de cet appareil", text: $m.name)
-                    .onSubmit { m.save("Nom enregistré") }
-            } footer: {
-                Text("Affiché sur l'autre ordinateur.")
+                LabeledContent {
+                    HStack(spacing: 8) {
+                        TextField("", text: $m.name, prompt: Text("Nom"))
+                            .frame(width: 220)
+                            .onSubmit { m.save("Nom enregistré") }
+                        Button("Enregistrer") { m.save("Nom enregistré") }
+                    }
+                } label: {
+                    Text("Nom de cet appareil")
+                    Text("Affiché sur l'autre ordinateur. Clique dans le champ pour le modifier.")
+                }
             }
             Section {
                 Toggle(isOn: Binding(get: { m.clipboard }, set: { m.clipboard = $0; m.save($0 ? "Presse-papier partagé activé" : "Presse-papier partagé désactivé") })) {
@@ -419,12 +459,51 @@ struct ContentView: View {
                     Text("Verrouillage et veille synchronisés")
                     Text("Verrouiller ou mettre en veille un ordinateur fait pareil sur l'autre.")
                 }
+                Toggle(isOn: Binding(get: { m.dropFiles }, set: { m.dropFiles = $0; m.save("Réglage enregistré") })) {
+                    Text("Glisser des fichiers")
+                    Text("Un fichier glissé contre le bord arrive dans Téléchargements sur l'autre ordinateur.")
+                }
+                Toggle(isOn: Binding(get: { m.dropLinks }, set: { m.dropLinks = $0; m.save("Réglage enregistré") })) {
+                    Text("Glisser des liens")
+                    Text("Un lien ou le cadenas de la barre d'adresse glissé contre le bord ouvre la page sur l'autre ordinateur.")
+                }
             }
         }
     }
 
     var devices: some View {
         Group {
+            Section {
+                if m.devices.isEmpty {
+                    LabeledContent {
+                        ProgressView().controlSize(.small)
+                    } label: {
+                        Text("Recherche…")
+                        Text("Lance Traverse sur l'autre ordinateur (même Wi-Fi ou même box).")
+                    }
+                }
+                ForEach(m.devices, id: \.id) { d in
+                    LabeledContent {
+                        if d.paired {
+                            Label("Connecté", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                        } else {
+                            Button("Connecter") { _ = control("pair-request=\(d.id)") }
+                                .buttonStyle(.borderedProminent)
+                        }
+                    } label: {
+                        Label {
+                            Text(d.name)
+                            Text(d.paired ? d.os : "\(d.os) — clique sur Connecter, puis accepte sur cet ordinateur")
+                        } icon: {
+                            Image(systemName: d.os == "Mac" ? "laptopcomputer" : "pc")
+                        }
+                    }
+                }
+            } header: {
+                Text("Ordinateurs avec Traverse sur ce réseau")
+            } footer: {
+                if !m.pairMsg.isEmpty { Text(m.pairMsg) }
+            }
             Section {
                 LabeledContent("État") {
                     HStack(spacing: 6) {
@@ -485,10 +564,13 @@ struct ContentView: View {
             }
             Section {
                 LabeledContent {
-                    TextField("", text: $m.peerIP, prompt: Text("192.168.1.20"))
-                        .font(.system(.body, design: .monospaced))
-                        .frame(width: 150)
-                        .onSubmit { m.savePeerIP() }
+                    HStack(spacing: 8) {
+                        TextField("", text: $m.peerIP, prompt: Text("192.168.1.20"))
+                            .font(.system(.body, design: .monospaced))
+                            .frame(width: 150)
+                            .onSubmit { m.savePeerIP() }
+                        Button("Enregistrer") { m.savePeerIP() }
+                    }
                 } label: {
                     Text("Adresse IP de l'autre appareil")
                     Text(m.localIP.isEmpty ? "Facultatif, si les ordinateurs ne se trouvent pas tout seuls." : "Facultatif, si les ordinateurs ne se trouvent pas tout seuls. Ce Mac : \(m.localIP)")
@@ -565,10 +647,17 @@ struct ContentView: View {
                 }
             }
             Section {
+                Toggle(isOn: Binding(get: { m.blockFullscreen }, set: { m.blockFullscreen = $0; m.save("Réglage enregistré") })) {
+                    Text("Pas de passage en plein écran")
+                    Text("Jeux (Roblox, Valorant…) et vidéos en plein écran : la souris ne change jamais d'ordinateur.")
+                }
                 LabeledContent {
-                    TextField("", text: $m.exclude, prompt: Text("valorant, photoshop"))
-                        .frame(width: 220)
-                        .onSubmit { m.save("Applis exclues enregistrées") }
+                    HStack(spacing: 8) {
+                        TextField("", text: $m.exclude, prompt: Text("valorant, photoshop"))
+                            .frame(width: 220)
+                            .onSubmit { m.save("Applis exclues enregistrées") }
+                        Button("Enregistrer") { m.save("Applis exclues enregistrées") }
+                    }
                 } label: {
                     Text("Applis exclues")
                     Text("Jamais de passage quand l'une d'elles est au premier plan. Noms séparés par des virgules.")

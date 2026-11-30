@@ -37,9 +37,17 @@ pub trait Backend {
     fn foreground_app(&self) -> Vec<String> {
         Vec::new()
     }
+    /// L'appli au premier plan occupe tout l'écran (jeu, vidéo plein écran…).
+    fn foreground_fullscreen(&self) -> bool {
+        false
+    }
     /// Fichiers en cours de glisser-déposer (bouton gauche enfoncé), au moment du passage.
     fn dragged_files(&mut self) -> Vec<std::path::PathBuf> {
         Vec::new()
+    }
+    /// Lien (page web) en cours de glisser, au moment du passage.
+    fn dragged_url(&mut self) -> Option<String> {
+        None
     }
     /// Annule le glisser-déposer local (les fichiers partent sur l'autre machine).
     fn cancel_drag(&mut self) {}
@@ -186,6 +194,7 @@ impl Engine {
         let text = match (&self.peer, self.mode) {
             (None, _) => "Aucun appareil trouvé".to_string(),
             (Some(p), _) if !p.paired => format!("{name} trouvé — code différent"),
+            (_, Mode::Idle) if !self.cfg.enabled => format!("En pause (connecté à {name})"),
             (_, Mode::Idle) => format!("Connecté à {name}"),
             (_, Mode::Sending) => format!("Tu pilotes {name}"),
             (_, Mode::Receiving) => format!("Piloté par {name}"),
@@ -193,7 +202,6 @@ impl Engine {
         Some((text, self.connected()))
     }
 
-    #[allow(dead_code)]
     pub fn mark_status_dirty(&mut self) {
         self.status_dirty = true;
     }
@@ -230,7 +238,10 @@ impl Engine {
 
     /// Pas de passage si un jeu bloque la souris ou si une appli exclue est au premier plan.
     fn passage_allowed(&self, b: &dyn Backend) -> bool {
-        if !b.input_free() {
+        if !self.cfg.enabled || !b.input_free() {
+            return false;
+        }
+        if self.cfg.block_fullscreen && b.foreground_fullscreen() {
             return false;
         }
         let excluded = self.cfg.excluded_apps();
@@ -384,11 +395,17 @@ impl Engine {
         self.sent_buttons = [false; 5];
         self.mods = 0;
         self.pressure.reset();
-        // Fichiers glissés jusqu'ici : ils partent avec la souris.
-        let files = b.dragged_files();
+        // Fichiers ou lien glissés jusqu'ici : ils partent avec la souris.
+        let files = if self.cfg.drop_files { b.dragged_files() } else { Vec::new() };
         if !files.is_empty() {
             b.cancel_drag();
             self.pending_drop = files;
+        } else if self.cfg.drop_links {
+            if let Some(url) = b.dragged_url().filter(|u| crate::proto::safe_url(u).is_some()) {
+                b.cancel_drag();
+                config::log("lien glissé vers l'autre machine");
+                self.send(Msg::OpenUrl(url));
+            }
         }
         self.mode = Mode::Sending;
         b.set_capture(true);
@@ -483,6 +500,8 @@ impl Engine {
                 }
             }
             NetEvent::Msg(m) => self.on_msg(b, m),
+            // Appairage : traité par app::Runtime.
+            NetEvent::PairRequest { .. } | NetEvent::Paired { .. } | NetEvent::PairRefused { .. } => {}
         }
     }
 
@@ -546,7 +565,7 @@ impl Engine {
                 b.inject_key(hid, down);
             }
             // Traités par app::Runtime::on_net.
-            Msg::Clipboard(_) | Msg::Lock | Msg::Sleep => {}
+            Msg::Clipboard(_) | Msg::Lock | Msg::Sleep | Msg::Enabled(_) | Msg::OpenUrl(_) => {}
         }
     }
 }

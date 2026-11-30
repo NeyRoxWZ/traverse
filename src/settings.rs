@@ -542,6 +542,19 @@ impl Settings {
         match self.page {
             Page::General => {
                 card(ui, p, |ui| {
+                    let mut flip = false;
+                    let sub = if st.enabled {
+                        "Souris, clavier, presse-papier… Le basculer ici le bascule aussi sur l'autre ordinateur."
+                    } else {
+                        "En pause : on reste connecté mais plus rien ne passe d'un ordinateur à l'autre."
+                    };
+                    row(ui, p, "Traverse activé", Some(sub), |ui| flip = toggle(ui, p, st.enabled));
+                    if flip {
+                        ctl::request(if st.enabled { "enabled=0" } else { "enabled=1" });
+                        self.flash = Some((if st.enabled { "Traverse en pause" } else { "Traverse activé" }.into(), Instant::now()));
+                    }
+                });
+                card(ui, p, |ui| {
                     let current = match self.cfg.theme.as_str() {
                         "light" => 1,
                         "dark" => 2,
@@ -592,6 +605,24 @@ impl Settings {
                         self.cfg.lock_sync = !self.cfg.lock_sync;
                         self.save(if self.cfg.lock_sync { "Synchronisation activée" } else { "Synchronisation désactivée" });
                     }
+                    separator(ui, p);
+                    let mut flip_files = false;
+                    row(ui, p, "Glisser des fichiers", Some("Un fichier glissé contre le bord arrive dans Téléchargements sur l'autre ordinateur."), |ui| {
+                        flip_files = toggle(ui, p, self.cfg.drop_files)
+                    });
+                    if flip_files {
+                        self.cfg.drop_files = !self.cfg.drop_files;
+                        self.save("Réglage enregistré");
+                    }
+                    separator(ui, p);
+                    let mut flip_links = false;
+                    row(ui, p, "Glisser des liens", Some("Un lien ou le cadenas de la barre d'adresse glissé contre le bord ouvre la page sur l'autre ordinateur."), |ui| {
+                        flip_links = toggle(ui, p, self.cfg.drop_links)
+                    });
+                    if flip_links {
+                        self.cfg.drop_links = !self.cfg.drop_links;
+                        self.save("Réglage enregistré");
+                    }
                 });
             }
             Page::Devices => {
@@ -602,6 +633,36 @@ impl Settings {
                         let c = if st.connected { Color32::from_rgb(52, 199, 89) } else { p.sub };
                         ui.painter().circle_filled(r.center(), 4.5, c);
                     });
+                });
+                card(ui, p, |ui| {
+                    ui.add_space(10.0);
+                    ui.label(RichText::new("Ordinateurs avec Traverse sur ce réseau").color(p.sub).size(12.5));
+                    ui.add_space(4.0);
+                    if st.devices.is_empty() {
+                        row(ui, p, "Aucun pour l'instant", Some("Lance Traverse sur l'autre ordinateur (même Wi-Fi ou même box)."), |_| {});
+                    }
+                    let mut ask = None;
+                    for (i, (id, os, paired, name)) in st.devices.iter().enumerate() {
+                        if i > 0 {
+                            separator(ui, p);
+                        }
+                        let sub = if *paired { format!("{os} — connecté") } else { format!("{os} — clique sur Connecter, puis accepte sur cet ordinateur") };
+                        row(ui, p, name, Some(&sub), |ui| {
+                            if *paired {
+                                let (r, _) = ui.allocate_exact_size(Vec2::splat(10.0), Sense::hover());
+                                ui.painter().circle_filled(r.center(), 4.5, Color32::from_rgb(52, 199, 89));
+                            } else if button(ui, p, "Connecter", true).clicked() {
+                                ask = Some(*id);
+                            }
+                        });
+                    }
+                    if let Some(id) = ask {
+                        ctl::request(&format!("pair-request={id}"));
+                    }
+                    if !st.pair_msg.is_empty() {
+                        ui.label(RichText::new(&st.pair_msg).color(p.accent).size(12.5));
+                    }
+                    ui.add_space(8.0);
                 });
                 card(ui, p, |ui| {
                     let code = display_code(&self.cfg.code);
@@ -722,6 +783,15 @@ impl Settings {
                     row(ui, p, "Jeux", Some("Désactivé quand un jeu cache ou bloque la souris."), |_| {});
                 });
                 card(ui, p, |ui| {
+                    let mut flip_full = false;
+                    row(ui, p, "Pas de passage en plein écran", Some("Jeux (Roblox, Valorant…) et vidéos en plein écran : la souris ne change jamais d'ordinateur."), |ui| {
+                        flip_full = toggle(ui, p, self.cfg.block_fullscreen)
+                    });
+                    if flip_full {
+                        self.cfg.block_fullscreen = !self.cfg.block_fullscreen;
+                        self.save("Réglage enregistré");
+                    }
+                    separator(ui, p);
                     let mut commit = false;
                     row(ui, p, "Applis exclues", Some("Jamais de passage quand l'une d'elles est au premier plan. Noms séparés par des virgules."), |ui| {
                         let r = field(ui, p, &mut self.exclude, 220.0, "valorant, photoshop", false);

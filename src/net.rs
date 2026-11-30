@@ -17,9 +17,38 @@ pub struct PeerInfo {
     pub paired: bool,
 }
 
+/// Un ordinateur avec Traverse vu sur le réseau.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Device {
+    pub id: u64,
+    pub name: String,
+    pub os: Os,
+    pub paired: bool,
+}
+
 pub enum NetEvent {
     Peer(Option<PeerInfo>),
+    /// Un autre ordinateur demande à s'appairer avec celui-ci.
+    PairRequest { id: u64, name: String, addr: SocketAddr, public: [u8; 32] },
+    /// Notre demande a été acceptée : code de l'autre appareil.
+    Paired { name: String, code: String },
+    /// Notre demande a été refusée.
+    PairRefused { name: String },
     Msg(Msg),
+}
+
+struct Seen {
+    beacon: Beacon,
+    addr: SocketAddr,
+    last_seen: Instant,
+}
+
+/// Demande d'appairage envoyée, en attente de réponse.
+struct Pending {
+    id: u64,
+    name: String,
+    secret: x25519_dalek::StaticSecret,
+    since: Instant,
 }
 
 struct Peer {
@@ -105,6 +134,9 @@ struct Shared {
     counter: u64,
     /// IP de l'autre appareil saisie dans les réglages (annonces envoyées en direct).
     manual: Option<SocketAddr>,
+    /// Tous les ordinateurs avec Traverse vus récemment.
+    seen: Vec<Seen>,
+    pending: Option<Pending>,
 }
 
 impl Shared {
@@ -162,6 +194,8 @@ impl Net {
             salt: config::random_bytes::<4>(),
             counter: 0,
             manual: cfg.peer_addr(),
+            seen: Vec::new(),
+            pending: None,
         }));
         let rx_sock = sock.try_clone()?;
         let sh = shared.clone();
@@ -181,6 +215,43 @@ impl Net {
                 p.last_rx = None;
             }
         }
+    }
+
+    /// Ordinateurs avec Traverse vus sur le réseau.
+    pub fn devices(&self) -> Vec<Device> {
+        let s = self.shared.lock().unwrap();
+        s.seen
+            .iter()
+            .map(|d| Device { id: d.beacon.id, name: d.beacon.name.clone(), os: d.beacon.os, paired: s.paired(&d.beacon) })
+            .collect()
+    }
+
+    /// Demande à un ordinateur du réseau de s'appairer. Renvoie son nom.
+    pub fn request_pair(&self, id: u64) -> Option<String> {
+        let (pkt, addr, name) = {
+            let mut s = self.shared.lock().unwrap();
+            let d = s.seen.iter().find(|d| d.beacon.id == id)?;
+            let (addr, name) = (d.addr, d.beacon.name.clone());
+            let secret = x25519_dalek::StaticSecret::from(config::random_bytes::<32>());
+            let public = x25519_dalek::PublicKey::from(&secret);
+            let pkt = proto::encode_pair_request(s.me.id, public.as_bytes(), &s.me.name);
+            s.pending = Some(Pending { id, name: name.clone(), secret, since: Instant::now() });
+            (pkt, addr, name)
+        };
+        let _ = self.sock.send_to(&pkt, addr);
+        let _ = self.sock.send_to(&pkt, addr);
+        Some(name)
+    }
+
+    /// Répond à une demande d'appairage. Si accepté, notre code part chiffré.
+    pub fn answer_pair(&self, addr: SocketAddr, their_public: [u8; 32], accept: bool, my_code: &str) {
+        let id = self.shared.lock().unwrap().me.id;
+        let secret = x25519_dalek::StaticSecret::from(config::random_bytes::<32>());
+        let public = x25519_dalek::PublicKey::from(&secret);
+        let shared = secret.diffie_hellman(&x25519_dalek::PublicKey::from(their_public));
+        let pkt = proto::encode_pair_reply(id, accept, public.as_bytes(), shared.as_bytes(), my_code);
+        let _ = self.sock.send_to(&pkt, addr);
+        let _ = self.sock.send_to(&pkt, addr);
     }
 
     /// Pour un gros transfert : adresse TCP de l'appareil appairé, chiffrement à utiliser, notre id.
@@ -274,17 +345,43 @@ fn run(sock: UdpSocket, shared: Arc<Mutex<Shared>>, notify: impl Fn(NetEvent)) {
             if s.peer.as_ref().is_some_and(|p| p.last_seen.elapsed() > PEER_TIMEOUT) {
                 s.peer = None;
             }
+            s.seen.retain(|d| d.last_seen.elapsed() < PEER_TIMEOUT * 2);
         }
 
         let mut msg = None;
+        let mut pair_event = None;
         if let Ok((n, from)) = sock.recv_from(&mut buf) {
             let mut s = shared.lock().unwrap();
             let decoded = proto::decode(&buf[..n], None)
-                .filter(|p| matches!(p, Packet::Beacon(_)))
+                .filter(|p| matches!(p, Packet::Beacon(_) | Packet::PairRequest { .. } | Packet::PairReply { .. }))
                 .map(|p| (p, [0u8; 8]))
                 .or_else(|| s.keys.decode(&buf[..n]));
             match decoded {
+                Some((Packet::PairRequest { id, public, name }, _)) if id != s.me.id => {
+                    pair_event = Some(NetEvent::PairRequest { id, name, addr: from, public });
+                }
+                Some((Packet::PairReply { id, accepted, public }, _)) if id != s.me.id => {
+                    if let Some(p) = s.pending.take_if(|p| p.id == id && p.since.elapsed() < Duration::from_secs(120)) {
+                        pair_event = Some(if !accepted {
+                            NetEvent::PairRefused { name: p.name }
+                        } else {
+                            let shared = p.secret.diffie_hellman(&x25519_dalek::PublicKey::from(public));
+                            match proto::open_pair_reply(&buf[..n], shared.as_bytes()) {
+                                Some(code) => NetEvent::Paired { name: p.name, code },
+                                None => NetEvent::PairRefused { name: p.name },
+                            }
+                        });
+                    }
+                }
                 Some((Packet::Beacon(b), _)) if b.id != s.me.id => {
+                    match s.seen.iter_mut().find(|d| d.beacon.id == b.id) {
+                        Some(d) => {
+                            d.beacon = b.clone();
+                            d.addr = from;
+                            d.last_seen = Instant::now();
+                        }
+                        None => s.seen.push(Seen { beacon: b.clone(), addr: from, last_seen: Instant::now() }),
+                    }
                     let paired = s.paired(&b);
                     let replace = match s.peer.as_ref() {
                         None => true,
@@ -343,6 +440,9 @@ fn run(sock: UdpSocket, shared: Arc<Mutex<Shared>>, notify: impl Fn(NetEvent)) {
         }
         if let Some(m) = msg {
             notify(NetEvent::Msg(m));
+        }
+        if let Some(e) = pair_event {
+            notify(e);
         }
     }
 }

@@ -17,6 +17,7 @@ pub enum Light {
 }
 
 pub enum Action {
+    Toggle,
     Settings,
     Quit,
 }
@@ -24,6 +25,7 @@ pub enum Action {
 pub struct Tray {
     icon: TrayIcon,
     status: MenuItem,
+    toggle: MenuItem,
     settings: MenuItem,
     quit: MenuItem,
     light: Option<Light>,
@@ -84,10 +86,11 @@ fn make_icon(light: Light) -> (Icon, bool) {
 impl Tray {
     pub fn new() -> Result<Tray, String> {
         let status = MenuItem::new("Recherche d'un appareil…", false, None);
+        let toggle = MenuItem::new("Mettre en pause", true, None);
         let settings = MenuItem::new("Réglages…", true, None);
         let quit = MenuItem::new("Quitter Traverse", true, None);
         let menu = Menu::new();
-        menu.append_items(&[&status, &PredefinedMenuItem::separator(), &settings, &quit]).map_err(|e| e.to_string())?;
+        menu.append_items(&[&status, &PredefinedMenuItem::separator(), &toggle, &settings, &quit]).map_err(|e| e.to_string())?;
 
         let (icon, _template) = make_icon(Light::Off);
         #[cfg(target_os = "macos")]
@@ -100,17 +103,23 @@ impl Tray {
             .with_tooltip("Traverse")
             .build()
             .map_err(|e| e.to_string())?;
-        Ok(Tray { icon, status, settings, quit, light: Some(Light::Off) })
+        Ok(Tray { icon, status, toggle, settings, quit, light: Some(Light::Off) })
     }
 
     pub fn action_for(&self, id: &MenuId) -> Option<Action> {
-        if id == self.settings.id() {
+        if id == self.toggle.id() {
+            Some(Action::Toggle)
+        } else if id == self.settings.id() {
             Some(Action::Settings)
         } else if id == self.quit.id() {
             Some(Action::Quit)
         } else {
             None
         }
+    }
+
+    pub fn set_enabled(&mut self, on: bool) {
+        self.toggle.set_text(if on { "Mettre en pause" } else { "Réactiver Traverse" });
     }
 
     pub fn set_status(&mut self, text: &str, light: Light) {

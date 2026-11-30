@@ -19,6 +19,11 @@ pub struct Snapshot {
     pub update: String,
     pub autostart: bool,
     pub ip: String,
+    pub enabled: bool,
+    /// Ordinateurs vus : (id, système, appairé ?, nom).
+    pub devices: Vec<(u64, String, bool, String)>,
+    /// Dernier message d'appairage par demande ("Demande envoyée…", "Connecté…").
+    pub pair_msg: String,
 }
 
 pub static STATUS: Mutex<Snapshot> = Mutex::new(Snapshot {
@@ -27,19 +32,28 @@ pub static STATUS: Mutex<Snapshot> = Mutex::new(Snapshot {
     update: String::new(),
     autostart: false,
     ip: String::new(),
+    enabled: true,
+    devices: Vec::new(),
+    pair_msg: String::new(),
 });
 
 impl Snapshot {
     pub fn encode(&self) -> String {
-        format!(
-            "connected={}\ntext={}\nupdate={}\nautostart={}\nversion={}\nscreen={}\nip={}\n",
+        let mut extra = String::new();
+        for (id, os, paired, name) in &self.devices {
+            extra.push_str(&format!("device={id}|{os}|{}|{}\n", *paired as u8, name.replace('\n', " ")));
+        }
+        extra.push_str(&format!("pairmsg={}\n", self.pair_msg.replace('\n', " ")));
+        extra + &format!(
+            "connected={}\ntext={}\nupdate={}\nautostart={}\nversion={}\nscreen={}\nip={}\nenabled={}\n",
             self.connected as u8,
             self.text,
             self.update,
             self.autostart as u8,
             env!("CARGO_PKG_VERSION"),
             crate::platform::screen_capture_allowed() as u8,
-            crate::net::local_ip().map(|i| i.to_string()).unwrap_or_default()
+            crate::net::local_ip().map(|i| i.to_string()).unwrap_or_default(),
+            self.enabled as u8
         )
     }
 
@@ -54,6 +68,16 @@ impl Snapshot {
                 "update" => out.update = v.into(),
                 "autostart" => out.autostart = v == "1",
                 "ip" => out.ip = v.into(),
+                "enabled" => out.enabled = v == "1",
+                "pairmsg" => out.pair_msg = v.into(),
+                "device" => {
+                    let p: Vec<&str> = v.splitn(4, '|').collect();
+                    if let [id, os, paired, name] = p[..] {
+                        if let Ok(id) = id.parse() {
+                            out.devices.push((id, os.into(), paired == "1", name.into()));
+                        }
+                    }
+                }
                 _ => {}
             }
         }
@@ -98,7 +122,7 @@ pub fn request(cmd: &str) -> Option<String> {
     if cmd != "status" {
         return Some(String::new());
     }
-    let mut buf = [0u8; 2048];
+    let mut buf = [0u8; 8192];
     let (n, _) = sock.recv_from(&mut buf).ok()?;
     Some(String::from_utf8_lossy(&buf[..n]).into_owned())
 }
