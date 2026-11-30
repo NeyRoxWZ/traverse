@@ -26,8 +26,38 @@ struct Peer {
     beacon: Beacon,
     addr: SocketAddr,
     last_seen: Instant,
-    /// Dernier (sel, compteur) reçu : anti-rejeu.
-    last_rx: Option<([u8; 4], u64)>,
+    /// Anti-rejeu de la session en cours de l'autre appareil.
+    last_rx: Option<Replay>,
+}
+
+/// Anti-rejeu à fenêtre glissante : un compteur déjà vu ou trop ancien est refusé,
+/// mais un paquet qui arrive un peu en retard (ex. gros presse-papier fragmenté) passe.
+#[derive(Clone)]
+struct Replay {
+    salt: [u8; 4],
+    max: u64,
+    seen: std::collections::BTreeSet<u64>,
+}
+
+const REPLAY_WINDOW: u64 = 4096;
+
+impl Replay {
+    fn new(salt: [u8; 4], counter: u64) -> Replay {
+        Replay { salt, max: counter, seen: [counter].into() }
+    }
+
+    /// Vrai si le paquet est nouveau (et le mémorise).
+    fn accept(&mut self, counter: u64) -> bool {
+        if counter + REPLAY_WINDOW <= self.max || !self.seen.insert(counter) {
+            return false;
+        }
+        if counter > self.max {
+            self.max = counter;
+            let floor = self.max.saturating_sub(REPLAY_WINDOW);
+            self.seen = self.seen.split_off(&floor);
+        }
+        true
+    }
 }
 
 /// Clés : le code de cet appareil, et éventuellement celui de l'autre appareil.
@@ -144,7 +174,9 @@ impl Net {
             let cipher = s.keys.cipher_for(&tag);
             (proto::encode_data(cipher, s.me.id, s.salt, s.counter, &msg), addr)
         };
-        let _ = self.sock.send_to(&pkt, addr);
+        if let Err(e) = self.sock.send_to(&pkt, addr) {
+            config::log(&format!("envoi impossible ({} octets) : {e}", pkt.len()));
+        }
         if msg.critical() {
             // Même paquet deux fois : le second est ignoré par l'anti-rejeu s'il arrive.
             let _ = self.sock.send_to(&pkt, addr);
@@ -157,7 +189,8 @@ fn broadcast_targets() -> Vec<SocketAddr> {
 }
 
 fn run(sock: UdpSocket, shared: Arc<Mutex<Shared>>, notify: impl Fn(NetEvent)) {
-    let mut buf = [0u8; 1500];
+    // Assez grand pour un presse-papier (datagramme UDP jusqu'à 64 Ko).
+    let mut buf = vec![0u8; 65_536];
     let mut last_beacon = Instant::now() - BEACON_EVERY;
     let mut reported: Option<PeerInfo> = None;
     let mut rx_count: u64 = 0;
@@ -198,7 +231,7 @@ fn run(sock: UdpSocket, shared: Arc<Mutex<Shared>>, notify: impl Fn(NetEvent)) {
                         Some(p) => paired && !s.paired(&p.beacon),
                     };
                     if replace {
-                        let last_rx = s.peer.as_ref().filter(|p| p.beacon.id == b.id).and_then(|p| p.last_rx);
+                        let last_rx = s.peer.as_ref().filter(|p| p.beacon.id == b.id).and_then(|p| p.last_rx.clone());
                         s.peer = Some(Peer { beacon: b, addr: from, last_seen: Instant::now(), last_rx });
                     }
                 }
@@ -221,12 +254,15 @@ fn run(sock: UdpSocket, shared: Arc<Mutex<Shared>>, notify: impl Fn(NetEvent)) {
                         config::log(&format!("messages reçus : {rx_count} (dernier : {m:?})"));
                     }
                     if let Some(p) = s.peer.as_mut().filter(|p| p.beacon.id == id) {
-                        let fresh = match p.last_rx {
-                            Some((ls, lc)) if ls == salt => counter > lc,
-                            _ => true, // nouvelle session de l'autre côté
+                        let fresh = match p.last_rx.as_mut() {
+                            Some(r) if r.salt == salt => r.accept(counter),
+                            _ => {
+                                // Nouvelle session de l'autre côté.
+                                p.last_rx = Some(Replay::new(salt, counter));
+                                true
+                            }
                         };
                         if fresh {
-                            p.last_rx = Some((salt, counter));
                             p.last_seen = Instant::now();
                             p.addr = from;
                             msg = Some(m);
@@ -246,5 +282,21 @@ fn run(sock: UdpSocket, shared: Arc<Mutex<Shared>>, notify: impl Fn(NetEvent)) {
         if let Some(m) = msg {
             notify(NetEvent::Msg(m));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Replay;
+
+    #[test]
+    fn replay_window() {
+        let mut r = Replay::new([0; 4], 10);
+        assert!(!r.accept(10)); // déjà vu
+        assert!(r.accept(12));
+        assert!(r.accept(11)); // en retard mais nouveau
+        assert!(!r.accept(11));
+        assert!(r.accept(10_000));
+        assert!(!r.accept(12)); // trop ancien
     }
 }

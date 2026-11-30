@@ -513,6 +513,13 @@ impl Engine {
                 self.held_keys[(hid & 0xFF) as usize] = down;
                 b.inject_key(hid, down);
             }
+            // Traité par app::Runtime::on_net (presse-papier du système).
+            Msg::Clipboard(_) => {}
         }
+    }
+
+    /// Envoie un message à l'appareil appairé (s'il y en a un).
+    pub fn send_to_peer(&self, m: Msg) {
+        self.send(m);
     }
 }

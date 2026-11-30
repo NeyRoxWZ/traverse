@@ -429,13 +429,57 @@ pub fn request_screen_capture() {
     }
 }
 
+// ---------------------------------------------------------------- presse-papier
+
+fn nsstring(text: &str) -> *mut AnyObject {
+    let c = std::ffi::CString::new(text.replace('\0', "")).unwrap_or_default();
+    unsafe { msg_send![class!(NSString), stringWithUTF8String: c.as_ptr()] }
+}
+
+fn pasteboard() -> *mut AnyObject {
+    unsafe { msg_send![class!(NSPasteboard), generalPasteboard] }
+}
+
+/// Compteur qui change à chaque copie (pas besoin de lire le contenu).
+pub fn clipboard_change_count() -> u64 {
+    objc2::rc::autoreleasepool(|_| unsafe {
+        let n: isize = msg_send![pasteboard(), changeCount];
+        n as u64
+    })
+}
+
+/// Texte actuellement dans le presse-papier, s'il y en a.
+pub fn clipboard_text() -> Option<String> {
+    objc2::rc::autoreleasepool(|_| unsafe {
+        let s: *mut AnyObject = msg_send![pasteboard(), stringForType: nsstring("public.utf8-plain-text")];
+        if s.is_null() {
+            return None;
+        }
+        let p: *const c_char = msg_send![s, UTF8String];
+        (!p.is_null()).then(|| std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned())
+    })
+}
+
+pub fn set_clipboard_text(text: &str) {
+    objc2::rc::autoreleasepool(|_| unsafe {
+        let pb = pasteboard();
+        let _: isize = msg_send![pb, clearContents];
+        let _: bool = msg_send![pb, setString: nsstring(text), forType: nsstring("public.utf8-plain-text")];
+    });
+}
+
 impl Mac {
     /// Copie l'écran sous l'overlay (sans l'overlay) dans `cap`. Faux si impossible.
     unsafe fn capture_below(&mut self, x: i32, y: i32, w: i32, h: i32, pw: i32, ph: i32) -> bool {
+        static LOGGED: std::sync::Once = std::sync::Once::new();
         if !screen_capture_allowed() {
+            LOGGED.call_once(|| config::log("déformation : pas d'autorisation Enregistrement de l'écran → simple lueur"));
             return false;
         }
-        let Some(create) = window_capture_fn() else { return false };
+        let Some(create) = window_capture_fn() else {
+            LOGGED.call_once(|| config::log("déformation : CGWindowListCreateImage absent → simple lueur"));
+            return false;
+        };
         let rect = CGRect { origin: CGPoint { x: x as f64, y: y as f64 }, size: CGSize { width: w as f64, height: h as f64 } };
         let img = if self.visible {
             let wid: isize = msg_send![self.window, windowNumber];
@@ -444,8 +488,10 @@ impl Mac {
             create(rect, 1, 0, 0) // tout l'écran visible
         };
         if img.is_null() {
+            LOGGED.call_once(|| config::log("déformation : capture d'écran vide → simple lueur"));
             return false;
         }
+        LOGGED.call_once(|| config::log("déformation : capture d'écran OK"));
         let full = CGRect { origin: CGPoint { x: 0.0, y: 0.0 }, size: CGSize { width: pw as f64, height: ph as f64 } };
         CGContextDrawImage(self.cap_ctx, full, img);
         CFRelease(img as CFTypeRef);
@@ -918,6 +964,13 @@ pub fn main() {
         AXIsProcessTrustedWithOptions(opts);
         config::log(&format!("accessibilité accordée : {}", AXIsProcessTrusted()));
         CFRelease(opts);
+        // Enregistrement de l'écran : nécessaire pour l'effet de déformation (sinon simple lueur).
+        // La demande ajoute Traverse à la liste des Réglages et ouvre la boîte système la 1re fois.
+        let screen = screen_capture_allowed();
+        config::log(&format!("enregistrement de l'écran accordé : {screen}"));
+        if !screen {
+            request_screen_capture();
+        }
         if !install_tap() {
             config::log("en attente de la permission Accessibilité");
             if let Some(Some(t)) = with_rt(|rt| rt.tray.as_mut().map(|t| t as *mut Tray)) {

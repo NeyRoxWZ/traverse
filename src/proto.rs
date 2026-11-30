@@ -77,7 +77,10 @@ pub struct Beacon {
     pub name: String,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// Taille max du texte de presse-papier envoyé (un seul datagramme UDP, < 64 Ko).
+pub const CLIPBOARD_MAX: usize = 60_000;
+
+#[derive(Clone, Debug, PartialEq)]
 pub enum Msg {
     /// Le curseur arrive chez toi. `edge` = bord de l'expéditeur par lequel il est sorti.
     Enter { edge: Edge, frac: f32 },
@@ -91,6 +94,8 @@ pub enum Msg {
     Wheel { dx: i16, dy: i16 },
     /// Touche en code HID (USB usage page 0x07), indépendant du système.
     Key { hid: u16, down: bool },
+    /// Texte du presse-papier de l'expéditeur (copié chez lui).
+    Clipboard(String),
 }
 
 impl Msg {
@@ -131,6 +136,10 @@ impl Msg {
                 out.extend_from_slice(&hid.to_le_bytes());
                 out.push(down as u8);
             }
+            Msg::Clipboard(ref text) => {
+                out.push(8);
+                out.extend_from_slice(text.as_bytes());
+            }
         }
     }
 
@@ -146,6 +155,7 @@ impl Msg {
             5 => Msg::Button { button: *r.first()?, down: *r.get(1)? != 0 },
             6 => Msg::Wheel { dx: i16_at(0)?, dy: i16_at(2)? },
             7 => Msg::Key { hid: i16_at(0)? as u16, down: *r.get(2)? != 0 },
+            8 => Msg::Clipboard(String::from_utf8(r.to_vec()).ok()?),
             _ => return None,
         })
     }
@@ -271,6 +281,7 @@ mod tests {
             Msg::Button { button: 1, down: true },
             Msg::Wheel { dx: 0, dy: -120 },
             Msg::Key { hid: 0xE3, down: false },
+            Msg::Clipboard("copié → collé ✓".into()),
         ];
         for (i, m) in msgs.iter().enumerate() {
             let p = encode_data(&c, 42, [1, 2, 3, 4], i as u64, m);
