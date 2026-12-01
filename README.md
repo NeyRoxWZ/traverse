@@ -5,7 +5,7 @@
 <h1 align="center">Traverse</h1>
 
 <p align="center">
-  <b>One mouse and one keyboard for your Mac and your Windows PC.</b><br>
+  <b>One mouse and one keyboard for all your computers: Windows ⇄ Mac, Windows ⇄ Windows, Mac ⇄ Mac.</b><br>
   Push the cursor against the edge of the screen and it crosses to the next computer, with your keyboard, your clipboard and your files.
 </p>
 
@@ -19,6 +19,7 @@
 
 <p align="center">
   <a href="https://github.com/NeyRoxWZ/traverse/releases/latest"><b>⬇ Download</b></a> ·
+  <a href="https://neyroxwz.github.io/traverse/"><b>🌐 Website & live demo</b></a> ·
   <a href="#features">Features</a> ·
   <a href="#how-it-works">How it works</a> ·
   <a href="#install">Install</a> ·
@@ -48,7 +49,7 @@ Traverse is a small native app (a few MB, ~0% CPU at rest) that does exactly tha
 
 | | |
 |---|---|
-| 🖱️ **Shared mouse & keyboard** | Up to **4 computers**, one per side of the screen (a Mac on the left, a PC in the middle, a Mac on the right…). |
+| 🖱️ **Shared mouse & keyboard** | Up to **4 computers**, one per side of the screen, in any mix: Windows ⇄ Mac, Windows ⇄ Windows, Mac ⇄ Mac. |
 | 📋 **Shared clipboard** | Text, images (screenshots included), files and whole folders. Copy here, paste there. |
 | 📁 **Drag & drop files** | Drag a file against the edge and it lands on the other computer, in the folder you chose. |
 | 📤 **Send files, LocalSend-style** | *Send files…* from the menu-bar/tray icon, or right-click › *Send to › Traverse* in Windows Explorer. Any file, any name, any size, several at once. |
@@ -103,7 +104,7 @@ On first launch, a short **setup assistant** guides you:
 3. **Find your other computer**: click **Connect**, then accept on the other computer.
 4. **Where is it?** Click the side of your screen where it sits.
 
-That's it. Install Traverse on each computer, all on the same Wi-Fi or router.
+That's it. Install Traverse on each computer, all on the same Wi-Fi or router. **Every computer must run the same version of Traverse**: if one is behind, Traverse tells you which one to update.
 
 ## Comparison
 
@@ -111,6 +112,7 @@ That's it. Install Traverse on each computer, all on the same Wi-Fi or router.
 |---|:-:|:-:|:-:|:-:|:-:|
 | Free & open source | ✅ | ❌ (paid) | ✅ | ✅ (Windows only) | ❌ (paid) |
 | Mac ↔ Windows | ✅ | ✅ | ✅ | ❌ | ✅ |
+| Windows ↔ Windows, Mac ↔ Mac | ✅ | ✅ | ✅ | Windows only | ✅ |
 | No server/client setup | ✅ | ❌ | ❌ | ✅ | ✅ |
 | One-click pairing | ✅ | ❌ | ❌ | code | ✅ |
 | Intentional (push) crossing | ✅ | ❌ | ❌ | ❌ | ❌ |

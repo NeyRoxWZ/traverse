@@ -5,7 +5,7 @@
 <h1 align="center">Traverse</h1>
 
 <p align="center">
-  <b>Une seule souris et un seul clavier pour ton Mac et ton PC Windows.</b><br>
+  <b>Une seule souris et un seul clavier pour tous tes ordinateurs : Windows ⇄ Mac, Windows ⇄ Windows, Mac ⇄ Mac.</b><br>
   Pousse le curseur contre le bord de l'écran : il passe sur l'ordinateur d'à côté, avec ton clavier, ton presse-papier et tes fichiers.
 </p>
 
@@ -17,6 +17,7 @@
 
 <p align="center">
   <a href="https://github.com/NeyRoxWZ/traverse/releases/latest"><b>⬇ Télécharger</b></a> ·
+  <a href="https://neyroxwz.github.io/traverse/"><b>🌐 Site et démo</b></a> ·
   <a href="#fonctions">Fonctions</a> ·
   <a href="#installer">Installer</a> ·
   <a href="#questions-fréquentes">FAQ</a> ·
@@ -37,6 +38,7 @@ Traverse est une petite appli native (quelques Mo, ~0 % de processeur au repos) 
 
 - **Passage volontaire** : le curseur ne change d'ordinateur que si tu *forces* un instant contre le bord. Il ne saute jamais par accident.
 - **Pensée pour les jeux** : aucun passage quand un jeu ou une vidéo est en plein écran, quand une appli cache ou bloque la souris, ou quand une appli de ta liste d'exclusion est au premier plan.
+- **Dans tous les sens** : Windows ↔ Mac, Windows ↔ Windows, Mac ↔ Mac.
 - **Mac ↔ Windows bien fait** : AZERTY, QWERTZ et QWERTY marchent. Ctrl ↔ Cmd est inversé et les raccourcis courants sont traduits (Alt+Tab → Cmd+Tab, Alt+F4 → Cmd+Q, Win+Maj+S → Cmd+Maj+4…).
 - **Privé** : tout reste sur ton réseau, tout est chiffré. Pas de compte, pas de serveur, aucun suivi.
 
@@ -44,7 +46,7 @@ Traverse est une petite appli native (quelques Mo, ~0 % de processeur au repos) 
 
 | | |
 |---|---|
-| 🖱️ **Souris et clavier partagés** | Jusqu'à **4 ordinateurs**, un par côté de l'écran. |
+| 🖱️ **Souris et clavier partagés** | Jusqu'à **4 ordinateurs**, un par côté de l'écran, dans n'importe quel mélange : Windows ⇄ Mac, Windows ⇄ Windows, Mac ⇄ Mac. |
 | 📋 **Presse-papier partagé** | Texte, images (captures comprises), fichiers et dossiers. |
 | 📁 **Glisser-déposer** | Un fichier glissé contre le bord arrive sur l'autre ordinateur, dans le dossier de ton choix. |
 | 📤 **Envoyer des fichiers, façon LocalSend** | *Envoyer des fichiers…* depuis l'icône, ou clic droit › *Envoyer vers › Traverse* dans l'Explorateur. N'importe quel fichier, plusieurs à la fois. |
@@ -70,7 +72,7 @@ Télécharge la dernière version dans **[Releases](https://github.com/NeyRoxWZ/
 | **Windows 10 / 11** | `Traverse-windows-x64.exe` | Lance-le : Traverse s'installe tout seul (menu Démarrer, Bureau, Applications installées) et démarre avec Windows. |
 | **macOS 13+** (Apple Silicon et Intel) | `Traverse-macos.dmg` | Ouvre-le et glisse **Traverse** dans **Applications**. |
 
-Au premier lancement, un petit **assistant** te guide : langue → autorisations (Mac) → trouver ton autre ordinateur → sa place. Installe Traverse sur chaque ordinateur, sur le même Wi-Fi ou la même box.
+Au premier lancement, un petit **assistant** te guide : langue → autorisations (Mac) → trouver ton autre ordinateur → sa place. Installe Traverse sur chaque ordinateur, sur le même Wi-Fi ou la même box. **Tous doivent avoir la même version** : si l'un est en retard, Traverse te dit lequel mettre à jour.
 
 ## Questions fréquentes
 

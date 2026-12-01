@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Traverse — One mouse and keyboard for all your computers</title>
+<meta name="description" content="Traverse shares one mouse, one keyboard and your clipboard between your Windows PCs and Macs. Push the cursor against the edge of the screen and it crosses to the next computer. Free and open source.">
+<meta name="theme-color" content="#ffffff">
+<meta property="og:title" content="Traverse — One mouse. Every computer.">
+<meta property="og:description" content="Push the cursor against the edge of the screen: it crosses to the next computer, with your keyboard, clipboard and files. Mac and Windows. Free and open source.">
+<meta property="og:image" content="https://neyroxwz.github.io/traverse/icon.png">
+<meta property="og:type" content="website">
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="nav" id="nav">
+  <div class="nav-in">
+    <a class="brand" href="#top" aria-label="Traverse"><img src="logo.png" alt="" width="28" height="28"><span>Traverse</span></a>
+    <nav class="links" aria-label="Sections">
+      <a href="#demo" data-i18n="nav.demo">Demo</a>
+      <a href="#features" data-i18n="nav.features">Features</a>
+      <a href="#privacy" data-i18n="nav.privacy">Privacy</a>
+      <a href="#faq" data-i18n="nav.faq">FAQ</a>
+    </nav>
+    <div class="nav-right">
+      <button class="lang" id="lang" type="button" aria-label="Language">FR</button>
+      <a class="pill small" href="#download" data-i18n="nav.download">Download</a>
+    </div>
+  </div>
+</header>
+
+<main id="top">
+
+<!-- HERO -->
+<section class="hero">
+  <div class="hero-glow" aria-hidden="true"></div>
+  <p class="eyebrow reveal" data-i18n="hero.eyebrow">Free · Open source · Mac and Windows</p>
+  <h1 class="reveal"><span data-i18n="hero.t1">One mouse.</span><br><span class="grad" data-i18n="hero.t2">Every computer.</span></h1>
+  <p class="lead reveal" data-i18n="hero.lead">Push the cursor against the edge of the screen and it crosses to the next computer, along with your keyboard, your clipboard and your files.</p>
+  <div class="cta reveal">
+    <a class="pill big" id="hero-dl" href="#download"><span data-i18n="hero.dl">Download</span></a>
+    <a class="link-arrow" href="#demo" data-i18n="hero.try">Try it right here</a>
+  </div>
+  <p class="meta reveal"><span id="ver">v0.6.8</span> · macOS 13+ · Windows 10 / 11 · <span data-i18n="hero.free">no account</span></p>
+  <img class="hero-icon reveal" src="icon.png" alt="Traverse app icon" width="168" height="168">
+</section>
+
+<!-- DEMO -->
+<section class="demo" id="demo">
+  <div class="demo-pin">
+    <div class="demo-head">
+      <h2 class="reveal"><span data-i18n="demo.t1">Push.</span> <span class="grad" data-i18n="demo.t2">It crosses.</span></h2>
+      <p class="demo-hint" id="demo-hint" data-i18n="demo.hint">Move your mouse on the PC screen, then push against the edge facing the Mac.</p>
+      <div class="seg" id="layout-seg" role="group" aria-label="Where is the Mac?">
+        <span class="seg-label" data-i18n="demo.where">Mac position</span>
+        <button type="button" data-layout="left" data-i18n="demo.left">Left</button>
+        <button type="button" data-layout="right" class="on" data-i18n="demo.right">Right</button>
+        <button type="button" data-layout="below" data-i18n="demo.below">Below</button>
+      </div>
+    </div>
+
+    <div class="desk layout-right" id="desk">
+      <!-- Windows-like screen -->
+      <div class="monitor" id="pc">
+        <div class="bezel">
+          <div class="display win" id="pc-display">
+            <div class="wall win-wall"></div>
+            <div class="w-window">
+              <div class="w-title"><span class="w-app"></span><span data-i18n="demo.doc">Report — Notes</span><span class="w-ctrl">–&nbsp;&nbsp;▢&nbsp;&nbsp;✕</span></div>
+              <div class="w-body">
+                <div class="ln w70"></div><div class="ln w90"></div><div class="ln w60"></div>
+                <div class="ln w80"></div><div class="ln w40"></div>
+              </div>
+            </div>
+            <div class="taskbar">
+              <div class="tb-apps">
+                <i class="tb-start"></i><i class="tb-search"></i><i class="ic c1"></i><i class="ic c2"></i><i class="ic c3"></i><i class="ic c4"></i>
+              </div>
+              <span class="tb-clock">10:42</span>
+            </div>
+            <div class="bulge" aria-hidden="true"></div>
+            <div class="arrive" aria-hidden="true"></div>
+            <div class="dim" aria-hidden="true"></div>
+          </div>
+        </div>
+        <div class="stand"></div>
+        <p class="mon-label">PC · Windows</p>
+      </div>
+
+      <!-- Mac-like screen -->
+      <div class="monitor" id="mac">
+        <div class="bezel">
+          <div class="display mac" id="mac-display">
+            <div class="wall mac-wall"></div>
+            <div class="menubar"><b>●</b><span>Finder</span><span data-i18n="demo.m1">File</span><span data-i18n="demo.m2">Edit</span><span data-i18n="demo.m3">View</span><span class="mb-right">10:42</span></div>
+            <div class="m-window" id="mac-window">
+              <div class="m-title"><i></i><i></i><i></i><span data-i18n="demo.photos">Photos</span></div>
+              <div class="m-grid"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+            </div>
+            <div class="dock">
+              <i class="ic d1"></i><i class="ic d2"></i><i class="ic d3" id="mac-target"></i><i class="ic d4"></i><i class="ic d5"></i>
+            </div>
+            <div class="bulge" aria-hidden="true"></div>
+            <div class="arrive" aria-hidden="true"></div>
+            <div class="dim" aria-hidden="true"></div>
+          </div>
+        </div>
+        <div class="stand"></div>
+        <p class="mon-label">Mac · macOS</p>
+      </div>
+
+      <svg class="vcursor" id="vcursor" width="22" height="30" viewBox="0 0 22 30" aria-hidden="true">
+        <path d="M2 2 L2 24 L7.6 18.8 L11.4 27.4 L15 25.8 L11.3 17.4 L18.8 17.4 Z" fill="#fff" stroke="#111" stroke-width="1.6" stroke-linejoin="round"/>
+      </svg>
+      <div class="ripple" id="ripple" aria-hidden="true"></div>
+    </div>
+
+    <div class="demo-status">
+      <span class="chip"><span class="dot" id="dot"></span><span data-i18n="demo.on">Mouse and keyboard on</span>&nbsp;<b id="who">PC</b></span>
+      <span class="meter" aria-hidden="true"><span id="meter"></span></span>
+    </div>
+  </div>
+</section>
+
+<!-- DIRECTIONS -->
+<section class="section" id="directions">
+  <div class="wrap">
+    <p class="eyebrow reveal" data-i18n="dir.eyebrow">Any combination</p>
+    <h2 class="reveal" data-i18n="dir.title">Mac and PC. PC and PC. Mac and Mac.</h2>
+    <p class="sub reveal" data-i18n="dir.sub">Traverse works between any two computers on your network, whatever system they run. Up to four, one on each side of your screen.</p>
+    <div class="combos">
+      <div class="combo reveal"><div class="pair"><span class="os w">PC</span><span class="arrows">⇄</span><span class="os m">Mac</span></div><h3 data-i18n="dir.c1">Windows ⇄ Mac</h3><p data-i18n="dir.c1p">Ctrl and Cmd swapped, shortcuts translated, AZERTY, QWERTZ and QWERTY handled.</p></div>
+      <div class="combo reveal"><div class="pair"><span class="os w">PC</span><span class="arrows">⇄</span><span class="os w">PC</span></div><h3 data-i18n="dir.c2">Windows ⇄ Windows</h3><p data-i18n="dir.c2p">Your desktop and your laptop, one keyboard. Files and clipboard follow.</p></div>
+      <div class="combo reveal"><div class="pair"><span class="os m">Mac</span><span class="arrows">⇄</span><span class="os m">Mac</span></div><h3 data-i18n="dir.c3">Mac ⇄ Mac</h3><p data-i18n="dir.c3p">An iMac and a MacBook side by side, with one trackpad or one mouse.</p></div>
+    </div>
+    <div class="four reveal">
+      <div class="f-grid">
+        <span class="f-s t">Mac</span><span class="f-s l">PC</span><span class="f-s c" data-i18n="dir.you">You</span><span class="f-s r">Mac</span><span class="f-s b">PC</span>
+      </div>
+      <p data-i18n="dir.four"><b>Up to 4 computers.</b> One on each side: left, right, above, below. You choose where each one sits.</p>
+    </div>
+  </div>
+</section>
+
+<!-- FEATURES (bento) -->
+<section class="section gray" id="features">
+  <div class="wrap">
+    <p class="eyebrow reveal" data-i18n="feat.eyebrow">Everything follows</p>
+    <h2 class="reveal" data-i18n="feat.title">More than a mouse.</h2>
+    <div class="bento">
+      <article class="card big reveal">
+        <div class="card-ic">📋</div>
+        <h3 data-i18n="feat.clip">Shared clipboard</h3>
+        <p data-i18n="feat.clipp">Copy on one computer, paste on the other. Text, images, screenshots, files and whole folders.</p>
+        <div class="clip-demo" aria-hidden="true"><span class="k">⌘C</span><span class="fly"></span><span class="k">Ctrl V</span></div>
+      </article>
+      <article class="card big dark reveal">
+        <div class="card-ic">📁</div>
+        <h3 data-i18n="feat.drag">Drag files across</h3>
+        <p data-i18n="feat.dragp">Drag a file against the edge and drop it on the other screen. It lands in the folder you chose.</p>
+      </article>
+      <article class="card reveal"><div class="card-ic">📤</div><h3 data-i18n="feat.send">Send files</h3><p data-i18n="feat.sendp">From the menu bar icon or right-click › Send to › Traverse.</p></article>
+      <article class="card reveal"><div class="card-ic">⌨️</div><h3 data-i18n="feat.keys">Shortcuts translated</h3><p data-i18n="feat.keysp">Alt+Tab becomes Cmd+Tab, Alt+F4 becomes Cmd+Q, Win+Shift+S becomes Cmd+Shift+4.</p></article>
+      <article class="card reveal"><div class="card-ic">🔗</div><h3 data-i18n="feat.links">Links</h3><p data-i18n="feat.linksp">Drag a link across and it opens in the other computer's browser.</p></article>
+      <article class="card reveal"><div class="card-ic">🔒</div><h3 data-i18n="feat.lock">Lock and sleep, synced</h3><p data-i18n="feat.lockp">Lock one computer and the others follow.</p></article>
+      <article class="card reveal"><div class="card-ic">🤝</div><h3 data-i18n="feat.pair">Pair in one click</h3><p data-i18n="feat.pairp">Computers find each other. Click Connect, accept on the other one.</p></article>
+      <article class="card reveal"><div class="card-ic">🚨</div><h3 data-i18n="feat.panic">Panic key</h3><p data-i18n="feat.panicp">Ctrl+Alt+Esc gives every computer its own mouse back.</p></article>
+      <article class="card reveal"><div class="card-ic">☕</div><h3 data-i18n="feat.awake">Never sleep</h3><p data-i18n="feat.awakep">Optional: keep a computer awake with its screen on.</p></article>
+      <article class="card reveal"><div class="card-ic">🌍</div><h3 data-i18n="feat.lang">6 languages</h3><p data-i18n="feat.langp">English, Français, Español, Deutsch, Português, Italiano.</p></article>
+      <article class="card reveal"><div class="card-ic">🔄</div><h3 data-i18n="feat.upd">Updates that ask</h3><p data-i18n="feat.updp">Verified downloads, installed when you say so, never in the middle of a session.</p></article>
+    </div>
+  </div>
+</section>
+
+<!-- GAMES -->
+<section class="section split-sec" id="games">
+  <div class="wrap split">
+    <div class="split-text">
+      <p class="eyebrow reveal" data-i18n="game.eyebrow">Intentional by design</p>
+      <h2 class="reveal" data-i18n="game.title">It never jumps by accident.</h2>
+      <p class="sub reveal" data-i18n="game.sub">The cursor only changes computer when you push against the edge for a moment. A short screen-bending animation shows the push building up.</p>
+      <ul class="checks reveal">
+        <li data-i18n="game.l1">No switching while a game or video is fullscreen.</li>
+        <li data-i18n="game.l2">No switching while an app hides or locks the cursor.</li>
+        <li data-i18n="game.l3">Your own list of apps that always keep the mouse.</li>
+      </ul>
+    </div>
+    <div class="push-viz reveal" aria-hidden="true">
+      <div class="pv-screen"><div class="pv-bulge"></div><div class="pv-cursor"></div></div>
+      <div class="pv-bar"><span></span></div>
+    </div>
+  </div>
+</section>
+
+<!-- PRIVACY -->
+<section class="section black" id="privacy">
+  <div class="wrap center">
+    <p class="eyebrow reveal" data-i18n="priv.eyebrow">Private</p>
+    <h2 class="reveal huge" data-i18n="priv.title">Nothing leaves your network.</h2>
+    <p class="sub reveal" data-i18n="priv.sub">No account, no server, no tracking. Everything between your computers is encrypted with a key only they know.</p>
+    <div class="stats">
+      <div class="stat reveal"><b>~1 ms</b><span data-i18n="priv.s1">latency on your network</span></div>
+      <div class="stat reveal"><b>0</b><span data-i18n="priv.s2">accounts or servers</span></div>
+      <div class="stat reveal"><b>ChaCha20</b><span data-i18n="priv.s3">Poly1305 encryption, X25519 pairing</span></div>
+      <div class="stat reveal"><b>~0 %</b><span data-i18n="priv.s4">CPU at rest, a few MB</span></div>
+    </div>
+  </div>
+</section>
+
+<!-- COMPARISON -->
+<section class="section" id="compare">
+  <div class="wrap">
+    <p class="eyebrow reveal" data-i18n="cmp.eyebrow">Compare</p>
+    <h2 class="reveal" data-i18n="cmp.title">Free, and built differently.</h2>
+    <div class="table-wrap reveal">
+      <table class="cmp">
+        <thead><tr><th></th><th class="us">Traverse</th><th>Synergy</th><th>Barrier / Input Leap</th><th>Mouse Without Borders</th><th>ShareMouse</th></tr></thead>
+        <tbody>
+          <tr><th data-i18n="cmp.r1">Free and open source</th><td class="us">✓</td><td>—</td><td>✓</td><td data-i18n="cmp.winonly">Windows only</td><td>—</td></tr>
+          <tr><th>Mac ⇄ Windows</th><td class="us">✓</td><td>✓</td><td>✓</td><td>—</td><td>✓</td></tr>
+          <tr><th data-i18n="cmp.r3">No server/client setup</th><td class="us">✓</td><td>—</td><td>—</td><td>✓</td><td>✓</td></tr>
+          <tr><th data-i18n="cmp.r4">One-click pairing</th><td class="us">✓</td><td>—</td><td>—</td><td data-i18n="cmp.code">code</td><td>✓</td></tr>
+          <tr><th data-i18n="cmp.r5">Intentional (push) crossing</th><td class="us">✓</td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+          <tr><th data-i18n="cmp.r6">Game and fullscreen aware</th><td class="us">✓</td><td data-i18n="cmp.partial">partial</td><td data-i18n="cmp.partial">partial</td><td>—</td><td data-i18n="cmp.partial">partial</td></tr>
+          <tr><th data-i18n="cmp.r7">Translated shortcuts</th><td class="us">✓</td><td>—</td><td>—</td><td>—</td><td data-i18n="cmp.partial">partial</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="fine reveal" data-i18n="cmp.note">Comparison as we understand each project. Corrections welcome.</p>
+  </div>
+</section>
+
+<!-- DOWNLOAD -->
+<section class="section gray" id="download">
+  <div class="wrap center">
+    <img class="dl-icon reveal" src="icon.png" alt="" width="96" height="96">
+    <h2 class="reveal" data-i18n="dl.title">Get Traverse.</h2>
+    <p class="sub reveal" data-i18n="dl.sub">Install it on each computer, on the same Wi-Fi or router. A short assistant does the rest.</p>
+    <div class="dl-cards">
+      <div class="dl reveal" id="dl-win">
+        <h3>Windows</h3><p>Windows 10 / 11 · x64</p>
+        <a class="pill" href="https://github.com/NeyRoxWZ/traverse/releases/latest/download/Traverse-windows-x64.exe" data-i18n="dl.win">Download for Windows</a>
+        <small data-i18n="dl.winp">Run it: Traverse installs itself and starts with Windows.</small>
+      </div>
+      <div class="dl reveal" id="dl-mac">
+        <h3>macOS</h3><p>macOS 13+ · Apple silicon &amp; Intel</p>
+        <a class="pill" href="https://github.com/NeyRoxWZ/traverse/releases/latest/download/Traverse-macos.dmg" data-i18n="dl.mac">Download for Mac</a>
+        <small data-i18n="dl.macp">Open it and drag Traverse into Applications.</small>
+      </div>
+    </div>
+    <p class="fine reveal"><a href="https://github.com/NeyRoxWZ/traverse/releases" data-i18n="dl.all">All versions and release notes</a></p>
+  </div>
+</section>
+
+<!-- FAQ -->
+<section class="section" id="faq">
+  <div class="wrap narrow">
+    <h2 class="reveal" data-i18n="faq.title">Questions.</h2>
+    <details class="reveal"><summary data-i18n="faq.q1">Is it really free?</summary><p data-i18n="faq.a1">Yes. Free and open source under the GPL-3.0. No account, no cloud, no tracking.</p></details>
+    <details class="reveal"><summary data-i18n="faq.q2">Does it work over the internet?</summary><p data-i18n="faq.a2">No, only on your local network (same Wi-Fi or router). That keeps it fast and private.</p></details>
+    <details class="reveal"><summary data-i18n="faq.q3">Can I use it with games?</summary><p data-i18n="faq.a3">Yes. Traverse never switches while a fullscreen app is in front or while a game hides or locks the cursor. For a windowed game, add it to Settings › Switching › Excluded apps.</p></details>
+    <details class="reveal"><summary data-i18n="faq.q4">Do all my computers need the same version?</summary><p data-i18n="faq.a4">Yes. If one computer runs an older version, Traverse tells you which one to update and keeps them apart until then.</p></details>
+    <details class="reveal"><summary data-i18n="faq.q5">The computers don't see each other.</summary><p data-i18n="faq.a5">Check they're on the same network and that the firewall allows Traverse (Windows asks on first launch). You can also type the other computer's IP address in Settings › Devices.</p></details>
+    <details class="reveal"><summary data-i18n="faq.q6">Linux?</summary><p data-i18n="faq.a6">Not for now: we only ship what we can test on real machines.</p></details>
+  </div>
+</section>
+
+</main>
+
+<footer class="foot">
+  <div class="wrap foot-in">
+    <a class="brand" href="#top"><img src="logo.png" alt="" width="22" height="22"><span>Traverse</span></a>
+    <nav>
+      <a href="https://github.com/NeyRoxWZ/traverse">GitHub</a>
+      <a href="https://github.com/NeyRoxWZ/traverse/blob/main/CHANGELOG.md" data-i18n="foot.changes">Changelog</a>
+      <a href="https://github.com/NeyRoxWZ/traverse/blob/main/SECURITY.md" data-i18n="foot.security">Security</a>
+      <a href="https://github.com/NeyRoxWZ/traverse/issues" data-i18n="foot.issues">Report a bug</a>
+    </nav>
+    <p>GPL-3.0 © NeyRox</p>
+  </div>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>
