@@ -102,11 +102,57 @@
   const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } }), { rootMargin: "0px 0px -8% 0px" });
   document.querySelectorAll(".reveal").forEach(el => io.observe(el));
   const nav = document.getElementById("nav");
-  const darkSecs = [...document.querySelectorAll(".demo, .section.black")];
+  const darkSecs = [...document.querySelectorAll(".stage")];
+  const navLinks = [...document.querySelectorAll(".links a")];
+  const secs = navLinks.map(a => document.querySelector(a.getAttribute("href")));
   const navTone = () => {
-    const h = nav.offsetHeight;
-    nav.classList.toggle("on-dark", darkSecs.some(s => { const r = s.getBoundingClientRect(); return r.top <= h / 2 && r.bottom > h; }));
+    const box = nav.firstElementChild.getBoundingClientRect(), y = box.top + box.height / 2;
+    nav.classList.toggle("on-dark", darkSecs.some(s => { const r = s.getBoundingClientRect(); return r.top <= y && r.bottom > y; }));
+    nav.classList.toggle("scrolled", scrollY > 30);
+    const max = document.documentElement.scrollHeight - innerHeight;
+    nav.style.setProperty("--p", max > 0 ? (scrollY / max).toFixed(4) : 0);
+    let here = -1;
+    secs.forEach((sec, i) => { if (sec && sec.getBoundingClientRect().top < innerHeight * 0.45) here = i; });
+    navLinks.forEach((a, i) => a.classList.toggle("here", i === here));
   };
+
+  // Mobile menu.
+  const burger = document.getElementById("burger");
+  const setMenu = open => { nav.classList.toggle("open", open); burger.setAttribute("aria-expanded", open); };
+  burger.addEventListener("click", () => setMenu(!nav.classList.contains("open")));
+  document.querySelectorAll("#sheet a").forEach(a => a.addEventListener("click", () => setMenu(false)));
+  addEventListener("scroll", () => { if (nav.classList.contains("open")) setMenu(false); }, { passive: true });
+
+  // Cascades: neighbours appear one after the other.
+  for (const group of document.querySelectorAll(".grid, .dl-cards, .faq")) {
+    [...group.children].forEach((el, i) => el.style.setProperty("--d", `${i * 0.08}s`));
+  }
+  // Icons draw themselves in.
+  document.querySelectorAll(".icon > *").forEach(el => el.setAttribute("pathLength", "1"));
+
+  // Light on the glass follows the pointer; the app icon tilts toward it.
+  const fine = matchMedia("(hover: hover) and (pointer: fine)").matches;
+  if (fine) {
+    let ev = null;
+    addEventListener("pointermove", e => {
+      if (!ev) requestAnimationFrame(() => {
+        const g = ev.target.closest && ev.target.closest(".glass");
+        if (g) {
+          const r = g.getBoundingClientRect();
+          g.style.setProperty("--mx", `${ev.clientX - r.left}px`);
+          g.style.setProperty("--my", `${ev.clientY - r.top}px`);
+        }
+        for (const t of document.querySelectorAll(".icon-tile")) {
+          const r = t.getBoundingClientRect();
+          const dx = (ev.clientX - (r.left + r.width / 2)) / innerWidth, dy = (ev.clientY - (r.top + r.height / 2)) / innerHeight;
+          t.style.setProperty("--ry", `${(dx * 16).toFixed(2)}deg`);
+          t.style.setProperty("--rx", `${(-dy * 16).toFixed(2)}deg`);
+        }
+        ev = null;
+      });
+      ev = e;
+    }, { passive: true });
+  }
 
   // ------------------------------------------------------------------ the demo
   const demo = (() => {
