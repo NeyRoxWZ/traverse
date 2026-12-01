@@ -2,6 +2,14 @@
 
 All notable changes to Traverse. Versions follow [semantic versioning](https://semver.org).
 
+## 0.6.16 (experimental)
+- **Sound: only the computer you control.** In "the computer I'm controlling" mode, the apps of the computer you're on (Discord, browser…) are muted while you control another one, and come back when you return.
+- **Sound: no more double sound.** When a computer's sound goes to the headset of another one, it's muted on its own speakers (can be turned off).
+- **Sound: choose your devices** (*Settings › Sound*): the output where other computers' sound plays, and the microphone sent to the controlled computer.
+- **Pomodoro live**: time left next to the icon in the Mac menu bar, a small floating timer on Windows (drag it, stop it, hide it), and to the second in the icon menu.
+- **Pomodoro settings** (*Settings › General*): focus and break length, end sound from the system sounds or your own file, with **Listen**.
+- Windows: back to the standard Explorer to choose files and folders. Pop-ups and question windows fit their text (no more empty space at the bottom).
+
 ## 0.6.15 (experimental)
 - **Text shortcuts** (*Settings › Text shortcuts*): type `;mail` then space and it's replaced by your text, in any app. Default keywords: `mail`, `phone`, `addr`, `sig`, `date`, `time` (fill in your own). Prefix and "after a space / right away" are up to you. Same shortcuts on every computer.
 - **Send to phone** (icon menu): files or the clipboard, shown as a QR code. Scan it with the phone's camera (same Wi-Fi): a page opens to download or copy. Nothing to install on the phone; closed after 10 minutes.

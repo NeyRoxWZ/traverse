@@ -4,6 +4,7 @@
 
 import SwiftUI
 import AppKit
+import UniformTypeIdentifiers
 import Darwin
 
 // MARK: - Canal de contrôle (UDP local)
@@ -33,6 +34,21 @@ func control(_ command: String, wantReply: Bool = false) -> String? {
 }
 
 // MARK: - Modèle
+
+/// Sons du système (Glass en premier : celui par défaut).
+func systemSounds() -> [(name: String, path: String)] {
+    let dir = "/System/Library/Sounds"
+    let files = (try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? []
+    var list: [(name: String, path: String)] = []
+    for f in files where f.hasSuffix(".aiff") {
+        list.append((name: String(f.dropLast(5)), path: dir + "/" + f))
+    }
+    list.sort { a, b in
+        if (a.name == "Glass") != (b.name == "Glass") { return a.name == "Glass" }
+        return a.name < b.name
+    }
+    return list
+}
 
 /// Un raccourci texte : mot-clé → texte.
 struct Snip: Identifiable {
@@ -82,6 +98,14 @@ final class Model: ObservableObject {
     @Published var soundIn = "follow"
     @Published var soundShare = true
     @Published var micShare = true
+    @Published var soundOutDev = ""
+    @Published var micDev = ""
+    @Published var soundMute = true
+    @Published var pomoWork = 25
+    @Published var pomoBreak = 5
+    @Published var pomoSound = ""
+    @Published var outDevs: [String] = []
+    @Published var inDevs: [String] = []
     @Published var audioText = ""
     @Published var micInstalled = false
     @Published var themeSync = true
@@ -151,6 +175,12 @@ final class Model: ObservableObject {
         soundIn = values["sound_in"] ?? "follow"
         soundShare = (values["sound_share"] ?? "1") != "0"
         micShare = (values["mic_share"] ?? "1") != "0"
+        soundOutDev = values["sound_out_dev"] ?? ""
+        micDev = values["mic_dev"] ?? ""
+        soundMute = (values["sound_mute"] ?? "1") != "0"
+        pomoWork = Int(values["pomo_work"] ?? "25") ?? 25
+        pomoBreak = Int(values["pomo_break"] ?? "5") ?? 5
+        pomoSound = values["pomo_sound"] ?? ""
         themeSync = (values["theme_sync"] ?? "1") != "0"
         gameMode = (values["game_mode"] ?? "1") != "0"
         sharedFolder = (values["shared_folder"] ?? "1") != "0"
@@ -182,6 +212,12 @@ final class Model: ObservableObject {
         values["sound_in"] = soundIn
         values["sound_share"] = soundShare ? "1" : "0"
         values["mic_share"] = micShare ? "1" : "0"
+        values["sound_out_dev"] = soundOutDev
+        values["mic_dev"] = micDev
+        values["sound_mute"] = soundMute ? "1" : "0"
+        values["pomo_work"] = String(pomoWork)
+        values["pomo_break"] = String(pomoBreak)
+        values["pomo_sound"] = pomoSound
         values["theme_sync"] = themeSync ? "1" : "0"
         values["game_mode"] = gameMode ? "1" : "0"
         values["shared_folder"] = sharedFolder ? "1" : "0"
@@ -190,7 +226,7 @@ final class Model: ObservableObject {
         values["snippet_prefix"] = pre.isEmpty ? ";" : String(pre.prefix(3))
         values["snippet_trigger"] = snippetTrigger
         values["drop_dir"] = dropDir
-        let order = ["id", "name", "code", "pair", "edge", "hold", "theme", "panic", "enabled", "clipboard", "lock_sync", "peer_ip", "exclude", "block_fullscreen", "drop_files", "drop_links", "shortcuts", "drop_dir", "never_sleep", "beta", "sound_in", "sound_share", "mic_share", "theme_sync", "wake", "game_mode", "snippets", "snippet_prefix", "snippet_trigger", "shared_folder"]
+        let order = ["id", "name", "code", "pair", "edge", "hold", "theme", "panic", "enabled", "clipboard", "lock_sync", "peer_ip", "exclude", "block_fullscreen", "drop_files", "drop_links", "shortcuts", "drop_dir", "never_sleep", "beta", "sound_in", "sound_share", "mic_share", "theme_sync", "wake", "game_mode", "snippets", "snippet_prefix", "snippet_trigger", "shared_folder", "sound_out_dev", "mic_dev", "sound_mute", "pomo_work", "pomo_break", "pomo_sound"]
         // Clés connues dans l'ordre, puis celles ajoutées par une version plus récente.
         let keys = order + values.keys.filter { !order.contains($0) }.sorted()
         let text = (keys.compactMap { k in values[k].map { "\(k)=\($0)" } } + peerLines).joined(separator: "\n") + "\n"
@@ -246,7 +282,10 @@ final class Model: ObservableObject {
         var mine: [(edge: String, code: String, online: Bool, name: String)] = []
         var old: [(name: String, version: String, newer: Bool)] = []
         var info: [String: (battery: String, wake: Bool)] = [:]
+        var outs: [String] = []
+        var ins: [String] = []
         defer {
+            if running { outDevs = outs; inDevs = ins }
             devices = found
             outdated = old
             peerInfo = info
@@ -275,6 +314,8 @@ final class Model: ObservableObject {
             case "avail": avail = parts[1]
             case "audio": audioText = parts[1]
             case "mybattery": myBattery = parts[1]
+            case "outdev": outs.append(parts[1])
+            case "indev": ins.append(parts[1])
             case "stats": statsText = parts[1]
             case "peerinfo":
                 let d = parts[1].split(separator: "|", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
@@ -1048,6 +1089,41 @@ struct ContentView: View {
                     Text(T("Ne jamais mettre en veille"))
                     Text(T("Cet ordinateur ne se met plus en veille et l'écran ne s'éteint plus tout seul."))
                 }
+                Stepper(value: Binding(get: { m.pomoWork }, set: { m.pomoWork = $0; m.save(T("Réglage enregistré")) }), in: 5...180, step: 5) {
+                    Text(T("Pomodoro") + " · " + T("Concentration (minutes)") + " : \(m.pomoWork)")
+                    Text(T("Lance-le depuis le menu de l'icône. Le temps restant s'affiche en direct."))
+                }
+                Stepper(value: Binding(get: { m.pomoBreak }, set: { m.pomoBreak = $0; m.save(T("Réglage enregistré")) }), in: 1...60) {
+                    Text(T("Pause (minutes)") + " : \(m.pomoBreak)")
+                }
+                LabeledContent {
+                    HStack {
+                        Picker("", selection: Binding(get: { m.pomoSound.isEmpty ? systemSounds().first?.path ?? "" : m.pomoSound }, set: {
+                            m.pomoSound = $0; m.save(T("Réglage enregistré")); NSSound(contentsOfFile: $0, byReference: true)?.play()
+                        })) {
+                            ForEach(systemSounds(), id: \.path) { Text($0.name).tag($0.path) }
+                            if !m.pomoSound.isEmpty && !systemSounds().contains(where: { $0.path == m.pomoSound }) {
+                                Text(URL(fileURLWithPath: m.pomoSound).lastPathComponent).tag(m.pomoSound)
+                            }
+                        }
+                        .labelsHidden()
+                        .frame(width: 150)
+                        Button(T("Écouter")) {
+                            NSSound(contentsOfFile: m.pomoSound.isEmpty ? (systemSounds().first?.path ?? "") : m.pomoSound, byReference: true)?.play()
+                        }
+                        Button(T("Fichier…")) {
+                            let panel = NSOpenPanel()
+                            panel.allowedContentTypes = [.audio]
+                            panel.title = T("Son de fin du Pomodoro")
+                            if panel.runModal() == .OK, let url = panel.url {
+                                m.pomoSound = url.path
+                                m.save(T("Réglage enregistré"))
+                            }
+                        }
+                    }
+                } label: {
+                    Text(T("Son de fin"))
+                }
                 Toggle(isOn: Binding(get: { m.themeSync }, set: { m.themeSync = $0; m.save(T("Réglage enregistré")) })) {
                     Text(T("Thème clair/sombre synchronisé"))
                     Text(T("Passe un ordinateur en sombre : les autres suivent."))
@@ -1291,6 +1367,26 @@ struct ContentView: View {
                     Text(T("Ce que tu entends dans le casque ou les haut-parleurs de cet ordinateur."))
                 }
                 .pickerStyle(.inline)
+            }
+            Section {
+                Picker(selection: Binding(get: { m.soundOutDev }, set: { m.soundOutDev = $0; m.save(T("Réglage enregistré")) })) {
+                    Text(T("Celui du système")).tag("")
+                    ForEach(m.outDevs, id: \.self) { Text($0).tag($0) }
+                } label: {
+                    Text(T("Sortie du son des autres"))
+                    Text(T("Casque ou haut-parleurs où arrive le son des autres ordinateurs."))
+                }
+                Picker(selection: Binding(get: { m.micDev }, set: { m.micDev = $0; m.save(T("Réglage enregistré")) })) {
+                    Text(T("Celui du système")).tag("")
+                    ForEach(m.inDevs, id: \.self) { Text($0).tag($0) }
+                } label: {
+                    Text(T("Micro"))
+                    Text(T("Celui qui part vers l'ordinateur que tu pilotes."))
+                }
+                Toggle(isOn: Binding(get: { m.soundMute }, set: { m.soundMute = $0; m.save(T("Réglage enregistré")) })) {
+                    Text(T("Couper le son d'ici quand il part ailleurs"))
+                    Text(T("Quand le son de cet ordinateur part dans le casque d'un autre, on ne l'entend plus ici."))
+                }
             }
             Section {
                 Toggle(isOn: Binding(get: { m.soundShare }, set: { m.soundShare = $0; m.save(T("Réglage enregistré")) })) {

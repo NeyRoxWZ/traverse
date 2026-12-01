@@ -498,6 +498,9 @@ impl<B: Backend> Runtime<B> {
             }
             NetEvent::Msg(_, Msg::Pomodoro { kind, secs }) => {
                 crate::extras::pomodoro_set(kind, secs);
+                if kind != crate::extras::POMO_STOP {
+                    platform::show_clock();
+                }
                 if let Some(t) = self.tray.as_mut() {
                     t.set_pomodoro(&crate::extras::pomodoro_label());
                 }
@@ -611,14 +614,20 @@ impl<B: Backend> Runtime<B> {
             }
             if let Some(msg) = crate::extras::pomodoro_due() {
                 platform::notify(msg);
+                platform::play_sound(&crate::extras::pomo_sound_path(&self.engine.cfg.pomo_sound));
             }
+            // Temps restant à la seconde : menu, barre des menus (Mac), réglages et pastille.
             static POMO_SHOWN: Mutex<String> = Mutex::new(String::new());
             let label = crate::extras::pomodoro_label();
             let mut shown = POMO_SHOWN.lock().unwrap();
             if *shown != label {
+                let left = crate::extras::pomodoro_left();
                 if let Some(t) = self.tray.as_mut() {
                     t.set_pomodoro(&label);
+                    t.set_clock(left.map(|(_, s)| crate::extras::clock(s)).as_deref());
                 }
+                let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+                ctl::STATUS.lock().unwrap().pomodoro = left.map(|(k, s)| (k, now + s));
                 *shown = label;
             }
         }
@@ -722,12 +731,16 @@ impl<B: Backend> Runtime<B> {
             let cfg = &self.engine.cfg;
             let peers: Vec<u64> = self.engine.peers().iter().map(|p| p.id).collect();
             let names: Vec<(u64, String)> = self.engine.peers().iter().map(|p| (p.id, p.name.clone())).collect();
+            crate::audio::set_devices(&cfg.sound_out_dev, &cfg.mic_dev, cfg.sound_mute);
             crate::audio::tick(cfg.enabled, crate::audio::Listen::parse(&cfg.sound_in), cfg.sound_share, cfg.mic_share, &peers, self.engine.target());
+            let (outs, ins) = crate::audio::device_lists();
             let text = crate::audio::status(&|id| names.iter().find(|(i, _)| *i == id).map(|(_, n)| n.clone()).unwrap_or_default());
             let mut st = ctl::STATUS.lock().unwrap();
             if st.audio != text {
                 st.audio = text;
             }
+            st.out_devs = outs;
+            st.in_devs = ins;
         }
         let Some(n) = &self.engine.net else { return };
         // Versions différentes : on le dit (une fois par ordinateur et par version).
@@ -1126,11 +1139,14 @@ impl<B: Backend> Runtime<B> {
             }
             Some(a @ (Action::PomoWork | Action::PomoBreak | Action::PomoStop)) => {
                 let (kind, secs) = match a {
-                    Action::PomoWork => (crate::extras::POMO_WORK, 25 * 60),
-                    Action::PomoBreak => (crate::extras::POMO_BREAK, 5 * 60),
+                    Action::PomoWork => (crate::extras::POMO_WORK, self.engine.cfg.pomo_work * 60),
+                    Action::PomoBreak => (crate::extras::POMO_BREAK, self.engine.cfg.pomo_break * 60),
                     _ => (crate::extras::POMO_STOP, 0),
                 };
                 crate::extras::pomodoro_set(kind, secs);
+                if kind != crate::extras::POMO_STOP {
+                    platform::show_clock();
+                }
                 if let Some(n) = &self.engine.net {
                     n.send_all(Msg::Pomodoro { kind, secs });
                 }
@@ -1184,6 +1200,13 @@ impl<B: Backend> Runtime<B> {
             "install-update" => install_update_in_background(),
             "screen-permission" => platform::request_screen_capture(),
             "install-mic" => platform::install_mic_driver(),
+            "pomodoro-stop" => {
+                crate::extras::pomodoro_set(crate::extras::POMO_STOP, 0);
+                if let Some(n) = &self.engine.net {
+                    n.send_all(Msg::Pomodoro { kind: crate::extras::POMO_STOP, secs: 0 });
+                }
+            }
+            c if c.starts_with("play-sound=") => platform::play_sound(&crate::extras::pomo_sound_path(&c[11..])),
             "export-settings" => match crate::extras::export_settings() {
                 Some(p) => {
                     platform::notify(crate::i18n::tr("Réglages exportés dans Téléchargements"));

@@ -62,6 +62,15 @@ struct Shared {
     sources: HashMap<(u64, u8), Source>,
     seq: u16,
     mic_seq: u16,
+    /// Appareils choisis ("" = celui du système) et listes disponibles.
+    out_dev: String,
+    mic_dev: String,
+    mute_local: bool,
+    out_list: Vec<String>,
+    in_list: Vec<String>,
+    /// « Celui que je pilote » : pendant que je pilote un autre ordinateur, le son des applis
+    /// d'ici est coupé (on n'entend que lui).
+    silence_here: bool,
 }
 
 static S: LazyLock<Mutex<Shared>> = LazyLock::new(|| Mutex::new(Shared::default()));
@@ -92,6 +101,21 @@ impl Listen {
     }
 }
 
+/// Appareils choisis dans les réglages ("" = ceux du système) et coupure du son d'ici quand
+/// il part vers un autre ordinateur.
+pub fn set_devices(out_dev: &str, mic_dev: &str, mute_local: bool) {
+    let mut s = S.lock().unwrap();
+    s.out_dev = out_dev.to_string();
+    s.mic_dev = mic_dev.to_string();
+    s.mute_local = mute_local;
+}
+
+/// Sorties et micros disponibles (pour les réglages).
+pub fn device_lists() -> (Vec<String>, Vec<String>) {
+    let s = S.lock().unwrap();
+    (s.out_list.clone(), s.in_list.clone())
+}
+
 /// Appelé régulièrement (fil principal) : décide qui écoute qui, et l'annonce aux autres.
 pub fn tick(enabled: bool, listen: Listen, share: bool, mic: bool, peers: &[u64], controlling: Option<u64>) {
     let (sender, hello) = {
@@ -100,6 +124,7 @@ pub fn tick(enabled: bool, listen: Listen, share: bool, mic: bool, peers: &[u64]
         let now = Instant::now();
         s.want_my_sound.retain(|id, t| now.duration_since(*t) < FRESH && peers.contains(id));
         s.mic_sinks.retain(|id, t| now.duration_since(*t) < FRESH && peers.contains(id));
+        s.silence_here = enabled && listen == Listen::Follow && controlling.is_some();
         s.listening = if !enabled {
             HashSet::new()
         } else {
@@ -196,11 +221,33 @@ pub fn status(names: &dyn Fn(u64) -> String) -> String {
 
 // ---------------------------------------------------------------- fil audio
 
+/// Marque laissée pendant que la sortie est coupée par nous (si Traverse s'arrête net, on
+/// remet le son au démarrage suivant).
+fn mute_mark() -> std::path::PathBuf {
+    config::dir().join("muted-by-traverse")
+}
+
+/// Au démarrage : un son coupé par une session précédente est remis.
+pub fn restore_mute() {
+    if mute_mark().exists() {
+        crate::platform::set_output_muted(false);
+        let _ = std::fs::remove_file(mute_mark());
+        config::log("son : sortie remise (coupée par la session précédente)");
+    }
+}
+
 fn audio_thread() {
     let mut sound_in: Option<cpal::Stream> = None;
     let mut mic_in: Option<cpal::Stream> = None;
     let mut out: Option<cpal::Stream> = None;
     let mut mic_out: Option<cpal::Stream> = None;
+    // Appareil et options avec lesquels chaque flux a été ouvert (changés → on rouvre).
+    let mut opened: HashMap<&'static str, String> = HashMap::new();
+    // Coupure de la sortie d'ici (Windows) : état d'avant, pour le remettre.
+    let mut muted_before: Option<bool> = None;
+    // Mac : capture « muette » (rien n'est envoyé) qui coupe le son des autres applis.
+    let mut silencer: Option<cpal::Stream> = None;
+    let mut silenced_at: Option<Instant> = None;
     let mut last_scan = Instant::now() - Duration::from_secs(60);
     let mut failed: HashMap<&'static str, Instant> = HashMap::new();
     let can_retry = |failed: &HashMap<&str, Instant>, k: &str| failed.get(k).is_none_or(|t| t.elapsed() > Duration::from_secs(15));
@@ -209,21 +256,90 @@ fn audio_thread() {
         if last_scan.elapsed() > Duration::from_secs(5) {
             last_scan = Instant::now();
             let here = mic_sink_device().is_some();
-            S.lock().unwrap().mic_sink_here = here;
+            let host = cpal::default_host();
+            let virt = |n: &String| {
+                let l = n.to_lowercase();
+                l.contains("traverse micro") || l.starts_with("cable ")
+            };
+            let outs: Vec<String> = host.output_devices().map(|d| d.map(|x| name_of(&x)).filter(|n| !n.is_empty() && !virt(n)).collect()).unwrap_or_default();
+            let ins: Vec<String> = host.input_devices().map(|d| d.map(|x| name_of(&x)).filter(|n| !n.is_empty() && !virt(n)).collect()).unwrap_or_default();
+            let mut s = S.lock().unwrap();
+            s.mic_sink_here = here;
+            s.out_list = outs;
+            s.in_list = ins;
         }
-        let (want_sound_in, want_mic_in, want_out, want_mic_out) = {
+        let (want_sound_in, want_mic_in, want_out, want_mic_out, out_dev, mic_dev, mute, silence) = {
             let s = S.lock().unwrap();
             (
                 !s.sound_to.is_empty(),
                 s.mic_to.is_some(),
                 s.sources.values().any(|x| x.kind == SOUND),
                 s.sources.values().any(|x| x.kind == MIC),
+                s.out_dev.clone(),
+                s.mic_dev.clone(),
+                s.mute_local,
+                s.silence_here,
             )
         };
-        reconcile(&mut sound_in, want_sound_in, "son d'ici", &mut failed, &can_retry, start_sound_capture);
-        reconcile(&mut mic_in, want_mic_in, "micro", &mut failed, &can_retry, start_mic_capture);
-        reconcile(&mut out, want_out, "lecture", &mut failed, &can_retry, || start_playback(SOUND));
-        reconcile(&mut mic_out, want_mic_out, "micro virtuel", &mut failed, &can_retry, || start_playback(MIC));
+        // On n'entend que l'ordinateur piloté : le son des applis d'ici est coupé.
+        if silence {
+            if cfg!(target_os = "macos") {
+                if silencer.is_none() && sound_in.is_none() {
+                    match start_silencer() {
+                        Ok(st) => {
+                            config::log("son : applis de ce Mac coupées (tu pilotes un autre ordinateur)");
+                            silencer = Some(st);
+                        }
+                        Err(e) => {
+                            config::log(&format!("son : coupure impossible ({e})"));
+                            failed.insert("coupure", Instant::now());
+                        }
+                    }
+                }
+            } else if silenced_at.is_none_or(|t| t.elapsed() > Duration::from_secs(1)) {
+                if silenced_at.is_none() {
+                    config::log("son : applis de ce PC coupées (tu pilotes un autre ordinateur)");
+                }
+                crate::platform::silence_others(true);
+                silenced_at = Some(Instant::now());
+            }
+        } else {
+            if silencer.take().is_some() {
+                config::log("son : applis de ce Mac remises");
+            }
+            if silenced_at.take().is_some() {
+                crate::platform::silence_others(false);
+                config::log("son : applis de ce PC remises");
+            }
+        }
+        // Réglage changé pendant qu'un flux tourne : on le rouvre avec le nouveau.
+        let mut reopen = |slot: &mut Option<cpal::Stream>, key: &'static str, now: String| {
+            if slot.is_some() && opened.get(key).is_some_and(|v| *v != now) {
+                *slot = None;
+            }
+            opened.insert(key, now);
+        };
+        reopen(&mut sound_in, "capture", format!("{mute}"));
+        reopen(&mut mic_in, "micro", mic_dev.clone());
+        reopen(&mut out, "lecture", out_dev.clone());
+        // Son d'ici coupé pendant qu'il part dans le casque d'un autre (Windows ; le Mac le
+        // fait à la capture).
+        let want_mute = want_sound_in && mute;
+        if want_mute && muted_before.is_none() {
+            muted_before = crate::platform::set_output_muted(true);
+            if muted_before.is_some() {
+                let _ = std::fs::write(mute_mark(), b"1");
+            }
+        } else if !want_mute {
+            if let Some(was) = muted_before.take() {
+                crate::platform::set_output_muted(was);
+                let _ = std::fs::remove_file(mute_mark());
+            }
+        }
+        reconcile(&mut sound_in, want_sound_in, "son d'ici", &mut failed, &can_retry, || start_sound_capture(mute));
+        reconcile(&mut mic_in, want_mic_in, "micro", &mut failed, &can_retry, || start_mic_capture(&mic_dev));
+        reconcile(&mut out, want_out, "lecture", &mut failed, &can_retry, || start_playback(SOUND, &out_dev));
+        reconcile(&mut mic_out, want_mic_out, "micro virtuel", &mut failed, &can_retry, || start_playback(MIC, ""));
     }
 }
 
@@ -265,19 +381,46 @@ fn mic_sink_device() -> Option<cpal::Device> {
     })
 }
 
-/// Capture du son de l'ordinateur (bouclage de la sortie par défaut).
-fn start_sound_capture() -> Result<cpal::Stream, String> {
+/// Mac : capture qui ne sert qu'à couper le son des autres applis (les données sont jetées).
+fn start_silencer() -> Result<cpal::Stream, String> {
     #[cfg(target_os = "macos")]
     if !crate::platform::loopback_supported() {
         return Err("macOS 14.6 ou plus récent requis".into());
     }
+    std::env::set_var("TRAVERSE_TAP_MUTE", "1");
+    let dev = cpal::default_host().default_output_device().ok_or("pas de sortie son")?;
+    let sc = dev.default_output_config().map_err(|e| e.to_string())?;
+    let st = dev
+        .build_input_stream_raw(sc.config(), sc.sample_format(), |_data: &cpal::Data, _: &cpal::InputCallbackInfo| {}, |_| {}, None)
+        .map_err(|e| e.to_string())?;
+    st.play().map_err(|e| e.to_string())?;
+    Ok(st)
+}
+
+/// Appareil choisi par son nom, sinon celui du système.
+fn pick(list: Option<Vec<cpal::Device>>, name: &str) -> Option<cpal::Device> {
+    if name.is_empty() {
+        return None;
+    }
+    list?.into_iter().find(|d| name_of(d) == name)
+}
+
+/// Capture du son de l'ordinateur (bouclage de la sortie par défaut). `mute` : ce son n'est
+/// plus joué ici pendant la capture (Mac ; Windows coupe la sortie à part).
+fn start_sound_capture(mute: bool) -> Result<cpal::Stream, String> {
+    #[cfg(target_os = "macos")]
+    if !crate::platform::loopback_supported() {
+        return Err("macOS 14.6 ou plus récent requis".into());
+    }
+    std::env::set_var("TRAVERSE_TAP_MUTE", if mute { "1" } else { "0" });
     let dev = cpal::default_host().default_output_device().ok_or("pas de sortie son")?;
     let cfg = dev.default_output_config().map_err(|e| e.to_string())?;
     build_capture(&dev, cfg, SOUND)
 }
 
-fn start_mic_capture() -> Result<cpal::Stream, String> {
-    let dev = cpal::default_host().default_input_device().ok_or("pas de micro")?;
+fn start_mic_capture(name: &str) -> Result<cpal::Stream, String> {
+    let host = cpal::default_host();
+    let dev = pick(host.input_devices().ok().map(|d| d.collect()), name).or_else(|| host.default_input_device()).ok_or("pas de micro")?;
     let cfg = dev.default_input_config().map_err(|e| e.to_string())?;
     build_capture(&dev, cfg, MIC)
 }
@@ -391,11 +534,12 @@ where
     .map_err(|e| e.to_string())
 }
 
-fn start_playback(kind: u8) -> Result<cpal::Stream, String> {
+fn start_playback(kind: u8, name: &str) -> Result<cpal::Stream, String> {
+    let host = cpal::default_host();
     let dev = if kind == MIC {
         mic_sink_device().ok_or("micro virtuel absent")?
     } else {
-        cpal::default_host().default_output_device().ok_or("pas de sortie son")?
+        pick(host.output_devices().ok().map(|d| d.collect()), name).or_else(|| host.default_output_device()).ok_or("pas de sortie son")?
     };
     let sc = dev.default_output_config().map_err(|e| e.to_string())?;
     let fmt = sc.sample_format();

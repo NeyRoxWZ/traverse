@@ -64,6 +64,15 @@ pub struct Config {
     pub game_mode: bool,
     /// Dossier « Traverse partagé » identique sur tous les ordinateurs.
     pub shared_folder: bool,
+    /// Son : sortie pour le son des autres, micro à envoyer ("" = ceux du système), et
+    /// coupure du son d'ici quand il part dans le casque d'un autre ordinateur.
+    pub sound_out_dev: String,
+    pub mic_dev: String,
+    pub sound_mute: bool,
+    /// Pomodoro : minutes de concentration et de pause, son de fin ("" = celui par défaut).
+    pub pomo_work: u32,
+    pub pomo_break: u32,
+    pub pomo_sound: String,
     /// Raccourcis texte : activés, préfixe (";"), déclenchement ("space" ou "instant").
     pub snippets_on: bool,
     pub snippet_prefix: String,
@@ -175,6 +184,12 @@ impl Config {
             game_mode: true,
             snippets_on: true,
             shared_folder: true,
+            sound_out_dev: String::new(),
+            mic_dev: String::new(),
+            sound_mute: true,
+            pomo_work: 25,
+            pomo_break: 5,
+            pomo_sound: String::new(),
             snippet_prefix: ";".into(),
             snippet_trigger: "space".into(),
             wake: String::new(),
@@ -244,6 +259,12 @@ impl Config {
                     "game_mode" => c.game_mode = v != "0",
                     "snippets" => c.snippets_on = v != "0",
                     "shared_folder" => c.shared_folder = v != "0",
+                    "sound_out_dev" => c.sound_out_dev = v.into(),
+                    "mic_dev" => c.mic_dev = v.into(),
+                    "sound_mute" => c.sound_mute = v != "0",
+                    "pomo_work" => c.pomo_work = v.parse().unwrap_or(25).clamp(1, 180),
+                    "pomo_break" => c.pomo_break = v.parse().unwrap_or(5).clamp(1, 60),
+                    "pomo_sound" => c.pomo_sound = v.into(),
                     "snippet_prefix" if !v.trim().is_empty() => c.snippet_prefix = v.trim().into(),
                     "snippet_trigger" if !v.is_empty() => c.snippet_trigger = v.into(),
                     "wake" => c.wake = v.into(),
@@ -268,7 +289,7 @@ impl Config {
     pub fn save(&self) {
         let _ = std::fs::create_dir_all(dir());
         let mut text = format!(
-            "id={}\nname={}\ncode={}\nhold={}\ntheme={}\npanic={}:{}\nenabled={}\nclipboard={}\nlock_sync={}\npeer_ip={}\nexclude={}\nblock_fullscreen={}\ndrop_files={}\ndrop_links={}\nshortcuts={}\nlang={}\nsetup={}\ndrop_dir={}\nlast_version={}\nnever_sleep={}\nbeta={}\nsound_in={}\nsound_share={}\nmic_share={}\ntheme_sync={}\nwake={}\ngame_mode={}\nsnippets={}\nsnippet_prefix={}\nsnippet_trigger={}\nshared_folder={}\n",
+            "id={}\nname={}\ncode={}\nhold={}\ntheme={}\npanic={}:{}\nenabled={}\nclipboard={}\nlock_sync={}\npeer_ip={}\nexclude={}\nblock_fullscreen={}\ndrop_files={}\ndrop_links={}\nshortcuts={}\nlang={}\nsetup={}\ndrop_dir={}\nlast_version={}\nnever_sleep={}\nbeta={}\nsound_in={}\nsound_share={}\nmic_share={}\ntheme_sync={}\nwake={}\ngame_mode={}\nsnippets={}\nsnippet_prefix={}\nsnippet_trigger={}\nshared_folder={}\nsound_out_dev={}\nmic_dev={}\nsound_mute={}\npomo_work={}\npomo_break={}\npomo_sound={}\n",
             self.id,
             self.name,
             self.code,
@@ -301,6 +322,12 @@ impl Config {
             self.snippet_prefix,
             self.snippet_trigger,
             self.shared_folder as u8,
+            self.sound_out_dev.replace('\n', ""),
+            self.mic_dev.replace('\n', ""),
+            self.sound_mute as u8,
+            self.pomo_work,
+            self.pomo_break,
+            self.pomo_sound.replace('\n', ""),
         );
         for p in &self.peers {
             text.push_str(&format!("peer={}|{}|{}\n", p.edge.name(), p.code, p.name.replace(['|', '\n'], " ")));

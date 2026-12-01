@@ -1052,6 +1052,14 @@ pub fn mac_address() -> Option<[u8; 6]> {
     cfg.lines().find_map(|l| l.trim().strip_prefix("ether ")).and_then(|m| crate::extras::parse_mac(m.trim()))
 }
 
+/// Sur Mac, la coupure des autres applis se fait par une capture qui coupe le son (audio.rs).
+pub fn silence_others(_on: bool) {}
+
+/// Sur Mac, la coupure se fait à la capture (le son capturé n'est plus joué ici).
+pub fn set_output_muted(_mute: bool) -> Option<bool> {
+    None
+}
+
 const MIC_DRIVER: &str = "/Library/Audio/Plug-Ins/HAL/TraverseMicro.driver";
 
 /// Micro virtuel « Traverse Micro » installé.
@@ -1110,6 +1118,22 @@ pub fn trash(path: &Path) {
         }
     });
 }
+
+/// Sons du système (le premier sert par défaut).
+pub fn sound_list() -> Vec<(String, PathBuf)> {
+    let mut v: Vec<(String, PathBuf)> = std::fs::read_dir("/System/Library/Sounds")
+        .map(|rd| rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "aiff")).map(|p| (p.file_stem().unwrap_or_default().to_string_lossy().into_owned(), p)).collect())
+        .unwrap_or_default();
+    v.sort_by_key(|(n, _)| (n != "Glass", n.clone()));
+    v
+}
+
+pub fn play_sound(path: &Path) {
+    let _ = std::process::Command::new("afplay").arg(path).spawn();
+}
+
+/// Mac : le temps restant est dans la barre des menus, pas besoin de pastille.
+pub fn show_clock() {}
 
 /// Ouvre un fichier avec l'appli par défaut.
 pub fn open_path(path: &Path) {
@@ -1926,6 +1950,7 @@ pub fn main() {
             })
         }) {
             Ok(n) => {
+                crate::audio::restore_mute();
                 crate::audio::start(n.sender());
                 crate::extras::init();
                 crate::shared::init();

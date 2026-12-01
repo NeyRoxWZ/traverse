@@ -46,6 +46,11 @@ pub struct Snapshot {
     pub my_battery: String,
     /// Statistiques d'utilisation (texte).
     pub stats: String,
+    /// Sorties son et micros disponibles.
+    pub out_devs: Vec<String>,
+    pub in_devs: Vec<String>,
+    /// Pomodoro en cours : (1 travail / 2 pause, fin en secondes depuis 1970).
+    pub pomodoro: Option<(u8, u64)>,
 }
 
 pub static STATUS: Mutex<Snapshot> = Mutex::new(Snapshot {
@@ -69,6 +74,9 @@ pub static STATUS: Mutex<Snapshot> = Mutex::new(Snapshot {
     peer_info: Vec::new(),
     my_battery: String::new(),
     stats: String::new(),
+    out_devs: Vec::new(),
+    in_devs: Vec::new(),
+    pomodoro: None,
 });
 
 impl Snapshot {
@@ -95,6 +103,15 @@ impl Snapshot {
             extra.push_str(&format!("peerinfo={code}|{}|{bat}\n", *wake as u8));
         }
         extra.push_str(&format!("mybattery={}\nstats={}\n", self.my_battery, self.stats));
+        for d in &self.out_devs {
+            extra.push_str(&format!("outdev={d}\n"));
+        }
+        for d in &self.in_devs {
+            extra.push_str(&format!("indev={d}\n"));
+        }
+        if let Some((k, end)) = self.pomodoro {
+            extra.push_str(&format!("pomodoro={k}|{end}\n"));
+        }
         for x in crate::bulk::transfers() {
             extra.push_str(&format!("xfer={}\n", x.encode()));
         }
@@ -135,6 +152,13 @@ impl Snapshot {
                 "audio" => out.audio = v.into(),
                 "mybattery" => out.my_battery = v.into(),
                 "stats" => out.stats = v.into(),
+                "outdev" => out.out_devs.push(v.into()),
+                "indev" => out.in_devs.push(v.into()),
+                "pomodoro" => {
+                    if let Some((k, e)) = v.split_once('|') {
+                        out.pomodoro = Some((k.parse().unwrap_or(1), e.parse().unwrap_or(0)));
+                    }
+                }
                 "peerinfo" => {
                     let p: Vec<&str> = v.splitn(3, '|').collect();
                     if let [code, wake, bat] = p[..] {

@@ -840,21 +840,34 @@ pub fn pick_files(done: impl FnOnce(Vec<PathBuf>) + Send + 'static) {
     std::thread::spawn(move || done(pick_with(title, false)));
 }
 
-/// Sélecteur de fichiers (ou d'un dossier) au style de Traverse ; bloque jusqu'au choix.
+/// Choix de fichiers (ou d'un dossier) avec l'Explorateur de Windows ; bloque jusqu'au choix.
 pub fn pick_with(title: &str, folder: bool) -> Vec<PathBuf> {
-    let out = std::env::temp_dir().join(format!("traverse-pick-{}-{}.txt", std::process::id(), GetTickCount64_safe()));
-    let out_s = out.display().to_string();
-    run_self(&[if folder { "--pick-folder" } else { "--pick-files" }, &out_s, title], true);
-    let paths = std::fs::read_to_string(&out)
-        .map(|s| s.lines().filter(|l| !l.trim().is_empty()).map(|l| PathBuf::from(l.trim())).collect())
-        .unwrap_or_default();
-    let _ = std::fs::remove_file(&out);
-    paths
-}
-
-#[allow(non_snake_case)]
-fn GetTickCount64_safe() -> u64 {
-    unsafe { GetTickCount64() }
+    use windows::core::HSTRING;
+    use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED};
+    use windows::Win32::UI::Shell::{FileOpenDialog, IFileOpenDialog, FOS_ALLOWMULTISELECT, FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, SIGDN_FILESYSPATH};
+    let mut out = Vec::new();
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let Ok(dlg) = CoCreateInstance::<_, IFileOpenDialog>(&FileOpenDialog, None, CLSCTX_INPROC_SERVER) else { return out };
+        let opts = dlg.GetOptions().unwrap_or_default() | FOS_FORCEFILESYSTEM | if folder { FOS_PICKFOLDERS } else { FOS_ALLOWMULTISELECT };
+        let _ = dlg.SetOptions(opts);
+        let _ = dlg.SetTitle(&HSTRING::from(title));
+        if dlg.Show(None).is_err() {
+            return out; // annulé
+        }
+        let Ok(items) = dlg.GetResults() else { return out };
+        for i in 0..items.GetCount().unwrap_or(0) {
+            if let Ok(item) = items.GetItemAt(i) {
+                if let Ok(p) = item.GetDisplayName(SIGDN_FILESYSPATH) {
+                    if let Ok(s) = p.to_string() {
+                        out.push(PathBuf::from(s));
+                    }
+                    CoTaskMemFree(Some(p.0 as *const _));
+                }
+            }
+        }
+    }
+    out
 }
 
 /// QR code à scanner avec le téléphone.
@@ -956,6 +969,71 @@ pub fn mac_address() -> Option<[u8; 6]> {
         .output()
         .ok()?;
     crate::extras::parse_mac(String::from_utf8_lossy(&out.stdout).trim())
+}
+
+/// Coupe (ou remet) le son de la sortie par défaut. Renvoie l'état d'avant.
+/// La capture du son (bouclage) continue de recevoir le son même coupé.
+pub fn set_output_muted(mute: bool) -> Option<bool> {
+    use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
+    use windows::Win32::Media::Audio::{eConsole, eRender, IMMDeviceEnumerator, MMDeviceEnumerator};
+    use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED};
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let en: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
+        let dev = en.GetDefaultAudioEndpoint(eRender, eConsole).ok()?;
+        let vol: IAudioEndpointVolume = dev.Activate(CLSCTX_ALL, None).ok()?;
+        let was = vol.GetMute().ok()?.as_bool();
+        vol.SetMute(mute, std::ptr::null()).ok()?;
+        Some(was)
+    }
+}
+
+/// Applis coupées par nous (pour ne remettre que celles-là).
+static SILENCED: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+
+/// Coupe le son de toutes les applis sauf Traverse (on n'entend que l'ordinateur piloté),
+/// ou le remet. À rappeler régulièrement pendant la coupure : une appli qui commence à
+/// jouer ensuite est coupée à son tour.
+pub fn silence_others(on: bool) {
+    use windows::core::Interface;
+    use windows::Win32::Media::Audio::{
+        eConsole, eRender, IAudioSessionControl2, IAudioSessionManager2, IMMDeviceEnumerator, ISimpleAudioVolume, MMDeviceEnumerator,
+    };
+    use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED};
+    let me = std::process::id();
+    let mut silenced = SILENCED.lock().unwrap();
+    let r = (|| -> windows::core::Result<()> {
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            let en: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+            let dev = en.GetDefaultAudioEndpoint(eRender, eConsole)?;
+            let mgr: IAudioSessionManager2 = dev.Activate(CLSCTX_ALL, None)?;
+            let list = mgr.GetSessionEnumerator()?;
+            for i in 0..list.GetCount()? {
+                let ctl = list.GetSession(i)?;
+                let Ok(ctl2) = ctl.cast::<IAudioSessionControl2>() else { continue };
+                let pid = ctl2.GetProcessId().unwrap_or(0);
+                if pid == 0 || pid == me {
+                    continue; // sons du système, et Traverse lui-même
+                }
+                let Ok(vol) = ctl.cast::<ISimpleAudioVolume>() else { continue };
+                if on {
+                    if !vol.GetMute()?.as_bool() && vol.SetMute(true, std::ptr::null()).is_ok() && !silenced.contains(&pid) {
+                        silenced.push(pid);
+                    }
+                } else if silenced.contains(&pid) {
+                    let _ = vol.SetMute(false, std::ptr::null());
+                }
+            }
+        }
+        Ok(())
+    })();
+    if !on {
+        silenced.clear();
+    }
+    if let Err(e) = r {
+        config::log(&format!("son : coupure des applis impossible ({e})"));
+    }
 }
 
 /// Micro virtuel : sur Windows, VB-Cable (gratuit) ; on ne détecte que sa présence.
@@ -1182,6 +1260,28 @@ impl EncodeWideCompat for std::ffi::OsStr {
         use std::os::windows::ffi::OsStrExt;
         self.encode_wide().collect()
     }
+}
+
+/// Sons de Windows (C:\\Windows\\Media) ; le premier sert par défaut.
+pub fn sound_list() -> Vec<(String, PathBuf)> {
+    let dir = std::env::var_os("WINDIR").map(PathBuf::from).unwrap_or_else(|| "C:\\Windows".into()).join("Media");
+    let mut v: Vec<(String, PathBuf)> = std::fs::read_dir(&dir)
+        .map(|rd| rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("wav"))).map(|p| (p.file_stem().unwrap_or_default().to_string_lossy().into_owned(), p)).collect())
+        .unwrap_or_default();
+    v.sort_by_key(|(n, _)| (!n.eq_ignore_ascii_case("Alarm01"), n.to_lowercase()));
+    v
+}
+
+/// Joue un son (wav, mp3…) sans fenêtre.
+pub fn play_sound(path: &Path) {
+    let p = path.display().to_string().replace('\'', "''");
+    let script = format!("Add-Type -AssemblyName PresentationCore; $m = New-Object System.Windows.Media.MediaPlayer; $m.Open([uri]'{p}'); $m.Play(); Start-Sleep -Seconds 8");
+    std::thread::spawn(move || powershell(&script));
+}
+
+/// Pastille du minuteur Pomodoro (une seule à la fois).
+pub fn show_clock() {
+    run_self(&["--clock"], false);
 }
 
 /// Ouvre un fichier avec l'appli par défaut.
@@ -2398,13 +2498,6 @@ pub fn main() {
             let yes = crate::settings::run_dialog(&get(2), &get(3), &get(4));
             std::process::exit(if yes { 0 } else { 1 });
         }
-        Some(m @ ("--pick-files" | "--pick-folder")) => {
-            let (out, title) = (args.get(2).cloned().unwrap_or_default(), args.get(3).cloned().unwrap_or_default());
-            let paths = crate::settings::run_picker(&title, m == "--pick-folder");
-            let text: Vec<String> = paths.iter().map(|p| p.display().to_string()).collect();
-            let _ = std::fs::write(out, text.join("\n"));
-            return;
-        }
         Some("--viewer") => {
             let get = |i: usize| args.get(i).cloned().unwrap_or_default();
             crate::settings::run_viewer(std::path::Path::new(&get(2)), &get(3));
@@ -2412,6 +2505,17 @@ pub fn main() {
         }
         Some("--qr") => {
             crate::settings::run_qr(&args.get(2).cloned().unwrap_or_default());
+            return;
+        }
+        Some("--clock") => {
+            let name = wide("Local\\TraverseClock");
+            unsafe {
+                CreateMutexW(null(), 0, name.as_ptr());
+                if GetLastError() == ERROR_ALREADY_EXISTS {
+                    return;
+                }
+            }
+            crate::settings::run_clock();
             return;
         }
         Some("--toast") => {
@@ -2595,6 +2699,7 @@ pub fn main() {
             with_rt(|rt| rt.on_net(ev));
         })) {
             Ok(n) => {
+                crate::audio::restore_mute();
                 crate::audio::start(n.sender());
                 crate::extras::init();
                 crate::shared::init();

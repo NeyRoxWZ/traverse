@@ -806,7 +806,10 @@ impl Settings {
                     }
                     None => {}
                 }
-                let picked = self.picked.lock().unwrap().take();
+                let picked = {
+                    let mut g = self.picked.lock().unwrap();
+                    if g.as_deref().is_some_and(|v| v.starts_with("sound:")) { None } else { g.take() }
+                };
                 if let Some(path) = picked {
                     self.cfg.drop_dir = path;
                     self.save(tr("Dossier enregistré"));
@@ -1069,6 +1072,83 @@ impl Settings {
                     }
                 });
                 self.sharing_card(ui, p, &st, false);
+                // Pomodoro : durées et son de fin.
+                card(ui, p, |ui| {
+                    card_header(ui, p, tr("Pomodoro"), tr("Lance-le depuis le menu de l'icône. Le temps restant s'affiche en direct."));
+                    let mut changed = false;
+                    let chosen = {
+                        let mut g = self.picked.lock().unwrap();
+                        if g.as_deref().is_some_and(|v| v.starts_with("sound:")) { g.take() } else { None }
+                    };
+                    if let Some(v) = chosen {
+                        self.cfg.pomo_sound = v["sound:".len()..].to_string();
+                        changed = true;
+                    }
+                    for (label, val, max) in [(tr("Concentration (minutes)"), &mut self.cfg.pomo_work, 180u32), (tr("Pause (minutes)"), &mut self.cfg.pomo_break, 60)] {
+                        row(ui, p, label, None, |ui| {
+                            if button(ui, p, "+", false).clicked() && *val < max {
+                                *val += 5 - *val % 5;
+                                changed = true;
+                            }
+                            ui.add_space(4.0);
+                            ui.label(RichText::new(val.to_string()).family(semibold()).size(15.0));
+                            ui.add_space(4.0);
+                            if button(ui, p, "−", false).clicked() && *val > 1 {
+                                *val = if *val > 5 { *val - 5 + (5 - *val % 5) % 5 } else { *val - 1 };
+                                changed = true;
+                            }
+                        });
+                        separator(ui, p);
+                    }
+                    let sounds = crate::platform::sound_list();
+                    let current = if self.cfg.pomo_sound.is_empty() {
+                        sounds.first().map(|(n, _)| n.clone()).unwrap_or_default()
+                    } else {
+                        sounds
+                            .iter()
+                            .find(|(_, p)| p.display().to_string() == self.cfg.pomo_sound)
+                            .map(|(n, _)| n.clone())
+                            .unwrap_or_else(|| std::path::Path::new(&self.cfg.pomo_sound).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())
+                    };
+                    let mut pick = None;
+                    let (mut listen, mut custom) = (false, false);
+                    row(ui, p, tr("Son de fin"), None, |ui| {
+                        custom = button(ui, p, tr("Fichier…"), false).clicked();
+                        ui.add_space(4.0);
+                        listen = button(ui, p, tr("Écouter"), false).clicked();
+                        ui.add_space(4.0);
+                        egui::ComboBox::from_id_salt("pomo-sound").selected_text(current.clone()).width(150.0).show_ui(ui, |ui| {
+                            for (n, path) in &sounds {
+                                if ui.selectable_label(*n == current, n).clicked() {
+                                    pick = Some(path.display().to_string());
+                                }
+                            }
+                        });
+                    });
+                    if let Some(s) = pick {
+                        self.cfg.pomo_sound = s;
+                        changed = true;
+                        cmd(&format!("play-sound={}", self.cfg.pomo_sound));
+                    }
+                    if listen {
+                        cmd(&format!("play-sound={}", self.cfg.pomo_sound));
+                    }
+                    if custom {
+                        let out = self.picked.clone();
+                        std::thread::spawn(move || {
+                            if let Some(f) = crate::platform::pick_with(tr("Son de fin du Pomodoro"), false).into_iter().next() {
+                                *out.lock().unwrap() = Some(format!("sound:{}", f.display()));
+                                if let Some((_, ctx)) = LIVE.get() {
+                                    ctx.request_repaint();
+                                }
+                            }
+                        });
+                    }
+                    if changed {
+                        self.save(tr("Réglage enregistré"));
+                    }
+                    ui.add_space(4.0);
+                });
             }
             Page::Devices => {
                 card(ui, p, |ui| {
@@ -1416,6 +1496,46 @@ impl Settings {
                     ui.add_space(6.0);
                 });
                 card(ui, p, |ui| {
+                    // Appareils : sortie pour le son des autres, micro envoyé.
+                    let mut out_pick = None;
+                    let mut mic_pick = None;
+                    let default = tr("Celui du système");
+                    for (label, sub, current, list, id, slot) in [
+                        (tr("Sortie du son des autres"), tr("Casque ou haut-parleurs où arrive le son des autres ordinateurs."), &self.cfg.sound_out_dev, &st.out_devs, "outdev", 0),
+                        (tr("Micro"), tr("Celui qui part vers l'ordinateur que tu pilotes."), &self.cfg.mic_dev, &st.in_devs, "indev", 1),
+                    ] {
+                        row(ui, p, label, Some(sub), |ui| {
+                            let shown = if current.is_empty() { default.to_string() } else { current.clone() };
+                            egui::ComboBox::from_id_salt(id).selected_text(shown).width(220.0).show_ui(ui, |ui| {
+                                if ui.selectable_label(current.is_empty(), default).clicked() {
+                                    if slot == 0 { out_pick = Some(String::new()) } else { mic_pick = Some(String::new()) }
+                                }
+                                for d in list {
+                                    if ui.selectable_label(current == d, d).clicked() {
+                                        if slot == 0 { out_pick = Some(d.clone()) } else { mic_pick = Some(d.clone()) }
+                                    }
+                                }
+                            });
+                        });
+                        separator(ui, p);
+                    }
+                    if let Some(d) = out_pick {
+                        self.cfg.sound_out_dev = d;
+                        self.save(tr("Réglage enregistré"));
+                    }
+                    if let Some(d) = mic_pick {
+                        self.cfg.mic_dev = d;
+                        self.save(tr("Réglage enregistré"));
+                    }
+                    let mut flip_mute = false;
+                    row(ui, p, tr("Couper le son d'ici quand il part ailleurs"), Some(tr("Quand le son de cet ordinateur part dans le casque d'un autre, on ne l'entend plus ici.")), |ui| {
+                        flip_mute = toggle(ui, p, self.cfg.sound_mute)
+                    });
+                    if flip_mute {
+                        self.cfg.sound_mute = !self.cfg.sound_mute;
+                        self.save(tr("Réglage enregistré"));
+                    }
+                    separator(ui, p);
                     let mut flip = false;
                     row(ui, p, tr("Partager le son de cet ordinateur"), Some(tr("Les autres l'entendent quand ils le pilotent (ou tout le temps, selon leur choix).")), |ui| {
                         flip = toggle(ui, p, self.cfg.sound_share)
@@ -2363,11 +2483,12 @@ pub fn run_dialog(message: &str, yes: &str, no: &str) -> bool {
     let answer = Arc::new(Mutex::new(false));
     let icon = egui::IconData { rgba: APP_ICON_64.to_vec(), width: 64, height: 64 };
     // Hauteur selon la longueur du texte (environ 48 caractères par ligne).
-    let lines = message.lines().map(|l| (l.chars().count() / 48 + 1) as f32).sum::<f32>().max(2.0);
+    // Lignes non vides (environ 44 caractères par ligne) ; les lignes vides font un petit écart.
+    let lines = message.lines().map(|l| if l.trim().is_empty() { 0.3 } else { l.chars().count().div_ceil(44).max(1) as f32 }).sum::<f32>().max(1.0);
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title(DIALOG_TITLE)
-            .with_inner_size([DIALOG_SIZE[0], DIALOG_SIZE[1] - 40.0 + lines * 19.0])
+            .with_inner_size([DIALOG_SIZE[0], TITLE_H + 6.0 + (lines * 20.0 + 8.0).max(52.0) + 18.0 + 30.0 + 20.0])
             .with_decorations(false)
             .with_resizable(false)
             .with_always_on_top()
@@ -2462,299 +2583,16 @@ impl eframe::App for Dialog {
     }
 }
 
-// ---------------------------------------------------------------- choisir des fichiers / un dossier
-
-const PICK_TITLE: &str = "Choisir — Traverse";
-const PICK_SIZE: [f32; 2] = [760.0, 500.0];
-
-struct Entry {
-    name: String,
-    path: std::path::PathBuf,
-    dir: bool,
-    size: u64,
-}
-
-struct Picker {
-    title: String,
-    folder_mode: bool,
-    cwd: std::path::PathBuf,
-    entries: Vec<Entry>,
-    selected: Vec<std::path::PathBuf>,
-    history: Vec<std::path::PathBuf>,
-    result: Arc<Mutex<Vec<std::path::PathBuf>>>,
-    title_styled: bool,
-    last_click: Option<(std::path::PathBuf, Instant)>,
-}
-
-fn places() -> Vec<(String, std::path::PathBuf)> {
-    let home = std::env::var_os("USERPROFILE").map(std::path::PathBuf::from).unwrap_or_default();
-    let mut out = Vec::new();
-    for (label, dir) in [
-        (tr("Bureau"), "Desktop"),
-        (tr("Documents"), "Documents"),
-        (tr("Téléchargements"), "Downloads"),
-        (tr("Images"), "Pictures"),
-        (tr("Vidéos"), "Videos"),
-        (tr("Musique"), "Music"),
-    ] {
-        let p = [home.join(dir), home.join("OneDrive").join(dir)].into_iter().find(|p| p.is_dir());
-        if let Some(p) = p {
-            out.push((label.to_string(), p));
-        }
-    }
-    for l in b'C'..=b'Z' {
-        let p = std::path::PathBuf::from(format!("{}:\\", l as char));
-        if p.exists() {
-            out.push((format!("{} ({}:)", tr("Disque"), l as char), p));
-        }
-    }
-    out
-}
-
-fn read_dir_sorted(dir: &std::path::Path, folders_only: bool) -> Vec<Entry> {
-    let mut v: Vec<Entry> = std::fs::read_dir(dir)
-        .map(|rd| {
-            rd.flatten()
-                .filter_map(|e| {
-                    let name = e.file_name().to_string_lossy().into_owned();
-                    if name.starts_with('.') || name.starts_with('$') || name.eq_ignore_ascii_case("desktop.ini") {
-                        return None;
-                    }
-                    let md = e.metadata().ok()?;
-                    let dir = md.is_dir();
-                    if folders_only && !dir {
-                        return None;
-                    }
-                    Some(Entry { name, path: e.path(), dir, size: md.len() })
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-    v.sort_by(|a, b| b.dir.cmp(&a.dir).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
-    v
-}
-
-/// Sélecteur de fichiers (ou d'un dossier) au style de Traverse.
-pub fn run_picker(title: &str, folder_mode: bool) -> Vec<std::path::PathBuf> {
-    let cfg = Config::load();
-    crate::i18n::set_lang(&cfg.lang);
-    let result = Arc::new(Mutex::new(Vec::new()));
-    let icon = egui::IconData { rgba: APP_ICON_64.to_vec(), width: 64, height: 64 };
-    let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_title(PICK_TITLE)
-            .with_inner_size(PICK_SIZE)
-            .with_min_inner_size([560.0, 360.0])
-            .with_decorations(false)
-            .with_resizable(true)
-            .with_active(true)
-            .with_icon(Arc::new(icon)),
-        centered: true,
-        ..Default::default()
-    };
-    let start = places().into_iter().find(|(_, p)| p.ends_with(if folder_mode { "Documents" } else { "Desktop" })).map(|(_, p)| p).unwrap_or_else(|| "C:\\".into());
-    let (t, r) = (title.to_string(), result.clone());
-    let _ = eframe::run_native(
-        "Traverse choisir",
-        options,
-        Box::new(move |cc| {
-            setup_fonts(&cc.egui_ctx);
-            let entries = read_dir_sorted(&start, folder_mode);
-            Ok(Box::new(Picker {
-                title: t,
-                folder_mode,
-                cwd: start,
-                entries,
-                selected: Vec::new(),
-                history: Vec::new(),
-                result: r,
-                title_styled: false,
-                last_click: None,
-            }))
-        }),
-    );
-    let v = result.lock().unwrap().clone();
-    v
-}
-
-impl Picker {
-    fn go(&mut self, dir: std::path::PathBuf) {
-        if dir != self.cwd {
-            self.history.push(std::mem::replace(&mut self.cwd, dir));
-        }
-        self.entries = read_dir_sorted(&self.cwd, self.folder_mode);
-        self.selected.clear();
-    }
-}
-
-impl eframe::App for Picker {
-    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
-        let ctx = ui.ctx().clone();
-        let dark = ctx.system_theme() != Some(egui::Theme::Light);
-        let p = pal(dark);
-        apply_style(&ctx, &p);
-        if !self.title_styled {
-            self.title_styled = style_window(PICK_TITLE, dark, p.sidebar, p.text);
-        }
-        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-        }
-        egui::Panel::top("titlebar")
-            .exact_size(TITLE_H)
-            .resizable(false)
-            .show_separator_line(false)
-            .frame(Frame::NONE)
-            .show(ui, |ui| title_bar_with(ui, &p, true, &self.title));
-        let mut go_to = None;
-        egui::Panel::left("places")
-            .exact_size(SIDEBAR_W)
-            .resizable(false)
-            .show_separator_line(false)
-            .frame(Frame::default().fill(p.sidebar).inner_margin(Margin { left: 10, right: 10, top: 6, bottom: 10 }))
-            .show(ui, |ui| {
-                for (label, path) in places() {
-                    let sel = self.cwd == path;
-                    let (r, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 30.0), Sense::click());
-                    if sel {
-                        ui.painter().rect_filled(r, 7.0, p.accent);
-                    } else if resp.hovered() {
-                        ui.painter().rect_filled(r, 7.0, p.hover);
-                    }
-                    folder_glyph(ui.painter(), Pos2::new(r.left() + 16.0, r.center().y), if sel { Color32::WHITE } else { p.accent });
-                    ui.painter().text(Pos2::new(r.left() + 32.0, r.center().y), Align2::LEFT_CENTER, &label, FontId::proportional(13.5), if sel { Color32::WHITE } else { p.text });
-                    if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                        go_to = Some(path);
-                    }
-                }
-            });
-        let mut done = false;
-        egui::Panel::bottom("actions")
-            .exact_size(60.0)
-            .resizable(false)
-            .show_separator_line(false)
-            .frame(Frame::default().fill(p.bg).inner_margin(Margin { left: 18, right: 18, top: 12, bottom: 12 }))
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    let info = if self.folder_mode {
-                        self.cwd.display().to_string()
-                    } else if self.selected.is_empty() {
-                        tr("Aucun fichier choisi (Ctrl pour en choisir plusieurs)").to_string()
-                    } else {
-                        crate::i18n::trf("{} élément(s) choisi(s)", &[&self.selected.len().to_string()])
-                    };
-                    ui.label(RichText::new(info).color(p.sub).size(12.5));
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let ok_label = if self.folder_mode { tr("Choisir ce dossier") } else { tr("Choisir") };
-                        let can = self.folder_mode || !self.selected.is_empty();
-                        if button(ui, &p, ok_label, can).clicked() && can {
-                            done = true;
-                        }
-                        ui.add_space(8.0);
-                        if button(ui, &p, tr("Annuler"), false).clicked() {
-                            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                        }
-                    });
-                });
-            });
-        egui::CentralPanel::default()
-            .frame(Frame::default().fill(p.bg).inner_margin(Margin { left: 18, right: 18, top: 8, bottom: 6 }))
-            .show(ui, |ui| {
-                // Barre : précédent, dossier parent, chemin.
-                ui.horizontal(|ui| {
-                    let back = !self.history.is_empty();
-                    if button(ui, &p, "‹", false).clicked() && back {
-                        if let Some(prev) = self.history.pop() {
-                            self.cwd = prev;
-                            self.entries = read_dir_sorted(&self.cwd, self.folder_mode);
-                            self.selected.clear();
-                        }
-                    }
-                    if button(ui, &p, "↑", false).clicked() {
-                        if let Some(parent) = self.cwd.parent() {
-                            go_to = Some(parent.to_path_buf());
-                        }
-                    }
-                    ui.add_space(6.0);
-                    let name = self.cwd.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| self.cwd.display().to_string());
-                    ui.label(RichText::new(name).family(semibold()).size(16.0));
-                });
-                ui.add_space(8.0);
-                let ctrl = ctx.input(|i| i.modifiers.ctrl);
-                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                    if self.entries.is_empty() {
-                        ui.add_space(30.0);
-                        ui.vertical_centered(|ui| ui.label(RichText::new(tr("Dossier vide")).color(p.sub)));
-                    }
-                    for e in &self.entries {
-                        let sel = self.selected.contains(&e.path);
-                        let (r, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 32.0), Sense::click());
-                        if sel {
-                            ui.painter().rect_filled(r, 7.0, p.accent.gamma_multiply(0.22));
-                        } else if resp.hovered() {
-                            ui.painter().rect_filled(r, 7.0, p.hover);
-                        }
-                        let ic = Pos2::new(r.left() + 16.0, r.center().y);
-                        if e.dir {
-                            folder_glyph(ui.painter(), ic, p.accent);
-                        } else {
-                            file_glyph(ui.painter(), ic, p.sub);
-                        }
-                        ui.painter().text(Pos2::new(r.left() + 34.0, r.center().y), Align2::LEFT_CENTER, &e.name, FontId::proportional(13.5), p.text);
-                        if !e.dir {
-                            ui.painter().text(Pos2::new(r.right() - 10.0, r.center().y), Align2::RIGHT_CENTER, human_size(e.size), FontId::proportional(12.0), p.sub);
-                        }
-                        if resp.clicked() {
-                            let double = self.last_click.as_ref().is_some_and(|(q, t)| *q == e.path && t.elapsed() < Duration::from_millis(450));
-                            self.last_click = Some((e.path.clone(), Instant::now()));
-                            if e.dir && (double || self.folder_mode) {
-                                go_to = Some(e.path.clone());
-                            } else if !e.dir {
-                                if double {
-                                    self.selected = vec![e.path.clone()];
-                                    done = true;
-                                } else if ctrl {
-                                    if sel {
-                                        self.selected.retain(|x| x != &e.path);
-                                    } else {
-                                        self.selected.push(e.path.clone());
-                                    }
-                                } else {
-                                    self.selected = vec![e.path.clone()];
-                                }
-                            } else {
-                                self.selected = vec![e.path.clone()];
-                            }
-                        }
-                    }
-                });
-            });
-        if let Some(d) = go_to {
-            self.go(d);
-        }
-        if done {
-            *self.result.lock().unwrap() = if self.folder_mode { vec![self.cwd.clone()] } else { self.selected.clone() };
-            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-        }
-    }
-}
-
-fn folder_glyph(painter: &egui::Painter, c: Pos2, col: Color32) {
-    let body = Rect::from_center_size(c + Vec2::new(0.0, 1.0), Vec2::new(16.0, 11.0));
-    painter.rect_filled(Rect::from_min_size(body.min - Vec2::new(0.0, 2.5), Vec2::new(7.0, 4.0)), 1.5, col);
-    painter.rect_filled(body, 2.0, col);
-}
-
-fn file_glyph(painter: &egui::Painter, c: Pos2, col: Color32) {
-    let r = Rect::from_center_size(c, Vec2::new(12.0, 15.0));
-    painter.rect_stroke(r, 2.0, Stroke::new(1.3, col), egui::StrokeKind::Middle);
-    painter.line_segment([Pos2::new(r.left() + 3.0, r.center().y), Pos2::new(r.right() - 3.0, r.center().y)], Stroke::new(1.0, col));
-    painter.line_segment([Pos2::new(r.left() + 3.0, r.center().y + 3.0), Pos2::new(r.right() - 4.0, r.center().y + 3.0)], Stroke::new(1.0, col));
-}
-
 // ---------------------------------------------------------------- bulle de notification
 
 const TOAST_TITLE: &str = "Traverse notification";
-const TOAST_SIZE: [f32; 2] = [360.0, 86.0];
+const TOAST_W: f32 = 360.0;
+
+/// Hauteur de la bulle selon son texte (environ 44 caractères par ligne).
+fn toast_height(text: &str) -> f32 {
+    let lines: usize = text.lines().map(|l| l.chars().count().div_ceil(44).max(1)).sum::<usize>().max(1);
+    34.0 + 18.0 * lines as f32 + 6.0
+}
 
 struct Toast {
     text: String,
@@ -2772,7 +2610,7 @@ pub fn run_toast(text: &str) {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title(TOAST_TITLE)
-            .with_inner_size(TOAST_SIZE)
+            .with_inner_size([TOAST_W, toast_height(text).max(64.0)])
             .with_decorations(false)
             .with_resizable(false)
             .with_always_on_top()
@@ -2806,7 +2644,7 @@ impl eframe::App for Toast {
         let t = self.shown.elapsed().as_secs_f32();
         if !self.placed {
             if let Some(m) = ctx.input(|i| i.viewport().monitor_size) {
-                let pos = Pos2::new(m.x - TOAST_SIZE[0] - 18.0, m.y - TOAST_SIZE[1] - 64.0);
+                let pos = Pos2::new(m.x - TOAST_W - 18.0, m.y - toast_height(&self.text).max(64.0) - 64.0);
                 ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(pos.max(Pos2::ZERO)));
                 self.placed = true;
             }
@@ -2818,21 +2656,22 @@ impl eframe::App for Toast {
         }
         ctx.request_repaint_after(Duration::from_millis(16));
         egui::CentralPanel::default()
-            .frame(Frame::default().fill(p.card).inner_margin(Margin { left: 14, right: 14, top: 12, bottom: 12 }))
+            .frame(Frame::default().fill(p.card).inner_margin(Margin { left: 14, right: 14, top: 10, bottom: 8 }))
             .show(ui, |ui| {
                 let r = ui.max_rect();
                 if ui.interact(r, egui::Id::new("toast"), Sense::click()).clicked() {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
-                ui.horizontal(|ui| {
-                    let (lr, _) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::hover());
+                ui.horizontal_top(|ui| {
+                    let (lr, _) = ui.allocate_exact_size(Vec2::splat(36.0), Sense::hover());
                     if let Some(logo) = &self.logo {
                         ui.painter().image(logo.id(), lr, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE.gamma_multiply(alpha));
                     }
                     ui.add_space(10.0);
                     ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 2.0;
                         ui.label(RichText::new("Traverse").family(semibold()).size(13.0).color(p.text.gamma_multiply(alpha)));
-                        ui.label(RichText::new(&self.text).size(12.5).color(p.sub.gamma_multiply(alpha)));
+                        ui.add(egui::Label::new(RichText::new(&self.text).size(12.5).color(p.sub.gamma_multiply(alpha))).wrap());
                     });
                 });
             });
@@ -3016,5 +2855,115 @@ impl eframe::App for Viewer {
                 }
             }
         });
+    }
+}
+
+// ---------------------------------------------------------------- pastille du minuteur Pomodoro
+
+const CLOCK_TITLE: &str = "Traverse minuteur";
+const CLOCK_SIZE: [f32; 2] = [236.0, 78.0];
+
+struct Clock {
+    state: Arc<Mutex<Option<(u8, u64)>>>,
+    total: (u64, u64),
+    placed: bool,
+    styled: bool,
+}
+
+/// Petite fenêtre toujours visible : temps restant du minuteur, qui se ferme à la fin.
+pub fn run_clock() {
+    let cfg = Config::load();
+    crate::i18n::set_lang(&cfg.lang);
+    let state = Arc::new(Mutex::new(None));
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title(CLOCK_TITLE)
+            .with_inner_size(CLOCK_SIZE)
+            .with_decorations(false)
+            .with_resizable(false)
+            .with_always_on_top()
+            .with_active(false)
+            .with_taskbar(false),
+        ..Default::default()
+    };
+    let st = state.clone();
+    let total = (cfg.pomo_work as u64 * 60, cfg.pomo_break as u64 * 60);
+    let _ = eframe::run_native(
+        "Traverse minuteur",
+        options,
+        Box::new(move |cc| {
+            setup_fonts(&cc.egui_ctx);
+            let ctx = cc.egui_ctx.clone();
+            std::thread::spawn(move || loop {
+                let s = ctl::request("status").map(|s| Snapshot::decode(&s)).and_then(|s| s.pomodoro);
+                *st.lock().unwrap() = s;
+                ctx.request_repaint();
+                std::thread::sleep(Duration::from_millis(500));
+            });
+            Ok(Box::new(Clock { state, total, placed: false, styled: false }))
+        }),
+    );
+}
+
+impl eframe::App for Clock {
+    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        let dark = ctx.system_theme() != Some(egui::Theme::Light);
+        let p = pal(dark);
+        apply_style(&ctx, &p);
+        if !self.styled {
+            self.styled = style_window(CLOCK_TITLE, dark, p.card, p.text);
+        }
+        if !self.placed {
+            if let Some(m) = ctx.input(|i| i.viewport().monitor_size) {
+                ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(Pos2::new(m.x - CLOCK_SIZE[0] - 20.0, 20.0)));
+                self.placed = true;
+            }
+        }
+        ctx.request_repaint_after(Duration::from_millis(250));
+        let state = *self.state.lock().unwrap();
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        egui::CentralPanel::default()
+            .frame(Frame::default().fill(p.card).inner_margin(Margin { left: 14, right: 10, top: 10, bottom: 10 }))
+            .show(ui, |ui| {
+                // Toute la pastille sert à la déplacer.
+                let drag = ui.interact(ui.max_rect(), egui::Id::new("clock-drag"), Sense::click_and_drag());
+                if drag.drag_started_by(egui::PointerButton::Primary) {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+                }
+                let Some((kind, end)) = state else {
+                    ui.label(RichText::new(tr("Minuteur arrêté")).color(p.sub));
+                    if self.placed {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
+                    return;
+                };
+                let left = end.saturating_sub(now);
+                let total = if kind == crate::extras::POMO_WORK { self.total.0 } else { self.total.1 }.max(1);
+                let color = if kind == crate::extras::POMO_WORK { Color32::from_rgb(255, 69, 58) } else { Color32::from_rgb(52, 199, 89) };
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        let what = if kind == crate::extras::POMO_WORK { tr("Concentration") } else { tr("Pause") };
+                        ui.label(RichText::new(what).size(12.0).color(p.sub));
+                        ui.label(RichText::new(crate::extras::clock(left)).family(semibold()).size(26.0).color(p.text));
+                    });
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if button(ui, &p, "×", false).on_hover_text(tr("Masquer")).clicked() {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                        }
+                        ui.add_space(4.0);
+                        if button(ui, &p, "■", false).on_hover_text(tr("Arrêter")).clicked() {
+                            let _ = ctl::request("pomodoro-stop");
+                        }
+                    });
+                });
+                // Barre d'avancement.
+                let r = ui.max_rect();
+                let bar = Rect::from_min_max(Pos2::new(r.left(), r.bottom() - 3.0), Pos2::new(r.right() - 4.0, r.bottom()));
+                ui.painter().rect_filled(bar, 1.5, p.ctrl);
+                let done = 1.0 - left as f32 / total as f32;
+                ui.painter().rect_filled(Rect::from_min_size(bar.min, Vec2::new(bar.width() * done.clamp(0.0, 1.0), bar.height())), 1.5, color);
+            });
     }
 }

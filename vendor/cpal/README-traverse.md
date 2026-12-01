@@ -1,0 +1,1 @@
+Copie de cpal 0.18.2 (Apache-2.0). Seule modification : src/host/coreaudio/macos/loopback.rs lit TRAVERSE_TAP_MUTE pour couper la sortie du Mac pendant la capture (le son part dans le casque d'un autre ordinateur).

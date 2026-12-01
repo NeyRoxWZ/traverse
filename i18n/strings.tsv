@@ -362,3 +362,21 @@ Voir son écran	View its screen	Ver su pantalla	Bildschirm ansehen	Ver a tela	Ve
 Écran de {}	{}'s screen	Pantalla de {}	Bildschirm von {}	Tela de {}	Schermo di {}
 Connexion à l'écran…	Connecting to the screen…	Conectando con la pantalla…	Verbindung zum Bildschirm…	Conectando à tela…	Connessione allo schermo…
 {} regarde ton écran	{} is viewing your screen	{} está viendo tu pantalla	{} sieht deinen Bildschirm	{} está vendo sua tela	{} sta guardando il tuo schermo
+Micro	Microphone	Micrófono	Mikrofon	Microfone	Microfono
+Concentration	Focus	Concentración	Fokus	Foco	Concentrazione
+Pause	Break	Descanso	Pause	Pausa	Pausa
+Masquer	Hide	Ocultar	Ausblenden	Ocultar	Nascondi
+Écouter	Listen	Escuchar	Anhören	Ouvir	Ascolta
+Fichier…	File…	Archivo…	Datei…	Arquivo…	File…
+Celui du système	System default	El del sistema	Systemstandard	Padrão do sistema	Predefinito di sistema
+Sortie du son des autres	Output for other computers' sound	Salida del sonido de los demás	Ausgabe für den Ton der anderen	Saída do som dos outros	Uscita per l'audio degli altri
+Casque ou haut-parleurs où arrive le son des autres ordinateurs.	Headset or speakers where the other computers' sound plays.	Auriculares o altavoces donde suena el sonido de los otros ordenadores.	Headset oder Lautsprecher, auf denen der Ton der anderen Computer läuft.	Fone ou alto-falantes onde toca o som dos outros computadores.	Cuffie o altoparlanti dove arriva l'audio degli altri computer.
+Celui qui part vers l'ordinateur que tu pilotes.	The one sent to the computer you're controlling.	El que se envía al ordenador que controlas.	Das an den gesteuerten Computer gesendete.	O que vai para o computador que você controla.	Quello inviato al computer che controlli.
+Couper le son d'ici quand il part ailleurs	Mute here when the sound goes elsewhere	Silenciar aquí cuando el sonido va a otro lado	Hier stummschalten, wenn der Ton woanders hingeht	Silenciar aqui quando o som vai para outro lugar	Silenzia qui quando l'audio va altrove
+Quand le son de cet ordinateur part dans le casque d'un autre, on ne l'entend plus ici.	When this computer's sound goes to another one's headset, it's no longer heard here.	Cuando el sonido de este ordenador va a los auriculares de otro, ya no se oye aquí.	Wenn der Ton dieses Computers im Headset eines anderen landet, hört man ihn hier nicht mehr.	Quando o som deste computador vai para o fone de outro, ele não é mais ouvido aqui.	Quando l'audio di questo computer va nelle cuffie di un altro, qui non si sente più.
+Fin de la concentration : fais une pause.	Focus time is over: take a break.	Fin de la concentración: tómate un descanso.	Fokuszeit vorbei: Mach eine Pause.	Fim do foco: faça uma pausa.	Fine della concentrazione: fai una pausa.
+Concentration (minutes)	Focus (minutes)	Concentración (minutos)	Fokus (Minuten)	Foco (minutos)	Concentrazione (minuti)
+Pause (minutes)	Break (minutes)	Descanso (minutos)	Pause (Minuten)	Pausa (minutos)	Pausa (minuti)
+Lance-le depuis le menu de l'icône. Le temps restant s'affiche en direct.	Start it from the icon menu. The time left is shown live.	Inícialo desde el menú del icono. El tiempo restante se muestra en directo.	Starte ihn über das Symbolmenü. Die Restzeit wird live angezeigt.	Inicie pelo menu do ícone. O tempo restante aparece ao vivo.	Avvialo dal menu dell'icona. Il tempo rimanente è mostrato in diretta.
+Son de fin	End sound	Sonido final	Endton	Som final	Suono finale
+Son de fin du Pomodoro	Pomodoro end sound	Sonido final del Pomodoro	Pomodoro-Endton	Som final do Pomodoro	Suono finale del Pomodoro

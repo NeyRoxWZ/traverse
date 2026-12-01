@@ -254,6 +254,14 @@ impl Tray {
         self.remote.set_enabled(!peers.is_empty());
     }
 
+    /// Mac : temps restant affiché à côté de l'icône, dans la barre des menus.
+    pub fn set_clock(&mut self, text: Option<&str>) {
+        #[cfg(target_os = "macos")]
+        self.icon.set_title(text);
+        #[cfg(not(target_os = "macos"))]
+        let _ = text;
+    }
+
     /// État du minuteur (vide = arrêté).
     pub fn set_pomodoro(&mut self, label: &str) {
         let running = !label.is_empty();

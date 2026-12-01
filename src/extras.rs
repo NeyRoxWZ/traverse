@@ -516,17 +516,23 @@ pub fn pomodoro_set(kind: u8, secs: u32) {
     *POMO.lock().unwrap() = (kind != POMO_STOP).then(|| (kind, Instant::now() + Duration::from_secs(secs as u64)));
 }
 
-/// Texte du minuteur pour le menu (vide s'il ne tourne pas).
+/// Minuteur en cours : (1 concentration / 2 pause, secondes restantes).
+pub fn pomodoro_left() -> Option<(u8, u64)> {
+    let (kind, end) = (*POMO.lock().unwrap())?;
+    Some((kind, end.saturating_duration_since(Instant::now()).as_secs()))
+}
+
+/// « 18:42 ».
+pub fn clock(secs: u64) -> String {
+    format!("{}:{:02}", secs / 60, secs % 60)
+}
+
+/// Texte du minuteur pour le menu, à la seconde près (vide s'il ne tourne pas).
 pub fn pomodoro_label() -> String {
-    match *POMO.lock().unwrap() {
-        Some((kind, end)) => {
-            let left = end.saturating_duration_since(Instant::now()).as_secs();
-            let m = left.div_ceil(60);
-            if kind == POMO_WORK {
-                crate::i18n::trf("Concentration : encore {} min", &[&m.to_string()])
-            } else {
-                crate::i18n::trf("Pause : encore {} min", &[&m.to_string()])
-            }
+    match pomodoro_left() {
+        Some((kind, left)) => {
+            let what = if kind == POMO_WORK { crate::i18n::tr("Concentration") } else { crate::i18n::tr("Pause") };
+            format!("{what} · {}", clock(left))
         }
         None => String::new(),
     }
@@ -541,10 +547,18 @@ pub fn pomodoro_due() -> Option<&'static str> {
     }
     *g = None;
     Some(if kind == POMO_WORK {
-        crate::i18n::tr("25 minutes de concentration : fais une pause de 5 minutes.")
+        crate::i18n::tr("Fin de la concentration : fais une pause.")
     } else {
         crate::i18n::tr("Fin de la pause : c'est reparti !")
     })
+}
+
+/// Son de fin choisi (chemin), ou celui par défaut du système.
+pub fn pomo_sound_path(choice: &str) -> std::path::PathBuf {
+    if !choice.is_empty() && std::path::Path::new(choice).is_file() {
+        return choice.into();
+    }
+    platform::sound_list().into_iter().next().map(|(_, p)| p).unwrap_or_default()
 }
 
 // ---------------------------------------------------------------- mode jeu
