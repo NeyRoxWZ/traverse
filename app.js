@@ -16,12 +16,12 @@
     "demo.where": "Le Mac est", "demo.left": "À gauche", "demo.right": "À droite", "demo.below": "En dessous",
     "demo.doc": "Rapport — Notes", "demo.m1": "Fichier", "demo.m2": "Édition", "demo.m3": "Présentation", "demo.photos": "Photos",
     "demo.on": "Souris et clavier sur",
-    "dir.eyebrow": "Dans tous les sens", "dir.title": "Mac et PC. PC et PC. Mac et Mac.",
-    "dir.sub": "Traverse marche entre deux ordinateurs de ton réseau, quel que soit leur système. Jusqu'à quatre, un de chaque côté de ton écran.",
-    "dir.c1": "Windows ⇄ Mac", "dir.c1p": "Ctrl et Cmd inversés, raccourcis traduits, AZERTY, QWERTZ et QWERTY gérés.",
-    "dir.c2": "Windows ⇄ Windows", "dir.c2p": "Ta tour et ton portable, un seul clavier. Les fichiers et le presse-papier suivent.",
-    "dir.c3": "Mac ⇄ Mac", "dir.c3p": "Un iMac et un MacBook côte à côte, avec un seul trackpad ou une seule souris.",
-    "dir.you": "Toi", "dir.four": "<b>Jusqu'à 4 ordinateurs.</b> Un de chaque côté : à gauche, à droite, au-dessus, en dessous. Tu choisis où chacun se trouve.",
+    "dir.eyebrow": "Dans tous les sens", "dir.title": "Avec tous tes ordinateurs.",
+    "dir.sub": "Windows ou Mac, dans n'importe quel sens. Installe Traverse sur chacun, c'est tout.",
+    "dir.c1": "Windows ⇄ Mac", "dir.c1p": "Ctrl et Cmd inversés, raccourcis traduits.",
+    "dir.c2": "Windows ⇄ Windows", "dir.c2p": "Ta tour et ton portable, un seul clavier.",
+    "dir.c3": "Mac ⇄ Mac", "dir.c3p": "Un iMac et un MacBook, une seule souris.",
+    "dir.you": "Toi", "dir.four": "Jusqu'à 4 ordinateurs, un de chaque côté de ton écran.",
     "feat.files": "Des fichiers d'un écran à l'autre", "feat.filesp": "Glisse un fichier contre le bord, ou envoie-le depuis l'icône de la barre des menus.",
     "feat.keysp": "Alt+Tab devient Cmd+Tab, Alt+F4 devient Cmd+Q. Toutes les dispositions de clavier marchent.",
     "feat.push": "Jamais par accident", "feat.pushp": "Il ne passe que si tu forces un instant contre le bord. Jamais pendant un jeu en plein écran.",
@@ -124,9 +124,36 @@
   addEventListener("scroll", () => { if (nav.classList.contains("open")) setMenu(false); }, { passive: true });
 
   // Cascades: neighbours appear one after the other.
-  for (const group of document.querySelectorAll(".grid, .dl-cards, .faq")) {
+  for (const group of document.querySelectorAll(".grid, .dl-cards, .faq, .combos")) {
     [...group.children].forEach((el, i) => el.style.setProperty("--d", `${i * 0.08}s`));
   }
+  // FAQ: answers open and close smoothly.
+  const smooth = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  for (const d of document.querySelectorAll(".faq details")) {
+    const sum = d.querySelector("summary"), ans = d.querySelector(".ans");
+    let anim = null;
+    sum.addEventListener("click", e => {
+      if (!smooth) return;
+      e.preventDefault();
+      const from = d.offsetHeight;
+      if (anim) anim.cancel();
+      const opening = !d.open || d.classList.contains("closing");
+      d.classList.toggle("closing", !opening);
+      if (opening) d.open = true;
+      const to = opening ? sum.offsetHeight + ans.offsetHeight : sum.offsetHeight;
+      d.style.overflow = "hidden";
+      anim = d.animate({ height: [`${from}px`, `${to}px`] }, { duration: opening ? 520 : 420, easing: "cubic-bezier(.2,.8,.2,1)" });
+      ans.animate(opening ? { opacity: [0, 1], transform: ["translateY(-8px)", "none"] } : { opacity: [1, 0], transform: ["none", "translateY(-6px)"] },
+        { duration: opening ? 520 : 300, easing: "cubic-bezier(.2,.8,.2,1)", fill: "forwards" });
+      anim.onfinish = () => {
+        if (!opening) d.open = false;
+        d.classList.remove("closing");
+        d.style.overflow = "";
+        anim = null;
+      };
+    });
+  }
+
   // Icons draw themselves in.
   document.querySelectorAll(".icon > *").forEach(el => el.setAttribute("pathLength", "1"));
 
