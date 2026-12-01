@@ -852,6 +852,62 @@ pub fn system_language() -> String {
     .into()
 }
 
+const PERSONALIZE: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize";
+
+fn reg_dword(key: &str, name: &str) -> Option<u32> {
+    let (k, n) = (wide(key), wide(name));
+    let mut v = 0u32;
+    let mut len = 4u32;
+    let r = unsafe { RegGetValueW(HKEY_CURRENT_USER, k.as_ptr(), n.as_ptr(), RRF_RT_REG_DWORD, null_mut(), &mut v as *mut u32 as *mut _, &mut len) };
+    (r == ERROR_SUCCESS).then_some(v)
+}
+
+/// Thème sombre des applis.
+pub fn is_dark() -> Option<bool> {
+    reg_dword(PERSONALIZE, "AppsUseLightTheme").map(|v| v == 0)
+}
+
+/// Passe Windows en thème clair ou sombre (applis et barre des tâches), tout de suite.
+pub fn set_dark(dark: bool) {
+    let v = (!dark) as u32;
+    set_reg_dword(PERSONALIZE, "AppsUseLightTheme", v);
+    set_reg_dword(PERSONALIZE, "SystemUsesLightTheme", v);
+    let what = wide("ImmersiveColorSet");
+    unsafe {
+        let mut res = 0usize;
+        SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, what.as_ptr() as LPARAM, SMTO_ABORTIFHUNG, 200, &mut res);
+    }
+}
+
+/// Batterie : (pourcentage, en charge, minutes restantes). None sans batterie (PC fixe).
+pub fn battery() -> Option<(u8, bool, Option<u16>)> {
+    use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+    let mut s: SYSTEM_POWER_STATUS = unsafe { zeroed() };
+    if unsafe { GetSystemPowerStatus(&mut s) } == 0 || s.BatteryFlag & 128 != 0 || s.BatteryLifePercent > 100 {
+        return None;
+    }
+    let charging = s.ACLineStatus == 1;
+    let mins = (s.BatteryLifeTime != u32::MAX && !charging).then(|| (s.BatteryLifeTime / 60).min(u16::MAX as u32 - 1) as u16);
+    Some((s.BatteryLifePercent, charging, mins))
+}
+
+/// Adresse matérielle de la carte réseau qui porte notre adresse IP locale.
+pub fn mac_address() -> Option<[u8; 6]> {
+    use std::os::windows::process::CommandExt;
+    let ip = crate::net::local_ip()?;
+    let out = std::process::Command::new("powershell")
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            &format!("(Get-NetIPAddress -AddressFamily IPv4 -IPAddress {ip} | Get-NetAdapter).MacAddress"),
+        ])
+        .creation_flags(0x0800_0000)
+        .output()
+        .ok()?;
+    crate::extras::parse_mac(String::from_utf8_lossy(&out.stdout).trim())
+}
+
 /// Micro virtuel : sur Windows, VB-Cable (gratuit) ; on ne détecte que sa présence.
 pub fn mic_driver_installed() -> bool {
     false
@@ -864,6 +920,11 @@ pub fn install_mic_driver() {
 
 /// Navigateurs dont une fenêtre tirée jusqu'au bord passe sur l'autre ordinateur.
 const BROWSERS: [&str; 7] = ["chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "arc"];
+
+/// Ouvre un fichier texte dans le Bloc-notes.
+pub fn open_text(path: &Path) {
+    let _ = std::process::Command::new("notepad").arg(path).spawn();
+}
 
 /// Ouvre un fichier avec l'appli par défaut.
 pub fn open_path(path: &Path) {
@@ -2229,6 +2290,7 @@ pub fn main() {
         })) {
             Ok(n) => {
                 crate::audio::start(n.sender());
+                crate::extras::init();
                 engine.net = Some(n)
             }
             Err(e) => {

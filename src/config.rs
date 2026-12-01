@@ -58,6 +58,10 @@ pub struct Config {
     pub sound_share: bool,
     /// Mon micro sert sur l'ordinateur que je pilote (s'il a un micro virtuel).
     pub mic_share: bool,
+    /// Thème clair/sombre identique sur tous les ordinateurs.
+    pub theme_sync: bool,
+    /// Adresses matérielles des ordinateurs appairés (réveil à distance) : `CODE>aa:bb:…,…`.
+    pub wake: String,
     /// Version lancée la dernière fois (pour dire "mis à jour").
     pub last_version: String,
     /// Dossier où arrivent les fichiers glissés depuis un autre ordinateur (vide = Téléchargements).
@@ -159,6 +163,8 @@ impl Config {
             sound_in: "follow".into(),
             sound_share: true,
             mic_share: true,
+            theme_sync: true,
+            wake: String::new(),
         };
         let mut found = false;
         // Ancien format (un seul appareil) : pair= + edge=.
@@ -221,6 +227,8 @@ impl Config {
                     "sound_in" if !v.is_empty() => c.sound_in = v.into(),
                     "sound_share" => c.sound_share = v != "0",
                     "mic_share" => c.mic_share = v != "0",
+                    "theme_sync" => c.theme_sync = v != "0",
+                    "wake" => c.wake = v.into(),
                     _ => {}
                 }
             }
@@ -242,7 +250,7 @@ impl Config {
     pub fn save(&self) {
         let _ = std::fs::create_dir_all(dir());
         let mut text = format!(
-            "id={}\nname={}\ncode={}\nhold={}\ntheme={}\npanic={}:{}\nenabled={}\nclipboard={}\nlock_sync={}\npeer_ip={}\nexclude={}\nblock_fullscreen={}\ndrop_files={}\ndrop_links={}\nshortcuts={}\nlang={}\nsetup={}\ndrop_dir={}\nlast_version={}\nnever_sleep={}\nbeta={}\nsound_in={}\nsound_share={}\nmic_share={}\n",
+            "id={}\nname={}\ncode={}\nhold={}\ntheme={}\npanic={}:{}\nenabled={}\nclipboard={}\nlock_sync={}\npeer_ip={}\nexclude={}\nblock_fullscreen={}\ndrop_files={}\ndrop_links={}\nshortcuts={}\nlang={}\nsetup={}\ndrop_dir={}\nlast_version={}\nnever_sleep={}\nbeta={}\nsound_in={}\nsound_share={}\nmic_share={}\ntheme_sync={}\nwake={}\n",
             self.id,
             self.name,
             self.code,
@@ -268,6 +276,8 @@ impl Config {
             self.sound_in,
             self.sound_share as u8,
             self.mic_share as u8,
+            self.theme_sync as u8,
+            self.wake,
         );
         for p in &self.peers {
             text.push_str(&format!("peer={}|{}|{}\n", p.edge.name(), p.code, p.name.replace(['|', '\n'], " ")));

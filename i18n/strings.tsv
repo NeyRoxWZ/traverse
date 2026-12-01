@@ -279,3 +279,28 @@ Tu entends {}	You're hearing {}	Estás oyendo {}	Du hörst {}	Você está ouvind
 Le son d'ici part vers {}	This computer's sound goes to {}	El sonido de aquí va a {}	Der Ton von hier geht an {}	O som daqui vai para {}	L'audio di qui va a {}
 Ton micro part vers {}	Your microphone goes to {}	Tu micrófono va a {}	Dein Mikrofon geht an {}	Seu microfone vai para {}	Il tuo microfono va a {}
 « Traverse Micro » est installé : choisis-le comme micro dans tes applis.	"Traverse Micro" is installed: pick it as the microphone in your apps.	«Traverse Micro» está instalado: elígelo como micrófono en tus apps.	„Traverse Micro" ist installiert: Wähle es in deinen Apps als Mikrofon.	"Traverse Micro" está instalado: escolha-o como microfone nos seus apps.	«Traverse Micro» è installato: sceglilo come microfono nelle tue app.
+Réglages	Settings	Ajustes	Einstellungen	Ajustes	Impostazioni
+Exporter	Export	Exportar	Exportieren	Exportar	Esporta
+Importer…	Import…	Importar…	Importieren…	Importar…	Importa…
+Réveiller	Wake up	Despertar	Aufwecken	Acordar	Riattiva
+Signal de réveil envoyé	Wake-up signal sent	Señal de activación enviada	Wecksignal gesendet	Sinal para acordar enviado	Segnale di riattivazione inviato
+Thème clair/sombre synchronisé	Synced light/dark theme	Tema claro/oscuro sincronizado	Heller/dunkler Modus synchronisiert	Tema claro/escuro sincronizado	Tema chiaro/scuro sincronizzato
+Passe un ordinateur en sombre : les autres suivent.	Switch one computer to dark mode: the others follow.	Pon un ordenador en modo oscuro: los demás lo siguen.	Schalte einen Computer auf dunkel: Die anderen folgen.	Coloque um computador no modo escuro: os outros acompanham.	Passa un computer al tema scuro: gli altri seguono.
+Garde une copie de tes réglages, ou reprends ceux d'un autre ordinateur.	Keep a copy of your settings, or reuse another computer's.	Guarda una copia de tus ajustes o reutiliza los de otro ordenador.	Sichere deine Einstellungen oder übernimm die eines anderen Computers.	Guarde uma cópia dos seus ajustes ou reutilize os de outro computador.	Salva una copia delle impostazioni o riprendi quelle di un altro computer.
+Réglages exportés dans Téléchargements	Settings exported to Downloads	Ajustes exportados a Descargas	Einstellungen in Downloads exportiert	Ajustes exportados para Downloads	Impostazioni esportate in Download
+Export impossible	Export failed	No se pudo exportar	Export fehlgeschlagen	Falha ao exportar	Esportazione non riuscita
+Réglages importés : rouvre la fenêtre des réglages pour les voir.	Settings imported: reopen the settings window to see them.	Ajustes importados: vuelve a abrir la ventana de ajustes para verlos.	Einstellungen importiert: Öffne das Einstellungsfenster erneut, um sie zu sehen.	Ajustes importados: reabra a janela de ajustes para vê-los.	Impostazioni importate: riapri la finestra delle impostazioni per vederle.
+Import impossible : {}	Import failed: {}	No se pudo importar: {}	Import fehlgeschlagen: {}	Falha ao importar: {}	Importazione non riuscita: {}
+Adresse de cet ordinateur inconnue : il faut l'avoir vu connecté une fois.	This computer's address is unknown: it must have been connected at least once.	Dirección de este ordenador desconocida: debe haberse conectado al menos una vez.	Adresse dieses Computers unbekannt: Er muss mindestens einmal verbunden gewesen sein.	Endereço deste computador desconhecido: ele precisa ter se conectado pelo menos uma vez.	Indirizzo di questo computer sconosciuto: deve essersi collegato almeno una volta.
+Batterie {} %, chargée	Battery {}%, charged	Batería {} %, cargada	Akku {} %, geladen	Bateria {}%, carregada	Batteria {}%, carica
+Batterie {} %, en charge (pleine dans {})	Battery {}%, charging (full in {})	Batería {} %, cargando (llena en {})	Akku {} %, lädt (voll in {})	Bateria {}%, carregando (cheia em {})	Batteria {}%, in carica (piena tra {})
+Batterie {} %, en charge	Battery {}%, charging	Batería {} %, cargando	Akku {} %, lädt	Bateria {}%, carregando	Batteria {}%, in carica
+Batterie {} %, encore {}	Battery {}%, {} left	Batería {} %, quedan {}	Akku {} %, noch {}	Bateria {}%, restam {}	Batteria {}%, ancora {}
+Batterie {} %	Battery {}%	Batería {} %	Akku {} %	Bateria {}%	Batteria {}%
+Mets à jour Traverse sur {}	Update Traverse on {}	Actualiza Traverse en {}	Aktualisiere Traverse auf {}	Atualize o Traverse em {}	Aggiorna Traverse su {}
+Mets à jour Traverse sur cet ordinateur	Update Traverse on this computer	Actualiza Traverse en este ordenador	Aktualisiere Traverse auf diesem Computer	Atualize o Traverse neste computador	Aggiorna Traverse su questo computer
+Note partagée…	Shared note…	Nota compartida…	Geteilte Notiz…	Nota compartilhada…	Nota condivisa…
+Presse-papier récent	Recent clipboard	Portapapeles reciente	Letzte Zwischenablage	Área de transferência recente	Appunti recenti
+Image ({} Ko)	Image ({} KB)	Imagen ({} KB)	Bild ({} KB)	Imagem ({} KB)	Immagine ({} KB)
+{} fichiers	{} files	{} archivos	{} Dateien	{} arquivos	{} file
+Note partagée entre tes ordinateurs. Enregistre : elle arrive sur les autres.\n	Note shared between your computers. Save it: it arrives on the others.\n	Nota compartida entre tus ordenadores. Guárdala: llega a los demás.\n	Notiz, die zwischen deinen Computern geteilt wird. Speichere sie: Sie erscheint auf den anderen.\n	Nota compartilhada entre seus computadores. Salve: ela chega aos outros.\n	Nota condivisa tra i tuoi computer. Salvala: arriva sugli altri.\n

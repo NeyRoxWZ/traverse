@@ -140,12 +140,18 @@ pub enum Msg {
     AudioHello { want_sound: bool, mic_sink: bool },
     /// 5 ms de son (0) ou de micro (1), PCM 16 bits 48 kHz.
     Audio { kind: u8, seq: u16, data: Vec<u8> },
+    /// Batterie, thème, adresse matérielle de l'expéditeur (toutes les 10 s).
+    Status(crate::extras::Info),
+    /// L'expéditeur vient de passer en thème sombre (vrai) ou clair.
+    Theme(bool),
+    /// Note partagée : date d'enregistrement (secondes) et texte.
+    Note { ts: u64, text: String },
 }
 
 impl Msg {
     /// Messages qu'on ne doit pas perdre : envoyés en double.
     pub fn critical(&self) -> bool {
-        !matches!(self, Msg::Motion { .. } | Msg::Ping | Msg::Audio { .. } | Msg::AudioHello { .. })
+        !matches!(self, Msg::Motion { .. } | Msg::Ping | Msg::Audio { .. } | Msg::AudioHello { .. } | Msg::Status(_))
     }
 
     fn encode(&self, out: &mut Vec<u8>) {
@@ -215,6 +221,19 @@ impl Msg {
                 out.extend_from_slice(&seq.to_le_bytes());
                 out.extend_from_slice(data);
             }
+            Msg::Status(ref info) => {
+                out.push(20);
+                info.encode(out);
+            }
+            Msg::Theme(dark) => {
+                out.push(21);
+                out.push(dark as u8);
+            }
+            Msg::Note { ts, ref text } => {
+                out.push(22);
+                out.extend_from_slice(&ts.to_le_bytes());
+                out.extend_from_slice(text.as_bytes());
+            }
             Msg::Forget { ref code } => {
                 out.push(15);
                 out.extend_from_slice(code.as_bytes());
@@ -256,6 +275,9 @@ impl Msg {
                 let b = *r.first()?;
                 Msg::AudioHello { want_sound: b & 1 != 0, mic_sink: b & 2 != 0 }
             }
+            20 => Msg::Status(crate::extras::Info::decode(r)?),
+            21 => Msg::Theme(*r.first()? != 0),
+            22 => Msg::Note { ts: u64::from_le_bytes(r.get(..8)?.try_into().ok()?), text: String::from_utf8(r.get(8..)?.to_vec()).ok()? },
             19 => Msg::Audio { kind: *r.first()?, seq: i16_at(1)? as u16, data: r.get(3..)?.to_vec() },
             13 => {
                 let e = *r.first()?;

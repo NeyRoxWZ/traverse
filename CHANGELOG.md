@@ -2,6 +2,15 @@
 
 All notable changes to Traverse. Versions follow [semantic versioning](https://semver.org).
 
+## 0.6.13 (experimental)
+- **Battery of every computer.** *Settings › Devices* shows each connected computer's battery and time left (laptops).
+- **Wake up a computer.** An offline computer that was connected before gets a **Wake up** button (Wake-on-LAN: works on a wired connection when the computer allows it).
+- **Synced light/dark theme** (*Settings › General*, can be turned off): switch one computer to dark mode, the others follow.
+- **Recent clipboard** in the menu-bar/tray icon: the last 12 things copied on any computer; click one to copy it again.
+- **Shared note** in the icon menu: one note, saved and kept the same on every computer.
+- **Export / import settings** (*Settings › About*).
+- Fixed: a long "update Traverse on …" message made the icon menu huge; it's short now.
+
 ## 0.6.12 (experimental)
 - **Shared sound.** New *Settings › Sound* page. In your headset you can hear: the computer you're controlling (default), all computers at once, or only this one. Each computer can also stop sharing its sound. About 50 ms of delay; nothing is sent when nobody listens. Mac: needs macOS 14.6 or later to share its own sound (asks for permission once).
 - **Microphone on the controlled computer.** Your headset microphone is sent to the computer you control, where apps (Discord, Zoom, FaceTime…) pick it as "Traverse Micro". Mac: install the "Traverse Micro" virtual microphone from *Settings › Sound* (asks for your password once). Windows: install the free VB-Cable.

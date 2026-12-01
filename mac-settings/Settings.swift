@@ -77,6 +77,10 @@ final class Model: ObservableObject {
     @Published var micShare = true
     @Published var audioText = ""
     @Published var micInstalled = false
+    @Published var themeSync = true
+    @Published var myBattery = ""
+    /// Par code d'ordinateur : (batterie en texte, réveil possible).
+    @Published var peerInfo: [String: (battery: String, wake: Bool)] = [:]
     /// Version plus récente trouvée (vide = aucune).
     @Published var avail = ""
     /// Installation lancée : l'écran d'attente reste affiché pendant le redémarrage.
@@ -132,6 +136,7 @@ final class Model: ObservableObject {
         soundIn = values["sound_in"] ?? "follow"
         soundShare = (values["sound_share"] ?? "1") != "0"
         micShare = (values["mic_share"] ?? "1") != "0"
+        themeSync = (values["theme_sync"] ?? "1") != "0"
         dropDir = values["drop_dir"] ?? ""
     }
 
@@ -156,8 +161,9 @@ final class Model: ObservableObject {
         values["sound_in"] = soundIn
         values["sound_share"] = soundShare ? "1" : "0"
         values["mic_share"] = micShare ? "1" : "0"
+        values["theme_sync"] = themeSync ? "1" : "0"
         values["drop_dir"] = dropDir
-        let order = ["id", "name", "code", "pair", "edge", "hold", "theme", "panic", "enabled", "clipboard", "lock_sync", "peer_ip", "exclude", "block_fullscreen", "drop_files", "drop_links", "shortcuts", "drop_dir", "never_sleep", "beta", "sound_in", "sound_share", "mic_share"]
+        let order = ["id", "name", "code", "pair", "edge", "hold", "theme", "panic", "enabled", "clipboard", "lock_sync", "peer_ip", "exclude", "block_fullscreen", "drop_files", "drop_links", "shortcuts", "drop_dir", "never_sleep", "beta", "sound_in", "sound_share", "mic_share", "theme_sync", "wake"]
         // Clés connues dans l'ordre, puis celles ajoutées par une version plus récente.
         let keys = order + values.keys.filter { !order.contains($0) }.sorted()
         let text = (keys.compactMap { k in values[k].map { "\(k)=\($0)" } } + peerLines).joined(separator: "\n") + "\n"
@@ -212,9 +218,11 @@ final class Model: ObservableObject {
         var found: [(id: String, os: String, paired: Bool, name: String)] = []
         var mine: [(edge: String, code: String, online: Bool, name: String)] = []
         var old: [(name: String, version: String, newer: Bool)] = []
+        var info: [String: (battery: String, wake: Bool)] = [:]
         defer {
             devices = found
             outdated = old
+            peerInfo = info
             edgeChoices = edgeChoices.filter { Date().timeIntervalSince($0.value.at) < 2.5 }
             peers = mine.map { p in
                 if let c = edgeChoices[p.code] { return (edge: c.edge, code: p.code, online: p.online, name: p.name) }
@@ -239,6 +247,10 @@ final class Model: ObservableObject {
             case "pairmsg": pairMsg = parts[1]
             case "avail": avail = parts[1]
             case "audio": audioText = parts[1]
+            case "mybattery": myBattery = parts[1]
+            case "peerinfo":
+                let d = parts[1].split(separator: "|", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
+                if d.count == 3 { info[d[0]] = (battery: d[2], wake: d[1] == "1") }
             case "micdriver": micInstalled = parts[1] == "1"
             case "updating":
                 if parts[1] == "1" { installingSince = installingSince ?? Date() }
@@ -984,6 +996,10 @@ struct ContentView: View {
                     Text(T("Ne jamais mettre en veille"))
                     Text(T("Cet ordinateur ne se met plus en veille et l'écran ne s'éteint plus tout seul."))
                 }
+                Toggle(isOn: Binding(get: { m.themeSync }, set: { m.themeSync = $0; m.save(T("Réglage enregistré")) })) {
+                    Text(T("Thème clair/sombre synchronisé"))
+                    Text(T("Passe un ordinateur en sombre : les autres suivent."))
+                }
                 if m.dropFiles {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(T("Dossier des fichiers reçus"))
@@ -1035,12 +1051,15 @@ struct ContentView: View {
                             .pickerStyle(.segmented)
                             .labelsHidden()
                             .frame(width: 230)
+                            if m.peerInfo[p.code]?.wake == true {
+                                Button(T("Réveiller")) { _ = control("wake=\(p.code)"); m.show(T("Signal de réveil envoyé")) }
+                            }
                             Button(T("Oublier")) { m.forget(p.code) }
                         }
                     } label: {
                         Label {
                             Text(p.name)
-                            Text(p.online ? T("Connecté. Choisis de quel côté de l'écran il se trouve.") : T("Hors ligne"))
+                            Text(!p.online ? T("Hors ligne") : ((m.peerInfo[p.code]?.battery ?? "").isEmpty ? T("Connecté. Choisis de quel côté de l'écran il se trouve.") : T("Connecté") + " · " + (m.peerInfo[p.code]?.battery ?? "")))
                         } icon: {
                             Image(systemName: "circle.fill").foregroundStyle(p.online ? Color.green : Color.secondary).font(.system(size: 8))
                         }
@@ -1336,6 +1355,17 @@ struct ContentView: View {
                     .foregroundStyle(.secondary)
             }
             .padding(.vertical, 4)
+        }
+        Section {
+            LabeledContent {
+                HStack {
+                    Button(T("Importer…")) { _ = control("import-settings") }
+                    Button(T("Exporter")) { _ = control("export-settings") }
+                }
+            } label: {
+                Text(T("Réglages"))
+                Text(T("Garde une copie de tes réglages, ou reprends ceux d'un autre ordinateur."))
+            }
         }
         Section {
             LabeledContent {

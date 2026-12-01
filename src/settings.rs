@@ -723,6 +723,15 @@ impl Settings {
                 self.cfg.never_sleep = !self.cfg.never_sleep;
                 self.save(tr("Réglage enregistré"));
             }
+            separator(ui, p);
+            let mut flip_theme = false;
+            row(ui, p, tr("Thème clair/sombre synchronisé"), Some(tr("Passe un ordinateur en sombre : les autres suivent.")), |ui| {
+                flip_theme = toggle(ui, p, self.cfg.theme_sync)
+            });
+            if flip_theme {
+                self.cfg.theme_sync = !self.cfg.theme_sync;
+                self.save(tr("Réglage enregistré"));
+            }
             if self.cfg.drop_files {
                 separator(ui, p);
                 row(ui, p, tr("Dossier des fichiers reçus"), Some(&st.drop_dir), |_| {});
@@ -1053,14 +1062,28 @@ impl Settings {
                     }
                     let mut set_edge = None;
                     let mut forget = None;
+                    let mut wake = None;
                     for (i, (edge, code, online, name)) in st.peers.iter().enumerate() {
                         if i > 0 {
                             separator(ui, p);
                         }
-                        let sub = if *online { tr("Connecté. Choisis de quel côté de l'écran il se trouve.") } else { tr("Hors ligne") };
-                        row(ui, p, name, Some(sub), |ui| {
+                        let info = st.peer_info.iter().find(|x| &x.0 == code);
+                        let bat = info.map(|x| x.1.as_str()).unwrap_or("");
+                        let can_wake = info.is_some_and(|x| x.2);
+                        let sub = match (*online, bat.is_empty()) {
+                            (true, true) => tr("Connecté. Choisis de quel côté de l'écran il se trouve.").to_string(),
+                            (true, false) => format!("{} · {bat}", tr("Connecté")),
+                            (false, _) => tr("Hors ligne").to_string(),
+                        };
+                        row(ui, p, name, Some(&sub), |ui| {
                             if button(ui, p, tr("Oublier"), false).clicked() {
                                 forget = Some(code.clone());
+                            }
+                            if can_wake {
+                                ui.add_space(6.0);
+                                if button(ui, p, tr("Réveiller"), false).clicked() {
+                                    wake = Some(code.clone());
+                                }
                             }
                             ui.add_space(6.0);
                             let (r, _) = ui.allocate_exact_size(Vec2::splat(10.0), Sense::hover());
@@ -1074,6 +1097,10 @@ impl Settings {
                     if let Some((code, edge)) = set_edge {
                         cmd(&format!("peer-edge={code}|{edge}"));
                         self.flash = Some((tr("Place enregistrée (aussi sur l'autre ordinateur)").into(), Instant::now()));
+                    }
+                    if let Some(code) = wake {
+                        cmd(&format!("wake={code}"));
+                        self.flash = Some((tr("Signal de réveil envoyé").into(), Instant::now()));
                     }
                     if let Some(code) = forget {
                         cmd(&format!("peer-forget={code}"));
@@ -1358,6 +1385,19 @@ impl Settings {
                 });
                 card(ui, p, |ui| {
                     let mut go = false;
+                    let (mut exp, mut imp) = (false, false);
+                    row(ui, p, tr("Réglages"), Some(tr("Garde une copie de tes réglages, ou reprends ceux d'un autre ordinateur.")), |ui| {
+                        imp = button(ui, p, tr("Importer…"), false).clicked();
+                        ui.add_space(6.0);
+                        exp = button(ui, p, tr("Exporter"), false).clicked();
+                    });
+                    if exp {
+                        cmd("export-settings");
+                    }
+                    if imp {
+                        cmd("import-settings");
+                    }
+                    separator(ui, p);
                     row(ui, p, tr("Désinstaller Traverse"), Some(tr("Retire l'appli de cet ordinateur. Tes réglages sont gardés.")), |ui| {
                         go = button(ui, p, tr("Désinstaller…"), false).clicked();
                     });

@@ -1,6 +1,6 @@
 //! Icône dans la barre des tâches (Windows) / barre de menu (Mac) : état, Réglages…, Quitter.
 
-use tray_icon::menu::{Menu, MenuId, MenuItem, PredefinedMenuItem};
+use tray_icon::menu::{Menu, MenuId, MenuItem, PredefinedMenuItem, Submenu};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 
 /// État affiché par l'icône.
@@ -21,12 +21,18 @@ pub enum Action {
     SendFiles,
     Settings,
     Quit,
+    Note,
+    /// Élément n° i de l'historique du presse-papier.
+    History(usize),
 }
 
 pub struct Tray {
     icon: TrayIcon,
     status: MenuItem,
     toggle: MenuItem,
+    note: MenuItem,
+    history: Submenu,
+    history_items: Vec<MenuItem>,
     send: MenuItem,
     settings: MenuItem,
     quit: MenuItem,
@@ -90,10 +96,13 @@ impl Tray {
         let status = MenuItem::new(crate::i18n::tr("Recherche d'un appareil…"), false, None);
         let toggle = MenuItem::new(crate::i18n::tr("Mettre en pause"), true, None);
         let send = MenuItem::new(crate::i18n::tr("Envoyer des fichiers…"), true, None);
+        let note = MenuItem::new(crate::i18n::tr("Note partagée…"), true, None);
+        let history = Submenu::new(crate::i18n::tr("Presse-papier récent"), false);
         let settings = MenuItem::new(crate::i18n::tr("Réglages…"), true, None);
         let quit = MenuItem::new(crate::i18n::tr("Quitter Traverse"), true, None);
         let menu = Menu::new();
-        menu.append_items(&[&status, &PredefinedMenuItem::separator(), &send, &toggle, &settings, &quit]).map_err(|e| e.to_string())?;
+        menu.append_items(&[&status, &PredefinedMenuItem::separator(), &send, &history, &note, &PredefinedMenuItem::separator(), &toggle, &settings, &quit])
+            .map_err(|e| e.to_string())?;
 
         let (icon, _template) = make_icon(Light::Off);
         #[cfg(target_os = "macos")]
@@ -106,7 +115,7 @@ impl Tray {
             .with_tooltip("Traverse")
             .build()
             .map_err(|e| e.to_string())?;
-        Ok(Tray { icon, status, toggle, send, settings, quit, light: Some(Light::Off) })
+        Ok(Tray { icon, status, toggle, note, history, history_items: Vec::new(), send, settings, quit, light: Some(Light::Off) })
     }
 
     pub fn action_for(&self, id: &MenuId) -> Option<Action> {
@@ -118,8 +127,10 @@ impl Tray {
             Some(Action::Settings)
         } else if id == self.quit.id() {
             Some(Action::Quit)
+        } else if id == self.note.id() {
+            Some(Action::Note)
         } else {
-            None
+            self.history_items.iter().position(|i| i.id() == id).map(Action::History)
         }
     }
 
@@ -128,14 +139,36 @@ impl Tray {
         self.settings.set_text(crate::i18n::tr("Réglages…"));
         self.send.set_text(crate::i18n::tr("Envoyer des fichiers…"));
         self.quit.set_text(crate::i18n::tr("Quitter Traverse"));
+        self.note.set_text(crate::i18n::tr("Note partagée…"));
+        self.history.set_text(crate::i18n::tr("Presse-papier récent"));
     }
 
     pub fn set_enabled(&mut self, on: bool) {
         self.toggle.set_text(crate::i18n::tr(if on { "Mettre en pause" } else { "Réactiver Traverse" }));
     }
 
+    /// Historique du presse-papier (le plus récent en premier). Clic = recopié.
+    pub fn set_history(&mut self, labels: &[String]) {
+        for i in self.history_items.drain(..) {
+            let _ = self.history.remove(&i);
+        }
+        for l in labels {
+            let item = MenuItem::new(l.replace('\t', " "), true, None);
+            let _ = self.history.append(&item);
+            self.history_items.push(item);
+        }
+        self.history.set_enabled(!labels.is_empty());
+    }
+
     pub fn set_status(&mut self, text: &str, light: Light) {
-        self.status.set_text(text);
+        // Le menu prend la largeur de sa plus longue ligne : on garde l'état court.
+        const MAX: usize = 46;
+        let short: String = if text.chars().count() > MAX {
+            text.chars().take(MAX - 1).collect::<String>().trim_end().to_string() + "…"
+        } else {
+            text.to_string()
+        };
+        self.status.set_text(&short);
         let _ = self.icon.set_tooltip(Some(format!("Traverse
 {text}")));
         if self.light != Some(light) {

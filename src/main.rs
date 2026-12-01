@@ -12,6 +12,7 @@ mod config;
 mod ctl;
 mod detect;
 mod engine;
+mod extras;
 mod i18n;
 mod keymap;
 mod net;

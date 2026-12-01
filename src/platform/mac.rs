@@ -913,6 +913,44 @@ pub fn open_url(url: &str) {
     let _ = std::process::Command::new("open").arg(url).spawn();
 }
 
+/// Thème sombre du Mac.
+pub fn is_dark() -> Option<bool> {
+    let out = std::process::Command::new("defaults").args(["read", "-g", "AppleInterfaceStyle"]).output().ok()?;
+    Some(String::from_utf8_lossy(&out.stdout).trim().eq_ignore_ascii_case("dark"))
+}
+
+/// Passe le Mac en apparence claire ou sombre (macOS demande une fois l'autorisation).
+pub fn set_dark(dark: bool) {
+    std::thread::spawn(move || {
+        osa(&format!("tell application \"System Events\" to tell appearance preferences to set dark mode to {dark}"));
+    });
+}
+
+/// Batterie : (pourcentage, en charge, minutes restantes). None sans batterie.
+pub fn battery() -> Option<(u8, bool, Option<u16>)> {
+    let out = std::process::Command::new("pmset").args(["-g", "batt"]).output().ok()?;
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    let line = text.lines().find(|l| l.contains("InternalBattery"))?;
+    let pct: u8 = line.split('%').next()?.rsplit(|c: char| !c.is_ascii_digit()).next()?.parse().ok()?;
+    let charging = line.contains("; charging") || line.contains("; charged") || line.contains("AC attached") || line.contains("finishing charge");
+    let mins = line.split(';').nth(2).and_then(|t| {
+        let t = t.trim().split(' ').next()?;
+        let (h, m) = t.split_once(':')?;
+        Some(h.parse::<u16>().ok()? * 60 + m.parse::<u16>().ok()?)
+    });
+    Some((pct.min(100), charging, mins.filter(|m| *m > 0)))
+}
+
+/// Adresse matérielle de l'interface réseau par défaut (en0 en général).
+pub fn mac_address() -> Option<[u8; 6]> {
+    let route = std::process::Command::new("route").args(["-n", "get", "default"]).output().ok()?;
+    let route = String::from_utf8_lossy(&route.stdout).into_owned();
+    let iface = route.lines().find_map(|l| l.trim().strip_prefix("interface:")).map(|s| s.trim().to_string())?;
+    let cfg = std::process::Command::new("ifconfig").arg(&iface).output().ok()?;
+    let cfg = String::from_utf8_lossy(&cfg.stdout).into_owned();
+    cfg.lines().find_map(|l| l.trim().strip_prefix("ether ")).and_then(|m| crate::extras::parse_mac(m.trim()))
+}
+
 const MIC_DRIVER: &str = "/Library/Audio/Plug-Ins/HAL/TraverseMicro.driver";
 
 /// Micro virtuel « Traverse Micro » installé.
@@ -953,6 +991,11 @@ pub fn loopback_supported() -> bool {
         let (a, b) = (it.next().unwrap_or(0), it.next().unwrap_or(0));
         (a, b) >= (14, 6)
     })
+}
+
+/// Ouvre un fichier texte dans TextEdit.
+pub fn open_text(path: &Path) {
+    let _ = std::process::Command::new("open").arg("-e").arg(path).spawn();
 }
 
 /// Ouvre un fichier avec l'appli par défaut.
@@ -1749,6 +1792,7 @@ pub fn main() {
         }) {
             Ok(n) => {
                 crate::audio::start(n.sender());
+                crate::extras::init();
                 engine.net = Some(n)
             }
             Err(e) => {

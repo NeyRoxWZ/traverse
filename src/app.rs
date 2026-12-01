@@ -193,6 +193,11 @@ impl<B: Backend> Runtime<B> {
     /// À appeler après chaque évènement : répercute l'état dans le menu et les réglages.
     pub fn after(&mut self) {
         BUSY.store(self.engine.mode() != Mode::Idle, Ordering::Relaxed);
+        if let Some(labels) = crate::extras::history_labels_if_changed() {
+            if let Some(t) = self.tray.as_mut() {
+                t.set_history(&labels);
+            }
+        }
         if let Some((to, files)) = self.engine.take_drop() {
             self.send_dropped(to, files, false);
         }
@@ -207,7 +212,8 @@ impl<B: Backend> Runtime<B> {
         if let Some((mut text, connected)) = self.engine.take_status() {
             let first_outdated = ctl::STATUS.lock().unwrap().outdated.first().cloned();
             if let Some((name, v, _)) = first_outdated {
-                text = outdated_message(&name, crate::proto::version_code(&v).unwrap_or(1));
+                // Court : c'est la première ligne du menu de l'icône (le détail est dans les réglages).
+                text = outdated_short(&name, crate::proto::version_code(&v).unwrap_or(1));
             }
             if !platform::input_allowed() {
                 text = crate::i18n::tr("Autorise Traverse : Réglages › Confidentialité › Accessibilité").into();
@@ -345,6 +351,29 @@ impl<B: Backend> Runtime<B> {
                 self.after();
                 return;
             }
+            NetEvent::Msg(from, Msg::Status(info)) => {
+                crate::extras::on_info(from, info);
+                // Adresse matérielle retenue : on pourra le réveiller même éteint.
+                let code = self.engine.peers().iter().find(|p| p.id == from).and_then(|p| p.code.clone());
+                if let (Some(code), Some(mac)) = (code, info.mac) {
+                    if crate::extras::remember_mac(&mut self.engine.cfg, &code, mac) {
+                        self.engine.cfg.save();
+                    }
+                }
+                return;
+            }
+            NetEvent::Msg(_, Msg::Note { ts, text }) => {
+                if self.engine.cfg.enabled {
+                    crate::extras::on_note(ts, text);
+                }
+                return;
+            }
+            NetEvent::Msg(_, Msg::Theme(dark)) => {
+                if self.engine.cfg.enabled && self.engine.cfg.theme_sync {
+                    crate::extras::apply_theme(dark);
+                }
+                return;
+            }
             NetEvent::Msg(from, Msg::AudioHello { want_sound, mic_sink }) => {
                 crate::audio::on_hello(from, want_sound, mic_sink);
                 return;
@@ -419,6 +448,60 @@ impl<B: Backend> Runtime<B> {
 
     /// Liste des ordinateurs vus, pour les réglages.
     pub fn refresh_devices(&mut self) {
+        // Batterie, thème, adresse : toutes les 10 s ; thème changé ici : tout de suite.
+        {
+            static LAST: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+            let due = LAST.lock().unwrap().is_none_or(|t| t.elapsed() > std::time::Duration::from_secs(10));
+            let theme = crate::extras::theme_changed();
+            if let Some(n) = self.engine.net.as_ref().filter(|_| self.engine.cfg.enabled) {
+                if let Some(dark) = theme.filter(|_| self.engine.cfg.theme_sync) {
+                    config::log(if dark { "thème sombre ici : envoyé aux autres" } else { "thème clair ici : envoyé aux autres" });
+                    n.send_all(Msg::Theme(dark));
+                }
+                // Note partagée enregistrée ici : envoyée tout de suite ; un ordinateur qui
+                // arrive reçoit la nôtre (il garde la plus récente).
+                if let Some((ts, text)) = crate::extras::poll_note() {
+                    n.send_all(Msg::Note { ts, text });
+                }
+                static KNOWN: Mutex<Vec<u64>> = Mutex::new(Vec::new());
+                let ids: Vec<u64> = self.engine.peers().iter().map(|p| p.id).collect();
+                let newcomers: Vec<u64> = {
+                    let mut k = KNOWN.lock().unwrap();
+                    let fresh = ids.iter().copied().filter(|id| !k.contains(id)).collect();
+                    *k = ids;
+                    fresh
+                };
+                if !newcomers.is_empty() {
+                    if let Some((ts, text)) = crate::extras::current_note() {
+                        for id in newcomers {
+                            n.send_to(id, Msg::Note { ts, text: text.clone() });
+                        }
+                    }
+                }
+                if due {
+                    *LAST.lock().unwrap() = Some(std::time::Instant::now());
+                    let info = crate::extras::my_info();
+                    n.send_all(Msg::Status(info));
+                    let mut st = ctl::STATUS.lock().unwrap();
+                    st.my_battery = crate::extras::battery_text(&info);
+                }
+            }
+            let online: Vec<(String, u64)> = self.engine.peers().iter().filter_map(|p| p.code.as_deref().map(|c| (crate::proto::normalize_code(c), p.id))).collect();
+            let info: Vec<(String, String, bool)> = self
+                .engine
+                .cfg
+                .peers
+                .iter()
+                .map(|p| {
+                    let n = crate::proto::normalize_code(&p.code);
+                    let id = online.iter().find(|(c, _)| *c == n).map(|(_, id)| *id);
+                    let bat = id.and_then(crate::extras::info_of).map(|i| crate::extras::battery_text(&i)).unwrap_or_default();
+                    let wake = id.is_none() && crate::extras::mac_for(&self.engine.cfg, &p.code).is_some();
+                    (config::display_code(&p.code), bat, wake)
+                })
+                .collect();
+            ctl::STATUS.lock().unwrap().peer_info = info;
+        }
         // Son partagé : qui écoute qui (renouvelé à chaque passage, ~2,5 fois par seconde).
         {
             let cfg = &self.engine.cfg;
@@ -583,6 +666,7 @@ impl<B: Backend> Runtime<B> {
                     Clip::Files(f) => format!("{} fichier(s)", f.len()),
                 };
                 *CLIP_LAST.lock().unwrap() = Some(clip_hash(&clip));
+                crate::extras::history_push(&clip);
                 // Écriture (conversion d'image comprise) hors du fil principal.
                 std::thread::spawn(move || {
                     platform::clipboard_write(&clip);
@@ -650,6 +734,7 @@ impl<B: Backend> Runtime<B> {
                     }
                     *last = Some(h);
                 }
+                crate::extras::history_push(&clip);
                 let too_big = match &clip {
                     Clip::Image(b) => b.len() > bulk::CLIP_IMAGE_MAX,
                     Clip::Text(t) => t.len() > bulk::CLIP_IMAGE_MAX,
@@ -745,6 +830,12 @@ impl<B: Backend> Runtime<B> {
                 })
             }),
             Some(Action::Quit) => platform::quit(),
+            Some(Action::Note) => crate::extras::open_note(),
+            Some(Action::History(i)) => {
+                if let Some(clip) = crate::extras::history_get(i) {
+                    std::thread::spawn(move || platform::clipboard_write(&clip));
+                }
+            }
             None => {}
         }
     }
@@ -786,6 +877,36 @@ impl<B: Backend> Runtime<B> {
             "install-update" => install_update_in_background(),
             "screen-permission" => platform::request_screen_capture(),
             "install-mic" => platform::install_mic_driver(),
+            "export-settings" => match crate::extras::export_settings() {
+                Some(p) => {
+                    platform::notify(crate::i18n::tr("Réglages exportés dans Téléchargements"));
+                    platform::reveal(&p);
+                }
+                None => platform::notify(crate::i18n::tr("Export impossible")),
+            },
+            "import-settings" => platform::pick_files(|files| {
+                let Some(f) = files.into_iter().next() else { return };
+                let r = crate::extras::import_settings(&f);
+                platform::run_on_main(move || {
+                    match r {
+                        Ok(()) => {
+                            platform::with_rt(|rt| rt.on_control("reload"));
+                            platform::notify(crate::i18n::tr("Réglages importés : rouvre la fenêtre des réglages pour les voir."));
+                        }
+                        Err(e) => platform::notify(&crate::i18n::trf("Import impossible : {}", &[&e])),
+                    }
+                });
+            }),
+            c if c.starts_with("wake=") => {
+                let code = &c[5..];
+                match crate::extras::mac_for(&self.engine.cfg, code) {
+                    Some(mac) => {
+                        std::thread::spawn(move || crate::extras::wake(mac));
+                        platform::notify(crate::i18n::tr("Signal de réveil envoyé"));
+                    }
+                    None => platform::notify(crate::i18n::tr("Adresse de cet ordinateur inconnue : il faut l'avoir vu connecté une fois.")),
+                }
+            }
             "open-settings" => platform::open_settings(),
             "quit" => platform::quit(),
             "uninstall" => platform::uninstall_self(),
@@ -900,6 +1021,15 @@ impl<B: Backend> Runtime<B> {
 }
 
 /// "Mets à jour Traverse sur X" (ou sur cet ordinateur si c'est l'autre le plus récent).
+/// Version courte, pour le menu de l'icône.
+fn outdated_short(name: &str, their: u16) -> String {
+    if their < crate::proto::app_version_code() {
+        crate::i18n::trf("Mets à jour Traverse sur {}", &[name])
+    } else {
+        crate::i18n::tr("Mets à jour Traverse sur cet ordinateur").into()
+    }
+}
+
 fn outdated_message(name: &str, their: u16) -> String {
     if their < crate::proto::app_version_code() {
         crate::i18n::trf(

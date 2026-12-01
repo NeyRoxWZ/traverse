@@ -40,6 +40,10 @@ pub struct Snapshot {
     pub updating: bool,
     /// État du son partagé (texte).
     pub audio: String,
+    /// Par ordinateur appairé : (code, batterie en texte, réveil possible).
+    pub peer_info: Vec<(String, String, bool)>,
+    /// Batterie de cet ordinateur (texte, vide sans batterie).
+    pub my_battery: String,
 }
 
 pub static STATUS: Mutex<Snapshot> = Mutex::new(Snapshot {
@@ -60,6 +64,8 @@ pub static STATUS: Mutex<Snapshot> = Mutex::new(Snapshot {
     avail: String::new(),
     updating: false,
     audio: String::new(),
+    peer_info: Vec::new(),
+    my_battery: String::new(),
 });
 
 impl Snapshot {
@@ -82,6 +88,10 @@ impl Snapshot {
         for (name, v, newer) in &self.outdated {
             extra.push_str(&format!("outdated={}|{v}|{}\n", *newer as u8, name.replace(['\n', '|'], " ")));
         }
+        for (code, bat, wake) in &self.peer_info {
+            extra.push_str(&format!("peerinfo={code}|{}|{bat}\n", *wake as u8));
+        }
+        extra.push_str(&format!("mybattery={}\n", self.my_battery));
         for x in crate::bulk::transfers() {
             extra.push_str(&format!("xfer={}\n", x.encode()));
         }
@@ -120,6 +130,13 @@ impl Snapshot {
                 "pairmsg" => out.pair_msg = v.into(),
                 "avail" => out.avail = v.into(),
                 "audio" => out.audio = v.into(),
+                "mybattery" => out.my_battery = v.into(),
+                "peerinfo" => {
+                    let p: Vec<&str> = v.splitn(3, '|').collect();
+                    if let [code, wake, bat] = p[..] {
+                        out.peer_info.push((code.into(), bat.into(), wake == "1"));
+                    }
+                }
                 "updating" => out.updating = v == "1",
                 "outdated" => {
                     let p: Vec<&str> = v.splitn(3, '|').collect();
