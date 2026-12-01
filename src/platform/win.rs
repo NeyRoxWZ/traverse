@@ -1311,12 +1311,60 @@ fn tap_keys(keys: &[(u16, bool)]) {
     unsafe { SendInput(inputs.len() as u32, inputs.as_ptr(), size_of::<INPUT>() as i32) };
 }
 
+/// Adresse de l'onglet affiché, lue dans la barre d'adresse du navigateur (accessibilité de
+/// Windows). Chrome n'active son arbre d'accessibilité qu'à la première demande : on réessaie.
+fn browser_url_uia(hwnd: HWND) -> Option<String> {
+    use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
+    use windows::Win32::System::Variant::VARIANT;
+    use windows::Win32::UI::Accessibility::{
+        CUIAutomation, IUIAutomation, IUIAutomationValuePattern, TreeScope_Descendants, UIA_ControlTypePropertyId, UIA_EditControlTypeId,
+        UIA_ValuePatternId,
+    };
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let uia: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()?;
+        let root = uia.ElementFromHandle(windows::Win32::Foundation::HWND(hwnd)).ok()?;
+        let cond = uia.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(UIA_EditControlTypeId.0)).ok()?;
+        for _ in 0..4 {
+            if let Ok(el) = root.FindFirst(TreeScope_Descendants, &cond) {
+                if let Ok(vp) = el.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId) {
+                    if let Ok(v) = vp.CurrentValue() {
+                        if let Some(u) = normalize_url(&v.to_string()) {
+                            return Some(u);
+                        }
+                    }
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(250));
+        }
+        None
+    }
+}
+
+/// La barre d'adresse cache souvent « https:// » : on le remet.
+fn normalize_url(s: &str) -> Option<String> {
+    let s = s.trim();
+    if s.is_empty() || s.contains(' ') {
+        return None;
+    }
+    let u = if s.contains("://") { s.to_string() } else if s.contains('.') || s.starts_with("localhost") { format!("https://{s}") } else { return None };
+    crate::proto::safe_url(&u).is_some().then_some(u)
+}
+
 /// Fenêtre de navigateur tirée jusqu'au bord : on copie l'adresse de l'onglet affiché
 /// (Ctrl+L, Ctrl+C), on rend le presse-papier tel qu'il était, puis on ferme la fenêtre.
 pub fn handoff_window(w: crate::engine::WindowGrab, done: impl FnOnce(crate::engine::Handoff) + Send + 'static) {
     std::thread::spawn(move || unsafe {
         let hwnd = w.token as HWND;
         std::thread::sleep(std::time::Duration::from_millis(150));
+        // D'abord par l'accessibilité de Windows : on lit la barre d'adresse, sans clavier.
+        if let Some(url) = browser_url_uia(hwnd) {
+            config::log(&format!("fenêtre de {} : adresse lue ({} caractères)", w.app, url.len()));
+            PostMessageW(hwnd, WM_CLOSE, 0, 0);
+            done(crate::engine::Handoff { urls: vec![url], files: Vec::new() });
+            return;
+        }
+        config::log(&format!("fenêtre de {} : barre d'adresse illisible, essai au clavier", w.app));
         SetForegroundWindow(hwnd);
         std::thread::sleep(std::time::Duration::from_millis(80));
         let old = clip::text();
@@ -1681,6 +1729,7 @@ impl Backend for Win {
         }
         let app = self.foreground_app().into_iter().next()?;
         if !BROWSERS.contains(&app.as_str()) {
+            config::log(&format!("fenêtre tirée : {app} n'est pas un navigateur pris en charge"));
             return None;
         }
         unsafe {
@@ -1693,6 +1742,7 @@ impl Backend for Win {
             // Le curseur tient la barre de titre / les onglets (haut de la fenêtre).
             let band = 90 * GetDpiForWindow(hwnd).max(96) as i32 / 96;
             if x < r.left - 4 || x > r.right + 4 || y < r.top - 4 || y > r.top + band {
+                config::log(&format!("fenêtre tirée : le curseur ({x},{y}) n'est pas sur la barre du haut ({},{} → {})", r.left, r.top, r.top + band));
                 return None;
             }
             Some(crate::engine::WindowGrab { token: hwnd as u64, app, x: x as f64, y: y as f64 })

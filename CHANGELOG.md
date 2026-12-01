@@ -2,6 +2,9 @@
 
 All notable changes to Traverse. Versions follow [semantic versioning](https://semver.org).
 
+## 0.6.17 (experimental)
+- Fixed (Windows): dragging a browser window to the other computer didn't open the page. The address is now read directly from the browser's address bar (Windows accessibility), without simulated keys; the old way stays as a fallback. The log says what happened at each step.
+
 ## 0.6.16 (experimental)
 - **Sound: only the computer you control.** In "the computer I'm controlling" mode, the apps of the computer you're on (Discord, browser…) are muted while you control another one, and come back when you return.
 - **Sound: no more double sound.** When a computer's sound goes to the headset of another one, it's muted on its own speakers (can be turned off).
