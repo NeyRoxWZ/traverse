@@ -3,7 +3,7 @@
 
 use crate::config::{self, Config};
 use crate::detect::Edge;
-use crate::proto::{self, Beacon, Cipher, Msg, Os, Packet, PORT, PROTO_VERSION};
+use crate::proto::{self, Beacon, Cipher, Msg, Os, Packet, PORT};
 use std::net::{Ipv4Addr, SocketAddr, UdpSocket};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -170,8 +170,14 @@ impl Shared {
         self.link(r).is_some()
     }
 
+    /// Appairés, présents, et avec la même version de Traverse que nous.
     fn connected(&self) -> impl Iterator<Item = &Remote> {
-        self.remotes.iter().filter(|r| r.last_seen.elapsed() < PEER_TIMEOUT && self.paired(r))
+        self.remotes.iter().filter(|r| r.last_seen.elapsed() < PEER_TIMEOUT && self.paired(r) && same_version(r))
+    }
+
+    /// Appairés et présents, mais avec une autre version : mis à l'écart.
+    fn outdated(&self) -> impl Iterator<Item = &Remote> {
+        self.remotes.iter().filter(|r| r.last_seen.elapsed() < PEER_TIMEOUT && self.paired(r) && !same_version(r))
     }
 
     fn info(&self, r: &Remote) -> PeerInfo {
@@ -215,7 +221,7 @@ pub struct Net {
 fn beacon_for(cfg: &Config) -> Beacon {
     Beacon {
         id: cfg.id,
-        version: PROTO_VERSION,
+        version: proto::app_version_code(),
         os: Os::current(),
         // Pour les anciennes versions : le bord du premier appareil.
         edge: cfg.peers.first().map(|p| p.edge).unwrap_or(Edge::Right),
@@ -335,8 +341,21 @@ impl Net {
         move |buf: &[u8]| {
             let s = shared.lock().unwrap();
             let (id, plain) = s.keys.open_bulk(buf)?;
-            (id != s.me.id).then_some(plain)
+            // Pas de transfert avec un ordinateur d'une autre version.
+            let other_version = s.remotes.iter().any(|r| r.beacon.id == id && !same_version(r));
+            (id != s.me.id && !other_version).then_some(plain)
         }
+    }
+
+    /// Ordinateurs appairés avec une autre version : (id, nom, version annoncée).
+    pub fn outdated(&self) -> Vec<(u64, String, u16)> {
+        let s = self.shared.lock().unwrap();
+        s.outdated().map(|r| (r.beacon.id, r.beacon.name.clone(), r.beacon.version)).collect()
+    }
+
+    /// Cet ordinateur a-t-il la même version que nous ? (inconnu : oui)
+    pub fn compatible(&self, id: u64) -> bool {
+        self.shared.lock().unwrap().remotes.iter().find(|r| r.beacon.id == id).is_none_or(same_version)
     }
 
     /// Dernier message chiffré reçu de cet ordinateur.
@@ -382,6 +401,11 @@ pub fn local_ip() -> Option<Ipv4Addr> {
         std::net::IpAddr::V4(ip) if !ip.is_unspecified() => Some(ip),
         _ => None,
     }
+}
+
+/// Même version de Traverse que nous (indispensable pour fonctionner ensemble).
+fn same_version(r: &Remote) -> bool {
+    r.beacon.version == proto::app_version_code()
 }
 
 fn broadcast_targets() -> Vec<SocketAddr> {
@@ -471,7 +495,7 @@ fn run(sock: UdpSocket, shared: Arc<Mutex<Shared>>, notify: impl Fn(NetEvent)) {
                     if !s.remotes.iter().any(|r| r.beacon.id == id) {
                         config::log(&format!("appareil appairé connu par ses messages ({from})"));
                         let edge = Edge::Right;
-                        let beacon = Beacon { id, version: PROTO_VERSION, os: Os::Linux, edge, tag: [0; 8], name: "Autre appareil".into() };
+                        let beacon = Beacon { id, version: proto::app_version_code(), os: Os::Linux, edge, tag: [0; 8], name: "Autre appareil".into() };
                         s.remotes.push(Remote {
                             beacon,
                             addr: from,

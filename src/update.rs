@@ -50,14 +50,34 @@ fn parse_version(v: &str) -> Option<(u32, u32, u32)> {
     Some((it.next()??, it.next()??, it.next().flatten().unwrap_or(0)))
 }
 
+/// Tous les `"tag_name": "…"` d'une réponse de l'API GitHub.
+fn tags(s: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut rest = s;
+    while let Some(i) = rest.find("\"tag_name\"") {
+        rest = &rest[i + 10..];
+        let Some(a) = rest.find('"') else { break };
+        let Some(b) = rest[a + 1..].find('"') else { break };
+        out.push(rest[a + 1..a + 1 + b].to_string());
+        rest = &rest[a + 1 + b..];
+    }
+    out
+}
+
+/// Dernière version publiée : la stable, ou la plus récente tout court en canal expérimental.
 fn latest_tag() -> Result<String, String> {
-    let body = curl(&[&format!("https://api.github.com/repos/{REPO}/releases/latest")])?;
-    let s = String::from_utf8_lossy(&body);
-    let i = s.find("\"tag_name\"").ok_or("réponse GitHub inattendue")?;
-    let rest = &s[i + 10..];
-    let start = rest.find('"').ok_or("tag illisible")? + 1;
-    let end = rest[start..].find('"').ok_or("tag illisible")? + start;
-    Ok(rest[start..end].to_string())
+    // Réglage « beta » relu à chaque fois : il peut changer depuis les réglages.
+    let url = if config::Config::load().beta {
+        format!("https://api.github.com/repos/{REPO}/releases?per_page=15")
+    } else {
+        format!("https://api.github.com/repos/{REPO}/releases/latest")
+    };
+    let body = curl(&[&url])?;
+    tags(&String::from_utf8_lossy(&body))
+        .into_iter()
+        .filter(|t| parse_version(t).is_some())
+        .max_by_key(|t| parse_version(t))
+        .ok_or_else(|| "réponse GitHub inattendue".into())
 }
 
 fn sha256_file(p: &Path) -> Result<String, String> {
@@ -65,27 +85,28 @@ fn sha256_file(p: &Path) -> Result<String, String> {
     Ok(Sha256::digest(&data).iter().map(|b| format!("{b:02x}")).collect())
 }
 
-/// Vérifie et installe si une version plus récente existe. Renvoie un texte pour le menu.
-pub fn check_and_install() -> Result<String, String> {
-    if RUNNING.swap(true, Ordering::SeqCst) {
-        return Ok("Recherche déjà en cours…".into());
-    }
-    let r = run();
-    RUNNING.store(false, Ordering::SeqCst);
-    r
-}
-
-fn run() -> Result<String, String> {
+/// Une version plus récente existe-t-elle ? Renvoie son tag.
+pub fn check() -> Result<Option<String>, String> {
     let current = env!("CARGO_PKG_VERSION");
     let tag = latest_tag()?;
     let (Some(new), Some(cur)) = (parse_version(&tag), parse_version(current)) else {
         return Err(format!("version illisible « {tag} »"));
     };
-    if new <= cur {
-        return Ok(format!("À jour (v{current})"));
-    }
-    config::log(&format!("mise à jour {current} → {tag}"));
+    Ok((new > cur).then_some(tag))
+}
 
+/// Télécharge, vérifie et installe `tag`, puis relance Traverse.
+pub fn install(tag: &str) -> Result<(), String> {
+    if RUNNING.swap(true, Ordering::SeqCst) {
+        return Err("installation déjà en cours".into());
+    }
+    let r = download_and_install(tag);
+    RUNNING.store(false, Ordering::SeqCst);
+    r
+}
+
+fn download_and_install(tag: &str) -> Result<(), String> {
+    config::log(&format!("mise à jour {} → {tag}", env!("CARGO_PKG_VERSION")));
     let dir = config::dir().join("update");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -94,7 +115,7 @@ fn run() -> Result<String, String> {
     if let Err(e) = curl(&["-o", file.to_str().ok_or("chemin invalide")?, &base]) {
         // Version publiée d'abord pour l'autre système (la nôtre arrive quelques minutes après).
         if e.starts_with("aucune version") {
-            return Ok(format!("À jour (v{current})"));
+            return Err("cette version n'est pas encore prête pour ce système, réessaie dans quelques minutes.".into());
         }
         return Err(e);
     }
@@ -106,26 +127,20 @@ fn run() -> Result<String, String> {
     if expected.len() != 64 || sha256_file(&file)? != expected {
         return Err("fichier téléchargé corrompu".into());
     }
-
     // On n'interrompt pas un pilotage en cours.
     while BUSY.load(Ordering::Relaxed) {
         std::thread::sleep(Duration::from_secs(2));
     }
-    platform::install_update(&file)?;
-    Ok(format!("Installation de {tag}…"))
+    platform::install_update(&file)
 }
 
 /// Vérification en arrière-plan : 20 s après le démarrage puis toutes les heures.
+/// Une version trouvée est proposée (une fois par version), jamais installée sans accord.
 pub fn spawn_auto() {
     std::thread::spawn(|| {
         std::thread::sleep(Duration::from_secs(20));
         loop {
-            let text = match check_and_install() {
-                Ok(t) => t,
-                Err(e) => format!("Impossible : {e}"),
-            };
-            config::log(&format!("mise à jour : {text}"));
-            crate::ctl::STATUS.lock().unwrap().update = text;
+            crate::app::check_update(true);
             std::thread::sleep(CHECK_EVERY);
         }
     });
@@ -137,5 +152,7 @@ mod tests {
     fn versions() {
         assert!(super::parse_version("v0.3.0") > super::parse_version("0.2.9"));
         assert_eq!(super::parse_version("v1.2"), Some((1, 2, 0)));
+        let body = r#"[{"tag_name": "v0.6.8", "x": 1}, {"tag_name":"v0.6.10"}, {"tag_name": "v0.6.9"}]"#;
+        assert_eq!(super::tags(body), ["v0.6.8", "v0.6.10", "v0.6.9"]);
     }
 }

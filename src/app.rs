@@ -123,14 +123,69 @@ pub fn start_clipboard_sync() {
         .ok();
 }
 
+/// Versions déjà proposées dans une fenêtre (une seule fois chacune).
+static ASKED_UPDATE: Mutex<String> = Mutex::new(String::new());
+
+/// Cherche une mise à jour. `ask` : propose de l'installer dans une fenêtre
+/// (vérification automatique) ; sinon les réglages affichent la question eux-mêmes.
+pub fn check_update(ask: bool) {
+    {
+        let mut st = ctl::STATUS.lock().unwrap();
+        if st.updating {
+            return;
+        }
+        if !ask {
+            st.update = crate::i18n::tr("Recherche…").into();
+        }
+    }
+    let text = match update::check() {
+        Ok(Some(tag)) => {
+            ctl::STATUS.lock().unwrap().avail = tag.clone();
+            let first = std::mem::replace(&mut *ASKED_UPDATE.lock().unwrap(), tag.clone()) != tag;
+            if ask && first {
+                platform::ask_yes_no(
+                    crate::i18n::trf("Une mise à jour de Traverse est disponible ({}).\n\nVoulez-vous l'installer maintenant ?", &[&tag]),
+                    |yes| {
+                        if yes {
+                            install_update_in_background();
+                        }
+                    },
+                );
+            }
+            crate::i18n::trf("Version {} disponible.", &[&tag])
+        }
+        Ok(None) => {
+            ctl::STATUS.lock().unwrap().avail.clear();
+            crate::i18n::trf("À jour (v{})", &[env!("CARGO_PKG_VERSION")])
+        }
+        Err(e) => crate::i18n::trf("Impossible : {}", &[&e]),
+    };
+    config::log(&format!("mise à jour : {text}"));
+    ctl::STATUS.lock().unwrap().update = text;
+}
+
 pub fn check_update_in_background() {
-    ctl::STATUS.lock().unwrap().update = "Recherche…".into();
-    std::thread::spawn(|| {
-        let text = match update::check_and_install() {
-            Ok(t) => t,
-            Err(e) => crate::i18n::trf("Impossible : {}", &[&e]),
-        };
-        ctl::STATUS.lock().unwrap().update = text;
+    std::thread::spawn(|| check_update(true));
+}
+
+/// Installe la version trouvée : les réglages affichent « Installation en cours ».
+pub fn install_update_in_background() {
+    let tag = {
+        let mut st = ctl::STATUS.lock().unwrap();
+        if st.avail.is_empty() || st.updating {
+            return;
+        }
+        st.updating = true;
+        st.update = crate::i18n::tr("Installation en cours, veuillez patienter…").into();
+        st.avail.clone()
+    };
+    std::thread::spawn(move || {
+        if let Err(e) = update::install(&tag) {
+            config::log(&format!("mise à jour impossible : {e}"));
+            let mut st = ctl::STATUS.lock().unwrap();
+            st.updating = false;
+            st.update = crate::i18n::trf("Impossible : {}", &[&e]);
+        }
     });
 }
 
@@ -143,6 +198,10 @@ impl<B: Backend> Runtime<B> {
             self.send_dropped(dropped);
         }
         if let Some((mut text, connected)) = self.engine.take_status() {
+            let first_outdated = ctl::STATUS.lock().unwrap().outdated.first().cloned();
+            if let Some((name, v, _)) = first_outdated {
+                text = outdated_message(&name, crate::proto::version_code(&v).unwrap_or(1));
+            }
             if !platform::input_allowed() {
                 text = crate::i18n::tr("Autorise Traverse : Réglages › Confidentialité › Accessibilité").into();
             }
@@ -163,6 +222,13 @@ impl<B: Backend> Runtime<B> {
     }
 
     pub fn on_net(&mut self, ev: NetEvent) {
+        // Ordinateur d'une autre version : ni presse-papier, ni verrouillage, ni liens.
+        if let NetEvent::Msg(from, ref m) = ev {
+            let blocked = matches!(m, Msg::Clipboard(_) | Msg::Lock | Msg::Sleep | Msg::Enabled(_) | Msg::OpenUrl(_) | Msg::Shared(_));
+            if blocked && self.engine.net.as_ref().is_some_and(|n| !n.compatible(from)) {
+                return;
+            }
+        }
         match ev {
             NetEvent::PairRequest { id, name, addr, public } => {
                 if ASKING.swap(true, Ordering::SeqCst) {
@@ -343,6 +409,36 @@ impl<B: Backend> Runtime<B> {
     /// Liste des ordinateurs vus, pour les réglages.
     pub fn refresh_devices(&mut self) {
         let Some(n) = &self.engine.net else { return };
+        // Versions différentes : on le dit (une fois par ordinateur et par version).
+        static WARNED: Mutex<Vec<(u64, u16)>> = Mutex::new(Vec::new());
+        let mine = crate::proto::app_version_code();
+        let mut lines = Vec::new();
+        let outdated = n.outdated();
+        for (id, name, v) in outdated {
+            let we_are_newer = v < mine;
+            lines.push((name.clone(), crate::proto::version_text(v), we_are_newer));
+            let first = {
+                let mut warned = WARNED.lock().unwrap();
+                let first = !warned.contains(&(id, v));
+                if first {
+                    warned.push((id, v));
+                }
+                first
+            };
+            if first {
+                let msg = outdated_message(&name, v);
+                config::log(&msg);
+                platform::notify(&msg);
+                if !we_are_newer {
+                    // L'autre est plus récent : on cherche la mise à jour tout de suite.
+                    check_update_in_background();
+                }
+            }
+        }
+        let changed = ctl::STATUS.lock().unwrap().outdated != lines;
+        if changed {
+            ctl::STATUS.lock().unwrap().outdated = lines;
+        }
         let list = n
             .devices()
             .into_iter()
@@ -372,6 +468,10 @@ impl<B: Backend> Runtime<B> {
         let mut st = ctl::STATUS.lock().unwrap();
         st.devices = list;
         st.peers = peers;
+        drop(st);
+        if changed {
+            self.engine.mark_status_dirty();
+        }
     }
 
     /// Interrupteur général (sans prévenir l'autre appareil).
@@ -636,7 +736,10 @@ impl<B: Backend> Runtime<B> {
                 }
                 config::log("réglages rechargés");
             }
-            "update" => check_update_in_background(),
+            "update" => {
+                std::thread::spawn(|| check_update(false));
+            }
+            "install-update" => install_update_in_background(),
             "screen-permission" => platform::request_screen_capture(),
             "open-settings" => platform::open_settings(),
             "quit" => platform::quit(),
@@ -748,6 +851,21 @@ impl<B: Backend> Runtime<B> {
             _ => {}
         }
         self.after();
+    }
+}
+
+/// "Mets à jour Traverse sur X" (ou sur cet ordinateur si c'est l'autre le plus récent).
+fn outdated_message(name: &str, their: u16) -> String {
+    if their < crate::proto::app_version_code() {
+        crate::i18n::trf(
+            "{} a une ancienne version de Traverse ({}) : mets-la à jour en {} pour qu'ils fonctionnent ensemble.",
+            &[name, &crate::proto::version_text(their), env!("CARGO_PKG_VERSION")],
+        )
+    } else {
+        crate::i18n::trf(
+            "{} a une version plus récente de Traverse ({}) : mets à jour cet ordinateur pour qu'ils fonctionnent ensemble.",
+            &[name, &crate::proto::version_text(their)],
+        )
     }
 }
 

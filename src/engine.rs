@@ -878,6 +878,13 @@ impl Engine {
                 // « J'arrive » renvoyé (accusé perdu) : déjà piloté par lui, on ne replace pas le curseur.
                 self.send(Msg::Ping);
             }
+            Msg::Enter { .. } if !self.peers.iter().any(|p| p.id == from) => {
+                // Ordinateur d'une autre version (ou inconnu) : il reprend sa souris.
+                config::log("passage refusé : ordinateur d'une autre version de Traverse");
+                if let Some(n) = &self.net {
+                    n.send_to(from, Msg::Abort);
+                }
+            }
             Msg::Enter { edge, frac } => {
                 config::log(&format!("le curseur arrive de {} (bord {edge:?}, {frac:.2})", self.name_of(Some(from))));
                 if self.mode == Mode::Sending {

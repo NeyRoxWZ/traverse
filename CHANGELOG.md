@@ -2,6 +2,12 @@
 
 All notable changes to Traverse. Versions follow [semantic versioning](https://semver.org).
 
+## 0.6.9 (experimental)
+- **Same version everywhere.** Computers running different versions of Traverse no longer work together half-way: they are kept apart and each one says which computer to update ("PC-Salon has an older version of Traverse (0.6.8): update it to 0.6.9"). Older versions (0.6.7 and before) are detected too.
+- **Updates ask first.** When a new version is found, Traverse asks "Do you want to install it now?" instead of installing silently. *Settings › Updates* shows the same question with an **Install** button.
+- **Clear installing screen.** While an update installs, the settings window shows "Installing, please wait…" with a spinner until Traverse has restarted, instead of "Traverse is not running".
+- **Experimental versions** switch (*Settings › Updates*): get new versions before they are marked stable.
+
 ## 0.6.8 (stable)
 - Changing the side of a computer applies immediately, even while it is controlling this one (no need to go back through the old side first).
 - Arrival preview: while you push against the edge, the other computer shows a light distortion exactly where the cursor is about to appear.

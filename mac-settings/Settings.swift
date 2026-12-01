@@ -64,11 +64,19 @@ final class Model: ObservableObject {
     @Published var enabled = true
     @Published var devices: [(id: String, os: String, paired: Bool, name: String)] = []
     @Published var pairMsg = ""
+    /// Ordinateurs d'une autre version : (nom, version, cet ordinateur est plus récent ?).
+    @Published var outdated: [(name: String, version: String, newer: Bool)] = []
     @Published var blockFullscreen = true
     @Published var dropFiles = true
     @Published var dropLinks = true
     @Published var shortcuts = true
     @Published var neverSleep = false
+    @Published var beta = false
+    /// Version plus récente trouvée (vide = aucune).
+    @Published var avail = ""
+    /// Installation lancée : l'écran d'attente reste affiché pendant le redémarrage.
+    @Published var installingSince: Date?
+    var installing: Bool { installingSince.map { Date().timeIntervalSince($0) < 120 } ?? false }
     @Published var dropDir = ""
     @Published var dropDirShown = ""
     @Published var setupDone = true
@@ -115,6 +123,7 @@ final class Model: ObservableObject {
         dropLinks = (values["drop_links"] ?? "1") != "0"
         shortcuts = (values["shortcuts"] ?? "1") != "0"
         neverSleep = (values["never_sleep"] ?? "0") == "1"
+        beta = (values["beta"] ?? "0") == "1"
         dropDir = values["drop_dir"] ?? ""
     }
 
@@ -135,8 +144,9 @@ final class Model: ObservableObject {
         values["drop_links"] = dropLinks ? "1" : "0"
         values["shortcuts"] = shortcuts ? "1" : "0"
         values["never_sleep"] = neverSleep ? "1" : "0"
+        values["beta"] = beta ? "1" : "0"
         values["drop_dir"] = dropDir
-        let order = ["id", "name", "code", "pair", "edge", "hold", "theme", "panic", "enabled", "clipboard", "lock_sync", "peer_ip", "exclude", "block_fullscreen", "drop_files", "drop_links", "shortcuts", "drop_dir", "never_sleep"]
+        let order = ["id", "name", "code", "pair", "edge", "hold", "theme", "panic", "enabled", "clipboard", "lock_sync", "peer_ip", "exclude", "block_fullscreen", "drop_files", "drop_links", "shortcuts", "drop_dir", "never_sleep", "beta"]
         // Clés connues dans l'ordre, puis celles ajoutées par une version plus récente.
         let keys = order + values.keys.filter { !order.contains($0) }.sorted()
         let text = (keys.compactMap { k in values[k].map { "\(k)=\($0)" } } + peerLines).joined(separator: "\n") + "\n"
@@ -190,8 +200,10 @@ final class Model: ObservableObject {
         running = true
         var found: [(id: String, os: String, paired: Bool, name: String)] = []
         var mine: [(edge: String, code: String, online: Bool, name: String)] = []
+        var old: [(name: String, version: String, newer: Bool)] = []
         defer {
             devices = found
+            outdated = old
             edgeChoices = edgeChoices.filter { Date().timeIntervalSince($0.value.at) < 2.5 }
             peers = mine.map { p in
                 if let c = edgeChoices[p.code] { return (edge: c.edge, code: p.code, online: p.online, name: p.name) }
@@ -214,6 +226,14 @@ final class Model: ObservableObject {
             case "lang":
                 if lang != parts[1] { lang = parts[1]; Translator.shared.setLang(parts[1]) }
             case "pairmsg": pairMsg = parts[1]
+            case "avail": avail = parts[1]
+            case "updating":
+                if parts[1] == "1" { installingSince = installingSince ?? Date() }
+                // Appli relancée (ou installation ratée) : fin de l'attente.
+                else if let s = installingSince, Date().timeIntervalSince(s) > 3 { installingSince = nil }
+            case "outdated":
+                let d = parts[1].split(separator: "|", maxSplits: 2).map(String.init)
+                if d.count == 3 { old.append((name: d[2], version: d[1], newer: d[0] == "1")) }
             case "dropdir": dropDirShown = parts[1]
             case "peer":
                 let d = parts[1].split(separator: "|", maxSplits: 3).map(String.init)
@@ -798,7 +818,15 @@ struct ContentView: View {
     @EnvironmentObject var m: Model
 
     var body: some View {
-        if !m.setupDone && m.running {
+        if m.installing {
+            VStack(spacing: 18) {
+                ProgressView().controlSize(.large)
+                Text(T("Installation en cours, veuillez patienter…")).font(.title3.weight(.semibold))
+                Text(T("Traverse va redémarrer tout seul dans quelques secondes.")).foregroundStyle(.secondary)
+            }
+            .frame(minWidth: 700, idealWidth: 780, maxWidth: .infinity, minHeight: 460, idealHeight: 560, maxHeight: .infinity)
+            .preferredColorScheme(m.theme == "dark" ? .dark : (m.theme == "light" ? .light : nil))
+        } else if !m.setupDone && m.running {
             WizardView()
                 .preferredColorScheme(m.theme == "dark" ? .dark : (m.theme == "light" ? .light : nil))
         } else {
@@ -823,6 +851,17 @@ struct ContentView: View {
     @ViewBuilder
     func detail(_ p: Page) -> some View {
         Form {
+            ForEach(Array(m.outdated.enumerated()), id: \.offset) { _, o in
+                Section {
+                    Label {
+                        Text(o.newer
+                             ? T("{} a une ancienne version de Traverse ({}) : mets-la à jour en {} pour qu'ils fonctionnent ensemble.", o.name, o.version, Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
+                             : T("{} a une version plus récente de Traverse ({}) : mets à jour cet ordinateur pour qu'ils fonctionnent ensemble.", o.name, o.version))
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                    }
+                }
+            }
             if !m.running {
                 Section {
                     LabeledContent(T("Traverse n'est pas lancé")) {
@@ -1209,6 +1248,22 @@ struct ContentView: View {
             } label: {
                 Text(T("Mises à jour automatiques"))
                 Text(m.updateText.isEmpty ? T("Vérifiées toutes les heures.") : m.updateText)
+            }
+            if !m.avail.isEmpty {
+                LabeledContent {
+                    Button(T("Installer")) {
+                        m.installingSince = Date()
+                        _ = control("install-update")
+                    }
+                    .buttonStyle(.borderedProminent)
+                } label: {
+                    Text(T("Voulez-vous installer la mise à jour {} ?", m.avail))
+                    Text(T("Traverse redémarre tout seul, ça prend quelques secondes."))
+                }
+            }
+            Toggle(isOn: Binding(get: { m.beta }, set: { m.beta = $0; m.save(T("Réglage enregistré")) })) {
+                Text(T("Versions expérimentales"))
+                Text(T("Reçois les nouveautés avant tout le monde. Elles peuvent avoir des bugs."))
             }
         }
     }

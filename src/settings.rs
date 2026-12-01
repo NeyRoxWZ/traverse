@@ -389,6 +389,8 @@ struct Settings {
     cfg_mtime: Option<std::time::SystemTime>,
     status: Arc<Mutex<Option<Snapshot>>>,
     flash: Option<(String, Instant)>,
+    /// Installation d'une mise à jour lancée : écran d'attente pendant le redémarrage.
+    installing: Option<Instant>,
     last_dark: Option<bool>,
     /// Enregistrement de la touche panique en cours (+ erreur éventuelle).
     recording: bool,
@@ -897,6 +899,24 @@ impl Settings {
         ui.label(RichText::new(self.page.title()).family(semibold()).size(22.0));
         ui.add_space(14.0);
 
+        // Mise à jour en cours : Traverse redémarre, on attend au lieu de dire « pas lancé ».
+        match st {
+            Some(s) if s.updating => self.installing = Some(self.installing.unwrap_or_else(Instant::now)),
+            Some(_) if self.installing.is_some_and(|t| t.elapsed() > Duration::from_secs(3)) => self.installing = None,
+            _ => {}
+        }
+        if self.installing.is_some_and(|t| t.elapsed() < Duration::from_secs(120)) {
+            ui.add_space(90.0);
+            ui.vertical_centered(|ui| {
+                ui.add(egui::Spinner::new().size(34.0).color(p.accent));
+                ui.add_space(18.0);
+                ui.label(RichText::new(tr("Installation en cours, veuillez patienter…")).family(semibold()).size(17.0));
+                ui.add_space(6.0);
+                ui.label(RichText::new(tr("Traverse va redémarrer tout seul dans quelques secondes.")).color(p.sub));
+            });
+            ui.ctx().request_repaint_after(Duration::from_millis(50));
+            return;
+        }
         if st.is_none() {
             card(ui, p, |ui| {
                 row(ui, p, tr("Traverse n'est pas lancé"), Some(tr("Le partage souris/clavier est arrêté.")), |ui| {
@@ -910,6 +930,22 @@ impl Settings {
         }
         let st = st.clone().unwrap_or_default();
 
+        // Versions différentes : on le dit en haut de chaque page.
+        for (name, v, newer) in &st.outdated {
+            let msg = if *newer {
+                crate::i18n::trf(
+                    "{} a une ancienne version de Traverse ({}) : mets-la à jour en {} pour qu'ils fonctionnent ensemble.",
+                    &[name, v, env!("CARGO_PKG_VERSION")],
+                )
+            } else {
+                crate::i18n::trf("{} a une version plus récente de Traverse ({}) : mets à jour cet ordinateur pour qu'ils fonctionnent ensemble.", &[name, v])
+            };
+            card(ui, p, |ui| {
+                ui.add_space(8.0);
+                ui.label(RichText::new(msg).color(Color32::from_rgb(255, 159, 10)).size(13.5));
+                ui.add_space(8.0);
+            });
+        }
         match self.page {
             Page::General => {
                 card(ui, p, |ui| {
@@ -1226,6 +1262,27 @@ impl Settings {
                     });
                     if check {
                         cmd("update");
+                    }
+                    if !st.avail.is_empty() {
+                        separator(ui, p);
+                        let mut go = false;
+                        let q = crate::i18n::trf("Voulez-vous installer la mise à jour {} ?", &[&st.avail]);
+                        row(ui, p, &q, Some(tr("Traverse redémarre tout seul, ça prend quelques secondes.")), |ui| {
+                            go = button(ui, p, tr("Installer"), true).clicked();
+                        });
+                        if go {
+                            self.installing = Some(Instant::now());
+                            cmd("install-update");
+                        }
+                    }
+                    separator(ui, p);
+                    let mut flip_beta = false;
+                    row(ui, p, tr("Versions expérimentales"), Some(tr("Reçois les nouveautés avant tout le monde. Elles peuvent avoir des bugs.")), |ui| {
+                        flip_beta = toggle(ui, p, self.cfg.beta)
+                    });
+                    if flip_beta {
+                        self.cfg.beta = !self.cfg.beta;
+                        self.save(tr("Réglage enregistré"));
                     }
                 });
             }
@@ -1831,6 +1888,7 @@ pub fn run() {
                 other: String::new(),
                 status,
                 flash: None,
+                installing: None,
                 last_dark: None,
                 recording: false,
                 panic_err: None,

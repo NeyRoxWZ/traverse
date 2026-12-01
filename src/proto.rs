@@ -11,8 +11,27 @@ use sha2::{Digest, Sha256};
 
 pub const PORT: u16 = 24842;
 pub const MAGIC: &[u8; 4] = b"TRV1";
-/// 2 : battement de cœur (Ping) pendant une session.
-pub const PROTO_VERSION: u16 = 2;
+/// Version annoncée dans les balises. Jusqu'à 0.6.7 : 1 (sans battement de cœur) ou
+/// 2 (avec). Depuis 0.6.8 : la version de l'appli, codée majeur×10000 + mineur×100 + correctif
+/// (0.6.8 → 608) ; toujours ≥ 2, donc les versions 0.6.4 à 0.6.7 y voient le battement de cœur.
+pub fn app_version_code() -> u16 {
+    version_code(env!("CARGO_PKG_VERSION")).unwrap_or(2)
+}
+
+pub fn version_code(v: &str) -> Option<u16> {
+    let mut it = v.trim().trim_start_matches('v').split('.').map(|p| p.parse::<u32>().ok());
+    let (a, b, c) = (it.next()??, it.next()??, it.next().flatten().unwrap_or(0));
+    u16::try_from(a * 10000 + b * 100 + c).ok().filter(|v| *v > 2)
+}
+
+/// Texte d'une version annoncée ("0.6.8", ou "ancienne" pour les versions d'avant 0.6.8).
+pub fn version_text(code: u16) -> String {
+    if code <= 2 {
+        "≤ 0.6.7".into()
+    } else {
+        format!("{}.{}.{}", code / 10000, (code / 100) % 100, code % 100)
+    }
+}
 const HEADER: usize = 4 + 1 + 8;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -509,5 +528,14 @@ mod tests {
         assert_eq!(open_pair_reply(&reply, a_shared.as_bytes()).as_deref(), Some("ABCD-EFGH"));
         // Un tiers sans la bonne clé ne lit rien.
         assert_eq!(open_pair_reply(&reply, &[0u8; 32]), None);
+    }
+
+    #[test]
+    fn version_codes() {
+        assert_eq!(version_code("0.6.9"), Some(609));
+        assert_eq!(version_code("v1.2.3"), Some(10203));
+        assert_eq!(version_text(609), "0.6.9");
+        assert_eq!(version_text(2), "≤ 0.6.7");
+        assert!(app_version_code() > 2);
     }
 }

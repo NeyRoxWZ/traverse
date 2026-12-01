@@ -3,6 +3,7 @@
 //!   status            → réponse "clé=valeur" par ligne
 //!   reload            → relire config.txt
 //!   update            → chercher une mise à jour
+//!   install-update    → installer la version trouvée
 //!   autostart=0|1     → démarrage automatique
 //!   open-settings     → ouvrir la fenêtre de réglages
 
@@ -31,6 +32,12 @@ pub struct Snapshot {
     pub pair_msg: String,
     /// Transferts de fichiers en cours ou récents.
     pub xfers: Vec<crate::bulk::XferView>,
+    /// Ordinateurs avec une autre version : (nom, sa version, cette version-ci est plus récente ?).
+    pub outdated: Vec<(String, String, bool)>,
+    /// Version plus récente trouvée, pas encore installée ("" = aucune).
+    pub avail: String,
+    /// Installation d'une mise à jour en cours (Traverse va redémarrer).
+    pub updating: bool,
 }
 
 pub static STATUS: Mutex<Snapshot> = Mutex::new(Snapshot {
@@ -46,7 +53,10 @@ pub static STATUS: Mutex<Snapshot> = Mutex::new(Snapshot {
     devices: Vec::new(),
     peers: Vec::new(),
     pair_msg: String::new(),
+    outdated: Vec::new(),
     xfers: Vec::new(),
+    avail: String::new(),
+    updating: false,
 });
 
 impl Snapshot {
@@ -59,6 +69,10 @@ impl Snapshot {
             extra.push_str(&format!("peer={edge}|{code}|{}|{}\n", *online as u8, name.replace('\n', " ")));
         }
         extra.push_str(&format!("pairmsg={}\n", self.pair_msg.replace('\n', " ")));
+        extra.push_str(&format!("avail={}\nupdating={}\n", self.avail, self.updating as u8));
+        for (name, v, newer) in &self.outdated {
+            extra.push_str(&format!("outdated={}|{v}|{}\n", *newer as u8, name.replace(['\n', '|'], " ")));
+        }
         for x in crate::bulk::transfers() {
             extra.push_str(&format!("xfer={}\n", x.encode()));
         }
@@ -95,6 +109,14 @@ impl Snapshot {
                 "lang" => out.lang = v.into(),
                 "dropdir" => out.drop_dir = v.into(),
                 "pairmsg" => out.pair_msg = v.into(),
+                "avail" => out.avail = v.into(),
+                "updating" => out.updating = v == "1",
+                "outdated" => {
+                    let p: Vec<&str> = v.splitn(3, '|').collect();
+                    if let [newer, ver, name] = p[..] {
+                        out.outdated.push((name.into(), ver.into(), newer == "1"));
+                    }
+                }
                 "xfer" => out.xfers.extend(crate::bulk::decode_xfer(v)),
                 "peer" => {
                     let p: Vec<&str> = v.splitn(4, '|').collect();
