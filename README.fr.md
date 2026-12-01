@@ -10,18 +10,18 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/NeyRoxWZ/traverse/releases/latest"><img alt="Dernière version" src="https://img.shields.io/github/v/release/NeyRoxWZ/traverse?label=t%C3%A9l%C3%A9charger&color=0a84ff"></a>
+  <a href="https://github.com/NeyRoxWZ/traverse/releases/latest"><img alt="Version stable" src="https://img.shields.io/github/v/release/NeyRoxWZ/traverse?label=stable&color=0a84ff"></a>
   <img alt="Systèmes" src="https://img.shields.io/badge/syst%C3%A8mes-macOS%20%7C%20Windows-lightgrey">
   <a href="LICENSE"><img alt="Licence GPL-3.0" src="https://img.shields.io/badge/licence-GPL--3.0-blue"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/NeyRoxWZ/traverse/releases/latest"><b>⬇ Télécharger</b></a> ·
-  <a href="https://neyroxwz.github.io/traverse/"><b>🌐 Site et démo</b></a> ·
+  <a href="https://github.com/NeyRoxWZ/traverse/releases/latest"><b>Télécharger</b></a> ·
+  <a href="https://neyroxwz.github.io/traverse/"><b>Site et démo</b></a> ·
   <a href="#fonctions">Fonctions</a> ·
   <a href="#installer">Installer</a> ·
   <a href="#questions-fréquentes">FAQ</a> ·
-  <a href="README.md">🇬🇧 English</a>
+  <a href="README.md">English</a>
 </p>
 
 <p align="center">
@@ -46,20 +46,20 @@ Traverse est une petite appli native (quelques Mo, ~0 % de processeur au repos) 
 
 | | |
 |---|---|
-| 🖱️ **Souris et clavier partagés** | Jusqu'à **4 ordinateurs**, un par côté de l'écran, dans n'importe quel mélange : Windows ⇄ Mac, Windows ⇄ Windows, Mac ⇄ Mac. |
-| 📋 **Presse-papier partagé** | Texte, images (captures comprises), fichiers et dossiers. |
-| 📁 **Glisser-déposer** | Un fichier glissé contre le bord arrive sur l'autre ordinateur, dans le dossier de ton choix. |
-| 📤 **Envoyer des fichiers, façon LocalSend** | *Envoyer des fichiers…* depuis l'icône, ou clic droit › *Envoyer vers › Traverse* dans l'Explorateur. N'importe quel fichier, plusieurs à la fois. |
-| 🔗 **Glisser un lien** | Un lien (ou le cadenas de la barre d'adresse) s'ouvre dans le navigateur de l'autre ordinateur. |
-| ⌨️ **Raccourcis traduits** | Les raccourcis Windows et Mac font la même chose de l'autre côté. |
-| 🔒 **Verrouillage et veille synchronisés** | Jamais transmis quand c'est l'inactivité qui verrouille. |
-| ⏸️ **Pause en un clic** | Depuis l'icône, sur tous les ordinateurs à la fois. |
-| 🟢 **Pastille sur l'icône** | Verte : tu pilotes un autre ordinateur. Orange : celui-ci est piloté. |
-| 🤝 **Appairage en un clic** | Clique sur **Connecter**, accepte sur l'autre ordinateur. Sans code. |
-| 🚨 **Touche panique** | Ctrl+Alt+Échap : chaque ordinateur reprend sa souris. |
-| 🌍 **6 langues** | Français, English, Español, Deutsch, Português, Italiano. |
-| ☕ **Jamais en veille** | En option : l'ordinateur ne se met plus en veille et l'écran reste allumé. |
-| 🔄 **Mises à jour automatiques** | Vérifiées (SHA-256), jamais pendant un pilotage. |
+| **Souris et clavier partagés** | Jusqu'à **4 ordinateurs**, un par côté de l'écran, dans n'importe quel mélange : Windows ⇄ Mac, Windows ⇄ Windows, Mac ⇄ Mac. |
+| **Presse-papier partagé** | Texte, images (captures comprises), fichiers et dossiers. |
+| **Glisser-déposer** | Un fichier glissé contre le bord arrive sur l'autre ordinateur, dans le dossier de ton choix. |
+| **Envoyer des fichiers, façon LocalSend** | *Envoyer des fichiers…* depuis l'icône, ou clic droit › *Envoyer vers › Traverse* dans l'Explorateur. N'importe quel fichier, plusieurs à la fois. |
+| **Glisser un lien** | Un lien (ou le cadenas de la barre d'adresse) s'ouvre dans le navigateur de l'autre ordinateur. |
+| ⌨**Raccourcis traduits** | Les raccourcis Windows et Mac font la même chose de l'autre côté. |
+| **Verrouillage et veille synchronisés** | Jamais transmis quand c'est l'inactivité qui verrouille. |
+| ⏸**Pause en un clic** | Depuis l'icône, sur tous les ordinateurs à la fois. |
+| **Pastille sur l'icône** | Verte : tu pilotes un autre ordinateur. Orange : celui-ci est piloté. |
+| **Appairage en un clic** | Clique sur **Connecter**, accepte sur l'autre ordinateur. Sans code. |
+| **Touche panique** | Ctrl+Alt+Échap : chaque ordinateur reprend sa souris. |
+| **6 langues** | Français, English, Español, Deutsch, Português, Italiano. |
+| **Jamais en veille** | En option : l'ordinateur ne se met plus en veille et l'écran reste allumé. |
+| **Mises à jour automatiques** | Vérifiées (SHA-256), jamais pendant un pilotage. |
 
 Chaque fonction a son interrupteur dans les réglages.
 

@@ -288,3 +288,13 @@ details p { color: var(--sub); font-size: 17px; margin: 12px 0 0; max-width: 640
 @media (max-width: 420px) {
   .stats { grid-template-columns: 1fr; }
 }
+
+/* ---------- sober feature grid with line icons */
+.grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; margin-top: 56px; background: #e3e3e8; border-radius: var(--radius); overflow: hidden; }
+.grid .card { border-radius: 0; padding: 36px 32px; }
+.grid .card:hover { transform: none; box-shadow: none; }
+.icon { width: 28px; height: 28px; fill: none; stroke: var(--ink); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; margin-bottom: 20px; display: block; }
+#directions { padding-bottom: clamp(40px, 6vw, 80px); }
+#features h2 { margin: 0 auto; }
+@media (max-width: 980px) { .grid { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 600px) { .grid { grid-template-columns: 1fr; } }

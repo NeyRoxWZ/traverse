@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/NeyRoxWZ/traverse/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/NeyRoxWZ/traverse?label=download&color=0a84ff"></a>
+  <a href="https://github.com/NeyRoxWZ/traverse/releases/latest"><img alt="Stable version" src="https://img.shields.io/github/v/release/NeyRoxWZ/traverse?label=stable&color=0a84ff"></a>
   <a href="https://github.com/NeyRoxWZ/traverse/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/NeyRoxWZ/traverse/total?color=34c759"></a>
   <img alt="Platforms" src="https://img.shields.io/badge/platforms-macOS%20%7C%20Windows-lightgrey">
   <a href="LICENSE"><img alt="License: GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-blue"></a>
@@ -18,14 +18,14 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/NeyRoxWZ/traverse/releases/latest"><b>⬇ Download</b></a> ·
-  <a href="https://neyroxwz.github.io/traverse/"><b>🌐 Website & live demo</b></a> ·
+  <a href="https://github.com/NeyRoxWZ/traverse/releases/latest"><b>Download</b></a> ·
+  <a href="https://neyroxwz.github.io/traverse/"><b>Website & live demo</b></a> ·
   <a href="#features">Features</a> ·
   <a href="#how-it-works">How it works</a> ·
   <a href="#install">Install</a> ·
   <a href="#faq">FAQ</a> ·
   <a href="docs/ARCHITECTURE.md">Architecture</a> ·
-  <a href="README.fr.md">🇫🇷 Français</a>
+  <a href="README.fr.md">Français</a>
 </p>
 
 <p align="center">
@@ -49,20 +49,20 @@ Traverse is a small native app (a few MB, ~0% CPU at rest) that does exactly tha
 
 | | |
 |---|---|
-| 🖱️ **Shared mouse & keyboard** | Up to **4 computers**, one per side of the screen, in any mix: Windows ⇄ Mac, Windows ⇄ Windows, Mac ⇄ Mac. |
-| 📋 **Shared clipboard** | Text, images (screenshots included), files and whole folders. Copy here, paste there. |
-| 📁 **Drag & drop files** | Drag a file against the edge and it lands on the other computer, in the folder you chose. |
-| 📤 **Send files, LocalSend-style** | *Send files…* from the menu-bar/tray icon, or right-click › *Send to › Traverse* in Windows Explorer. Any file, any name, any size, several at once. |
-| 🔗 **Drag links** | Drag a link (or the padlock in the address bar) across: it opens in the other computer's browser. |
-| ⌨️ **Translated shortcuts** | Windows and Mac shortcuts do the same thing on the other system, respecting your keyboard layout. |
-| 🔒 **Synced lock & sleep** | Lock or sleep one computer and the others follow. Automatic idle locks are never forwarded. |
-| ⏸️ **One-click pause** | Pause everything from the menu-bar/tray icon, synced on every computer. |
-| 🟢 **Status at a glance** | A green dot on the icon means you're controlling another computer, an orange dot means this one is being controlled. |
-| 🤝 **Pair in one click** | Computers on your network show up automatically: click **Connect**, accept on the other one. No code to type. |
-| 🚨 **Panic key** | Ctrl+Alt+Esc (customizable) gives every computer its own mouse back, instantly. |
-| 🌍 **6 languages** | English, Français, Español, Deutsch, Português, Italiano. Follows your system language. |
-| ☕ **Never sleep** | Optionally keep a computer awake with its screen on. A controlled computer never sleeps while you use it. |
-| 🔄 **Automatic updates** | SHA-256 verified, and never applied while you're controlling another computer. |
+| **Shared mouse & keyboard** | Up to **4 computers**, one per side of the screen, in any mix: Windows ⇄ Mac, Windows ⇄ Windows, Mac ⇄ Mac. |
+| **Shared clipboard** | Text, images (screenshots included), files and whole folders. Copy here, paste there. |
+| **Drag & drop files** | Drag a file against the edge and it lands on the other computer, in the folder you chose. |
+| **Send files, LocalSend-style** | *Send files…* from the menu-bar/tray icon, or right-click › *Send to › Traverse* in Windows Explorer. Any file, any name, any size, several at once. |
+| **Drag links** | Drag a link (or the padlock in the address bar) across: it opens in the other computer's browser. |
+| ⌨**Translated shortcuts** | Windows and Mac shortcuts do the same thing on the other system, respecting your keyboard layout. |
+| **Synced lock & sleep** | Lock or sleep one computer and the others follow. Automatic idle locks are never forwarded. |
+| ⏸**One-click pause** | Pause everything from the menu-bar/tray icon, synced on every computer. |
+| **Status at a glance** | A green dot on the icon means you're controlling another computer, an orange dot means this one is being controlled. |
+| **Pair in one click** | Computers on your network show up automatically: click **Connect**, accept on the other one. No code to type. |
+| **Panic key** | Ctrl+Alt+Esc (customizable) gives every computer its own mouse back, instantly. |
+| **6 languages** | English, Français, Español, Deutsch, Português, Italiano. Follows your system language. |
+| **Never sleep** | Optionally keep a computer awake with its screen on. A controlled computer never sleeps while you use it. |
+| **Automatic updates** | SHA-256 verified, and never applied while you're controlling another computer. |
 
 Every feature has its own switch in the settings.
 
@@ -110,16 +110,16 @@ That's it. Install Traverse on each computer, all on the same Wi-Fi or router. *
 
 | | Traverse | Synergy | Barrier / Input Leap | Mouse Without Borders | ShareMouse |
 |---|:-:|:-:|:-:|:-:|:-:|
-| Free & open source | ✅ | ❌ (paid) | ✅ | ✅ (Windows only) | ❌ (paid) |
-| Mac ↔ Windows | ✅ | ✅ | ✅ | ❌ | ✅ |
-| Windows ↔ Windows, Mac ↔ Mac | ✅ | ✅ | ✅ | Windows only | ✅ |
-| No server/client setup | ✅ | ❌ | ❌ | ✅ | ✅ |
-| One-click pairing | ✅ | ❌ | ❌ | code | ✅ |
-| Intentional (push) crossing | ✅ | ❌ | ❌ | ❌ | ❌ |
-| Game / fullscreen aware | ✅ | partial | partial | ❌ | partial |
-| Translated shortcuts | ✅ | ❌ | ❌ | ❌ | partial |
-| Clipboard: images & files | ✅ | ✅ | text only | ✅ | ✅ |
-| End-to-end encryption | ✅ | ✅ | TLS | ✅ | ✅ |
+| Free & open source | ✓ | — (paid) | ✓ | ✓ (Windows only) | — (paid) |
+| Mac ↔ Windows | ✓ | ✓ | ✓ | — | ✓ |
+| Windows ↔ Windows, Mac ↔ Mac | ✓ | ✓ | ✓ | Windows only | ✓ |
+| No server/client setup | ✓ | — | — | ✓ | ✓ |
+| One-click pairing | ✓ | — | — | code | ✓ |
+| Intentional (push) crossing | ✓ | — | — | — | — |
+| Game / fullscreen aware | ✓ | partial | partial | — | partial |
+| Translated shortcuts | ✓ | — | — | — | partial |
+| Clipboard: images & files | ✓ | ✓ | text only | ✓ | ✓ |
+| End-to-end encryption | ✓ | ✓ | TLS | ✓ | ✓ |
 
 *Comparison as we understand each project; corrections are welcome.*
 
