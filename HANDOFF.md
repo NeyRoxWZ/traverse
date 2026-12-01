@@ -1,6 +1,6 @@
 # Reprise du projet Traverse (sur Mac)
 
-Note pour reprendre le travail avec Claude sur le Mac.
+Note pour reprendre le travail sur le Mac.
 
 ## Récupérer le projet
 
