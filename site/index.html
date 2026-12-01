@@ -12,7 +12,7 @@
 <meta property="og:type" content="website">
 <link rel="icon" type="image/png" href="favicon.png">
 <link rel="apple-touch-icon" href="icon.png">
-<link rel="stylesheet" href="style.css?v=2">
+<link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
 
@@ -73,51 +73,57 @@
 
     <div class="desk layout-right" id="desk">
       <!-- Windows-like screen -->
-      <div class="monitor" id="pc">
+      <div class="monitor pc" id="pc">
         <div class="bezel">
           <div class="display win" id="pc-display">
-            <div class="wall win-wall"></div>
+            <div class="wall win-wall"><i></i><i></i></div>
+            <div class="desk-icons"><span><i class="ic f1"></i><b></b></span><span><i class="ic f2"></i><b></b></span><span><i class="ic f3"></i><b></b></span></div>
             <div class="w-window">
-              <div class="w-title"><span class="w-app"></span><span data-i18n="demo.doc">Report — Notes</span><span class="w-ctrl">–&nbsp;&nbsp;▢&nbsp;&nbsp;✕</span></div>
+              <div class="w-title"><span class="w-app"></span><span class="w-name" data-i18n="demo.doc">Report — Notes</span><span class="w-ctrl"><i class="min"></i><i class="max"></i><i class="cls"></i></span></div>
+              <div class="w-tools"><i></i><i></i><i></i><i class="wide"></i></div>
               <div class="w-body">
-                <div class="ln w70"></div><div class="ln w90"></div><div class="ln w60"></div>
-                <div class="ln w80"></div><div class="ln w40"></div>
+                <div class="ln h"></div>
+                <div class="ln w90"></div><div class="ln w80"></div><div class="ln w60"></div>
+                <div class="ln w90"></div><div class="ln w40"></div>
               </div>
             </div>
             <div class="taskbar">
               <div class="tb-apps">
-                <i class="tb-start"></i><i class="tb-search"></i><i class="ic c1"></i><i class="ic c2"></i><i class="ic c3"></i><i class="ic c4"></i>
+                <i class="tb-start"></i><i class="tb-search"></i><i class="ic c1 on"></i><i class="ic c2"></i><i class="ic c3"></i><i class="ic c4"></i>
               </div>
-              <span class="tb-clock">10:42</span>
+              <span class="tb-clock"><b>10:42</b><b>01/12</b></span>
             </div>
             <div class="bulge" aria-hidden="true"></div>
             <div class="arrive" aria-hidden="true"></div>
             <div class="dim" aria-hidden="true"></div>
           </div>
         </div>
-        <div class="stand"></div>
+        <div class="stand"><i class="neck"></i><i class="foot"></i></div>
         <p class="mon-label">PC · Windows</p>
       </div>
 
       <!-- Mac-like screen -->
-      <div class="monitor" id="mac">
+      <div class="monitor mc" id="mac">
         <div class="bezel">
           <div class="display mac" id="mac-display">
-            <div class="wall mac-wall"></div>
-            <div class="menubar"><b>●</b><span>Finder</span><span data-i18n="demo.m1">File</span><span data-i18n="demo.m2">Edit</span><span data-i18n="demo.m3">View</span><span class="mb-right">10:42</span></div>
+            <div class="wall mac-wall"><i></i><i></i></div>
+            <div class="menubar"><b class="mb-dot"></b><span class="mb-app">Finder</span><span data-i18n="demo.m1">File</span><span data-i18n="demo.m2">Edit</span><span data-i18n="demo.m3">View</span><span class="mb-right"><i class="mb-wifi"></i><i class="mb-bat"></i>10:42</span></div>
             <div class="m-window" id="mac-window">
-              <div class="m-title"><i></i><i></i><i></i><span data-i18n="demo.photos">Photos</span></div>
-              <div class="m-grid"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+              <div class="m-side"><div class="m-lights"><i></i><i></i><i></i></div><b class="on"></b><b></b><b></b><b></b></div>
+              <div class="m-main">
+                <div class="m-title" data-i18n="demo.photos">Photos</div>
+                <div class="m-grid"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+              </div>
             </div>
             <div class="dock">
-              <i class="ic d1"></i><i class="ic d2"></i><i class="ic d3" id="mac-target"></i><i class="ic d4"></i><i class="ic d5"></i>
+              <i class="ic d1"></i><i class="ic d2"></i><i class="ic d3" id="mac-target"></i><i class="ic d4"></i><i class="ic d5"></i><span class="dock-sep"></span><i class="ic d6"></i>
             </div>
             <div class="bulge" aria-hidden="true"></div>
             <div class="arrive" aria-hidden="true"></div>
             <div class="dim" aria-hidden="true"></div>
           </div>
         </div>
-        <div class="stand"></div>
+        <div class="stand"><i class="neck"></i><i class="foot"></i></div>
         <p class="mon-label">Mac · macOS</p>
       </div>
 
@@ -138,13 +144,14 @@
 <!-- DIRECTIONS -->
 <section class="section" id="directions">
   <div class="wrap center">
-    <h2 class="reveal" data-i18n="dir.title">Mac and PC. PC and PC. Mac and Mac.</h2>
-    <p class="sub reveal" data-i18n="dir.sub">Traverse works between any computers on your network, whatever system they run. Up to four, one on each side of your screen.</p>
-    <div class="combos reveal">
-      <span class="combo glass">Windows <i>⇄</i> Mac</span>
-      <span class="combo glass">Windows <i>⇄</i> Windows</span>
-      <span class="combo glass">Mac <i>⇄</i> Mac</span>
+    <h2 class="reveal" data-i18n="dir.title">With all your computers.</h2>
+    <p class="sub reveal" data-i18n="dir.sub">Windows or Mac, in any direction. Install Traverse on each one and that's it.</p>
+    <div class="combos">
+      <div class="combo glass reveal"><div class="pairviz"><span class="mini w"><span class="scr"></span><span class="base"></span>Windows</span><span class="flow"><i></i></span><span class="mini m"><span class="scr"></span><span class="base"></span>Mac</span></div><h3 data-i18n="dir.c1">Windows ⇄ Mac</h3><p data-i18n="dir.c1p">Ctrl and Cmd swapped, shortcuts translated.</p></div>
+      <div class="combo glass reveal"><div class="pairviz"><span class="mini w"><span class="scr"></span><span class="base"></span>Windows</span><span class="flow"><i></i></span><span class="mini w"><span class="scr"></span><span class="base"></span>Windows</span></div><h3 data-i18n="dir.c2">Windows ⇄ Windows</h3><p data-i18n="dir.c2p">Your desktop and your laptop, one keyboard.</p></div>
+      <div class="combo glass reveal"><div class="pairviz"><span class="mini m"><span class="scr"></span><span class="base"></span>Mac</span><span class="flow"><i></i></span><span class="mini m"><span class="scr"></span><span class="base"></span>Mac</span></div><h3 data-i18n="dir.c3">Mac ⇄ Mac</h3><p data-i18n="dir.c3p">An iMac and a MacBook, one mouse.</p></div>
     </div>
+    <p class="four-note reveal" data-i18n="dir.four">Up to 4 computers, one on each side of your screen.</p>
   </div>
 </section>
 
@@ -213,6 +220,6 @@
   </div>
 </footer>
 
-<script src="app.js?v=2"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>
