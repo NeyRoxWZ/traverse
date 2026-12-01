@@ -852,6 +852,16 @@ pub fn system_language() -> String {
     .into()
 }
 
+/// Micro virtuel : sur Windows, VB-Cable (gratuit) ; on ne détecte que sa présence.
+pub fn mic_driver_installed() -> bool {
+    false
+}
+
+/// Pas de pilote fourni sur Windows : page de VB-Cable.
+pub fn install_mic_driver() {
+    open_url("https://vb-audio.com/Cable/");
+}
+
 /// Navigateurs dont une fenêtre tirée jusqu'au bord passe sur l'autre ordinateur.
 const BROWSERS: [&str; 7] = ["chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "arc"];
 
@@ -2217,7 +2227,10 @@ pub fn main() {
         match Net::start(&engine.cfg, |ev| run_on_main(move || {
             with_rt(|rt| rt.on_net(ev));
         })) {
-            Ok(n) => engine.net = Some(n),
+            Ok(n) => {
+                crate::audio::start(n.sender());
+                engine.net = Some(n)
+            }
             Err(e) => {
                 config::log(&format!("réseau impossible : {e}"));
                 // Lancé par une ancienne version qui nous a passé son socket : on se relance proprement.

@@ -218,6 +218,21 @@ pub struct Net {
     shared: Arc<Mutex<Shared>>,
 }
 
+impl Net {
+    /// Envoi utilisable depuis n'importe quel fil (son).
+    pub fn sender(&self) -> impl Fn(u64, Msg) + Send + Sync + 'static {
+        let sock = self.sock.try_clone().ok();
+        let shared = self.shared.clone();
+        move |id, msg| {
+            let Some(sock) = &sock else { return };
+            let enc = shared.lock().unwrap().encode_for(id, &msg);
+            if let Some((pkt, addr)) = enc {
+                let _ = sock.send_to(&pkt, addr);
+            }
+        }
+    }
+}
+
 fn beacon_for(cfg: &Config) -> Beacon {
     Beacon {
         id: cfg.id,
@@ -507,7 +522,7 @@ fn run(sock: UdpSocket, shared: Arc<Mutex<Shared>>, notify: impl Fn(NetEvent)) {
                         });
                     }
                     rx_count += 1;
-                    if rx_count == 1 || rx_count % 2000 == 0 {
+                    if (rx_count == 1 || rx_count % 2000 == 0) && !matches!(m, Msg::Audio { .. }) {
                         config::log(&format!("messages reçus : {rx_count} (dernier : {m:?})"));
                     }
                     let r = s.remotes.iter_mut().find(|r| r.beacon.id == id).unwrap();
@@ -533,7 +548,11 @@ fn run(sock: UdpSocket, shared: Arc<Mutex<Shared>>, notify: impl Fn(NetEvent)) {
                         r.last_seen = Instant::now();
                         r.last_data = Some(Instant::now());
                         r.addr = from;
-                        events.push(NetEvent::Msg(id, m));
+                        match m {
+                            // Le son ne passe pas par le fil principal.
+                            Msg::Audio { kind, ref data, .. } => crate::audio::on_audio(id, kind, data),
+                            m => events.push(NetEvent::Msg(id, m)),
+                        }
                     }
                 }
                 _ => {}

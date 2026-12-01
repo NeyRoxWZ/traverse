@@ -52,6 +52,12 @@ pub struct Config {
     pub never_sleep: bool,
     /// Recevoir aussi les versions expérimentales.
     pub beta: bool,
+    /// Son des autres ordinateurs dans ce casque : "follow" (celui que je pilote), "always", "never".
+    pub sound_in: String,
+    /// Les autres peuvent entendre le son de cet ordinateur.
+    pub sound_share: bool,
+    /// Mon micro sert sur l'ordinateur que je pilote (s'il a un micro virtuel).
+    pub mic_share: bool,
     /// Version lancée la dernière fois (pour dire "mis à jour").
     pub last_version: String,
     /// Dossier où arrivent les fichiers glissés depuis un autre ordinateur (vide = Téléchargements).
@@ -150,6 +156,9 @@ impl Config {
             last_version: String::new(),
             never_sleep: false,
             beta: false,
+            sound_in: "follow".into(),
+            sound_share: true,
+            mic_share: true,
         };
         let mut found = false;
         // Ancien format (un seul appareil) : pair= + edge=.
@@ -209,6 +218,9 @@ impl Config {
                     "last_version" => c.last_version = v.into(),
                     "never_sleep" => c.never_sleep = v == "1",
                     "beta" => c.beta = v == "1",
+                    "sound_in" if !v.is_empty() => c.sound_in = v.into(),
+                    "sound_share" => c.sound_share = v != "0",
+                    "mic_share" => c.mic_share = v != "0",
                     _ => {}
                 }
             }
@@ -230,7 +242,7 @@ impl Config {
     pub fn save(&self) {
         let _ = std::fs::create_dir_all(dir());
         let mut text = format!(
-            "id={}\nname={}\ncode={}\nhold={}\ntheme={}\npanic={}:{}\nenabled={}\nclipboard={}\nlock_sync={}\npeer_ip={}\nexclude={}\nblock_fullscreen={}\ndrop_files={}\ndrop_links={}\nshortcuts={}\nlang={}\nsetup={}\ndrop_dir={}\nlast_version={}\nnever_sleep={}\nbeta={}\n",
+            "id={}\nname={}\ncode={}\nhold={}\ntheme={}\npanic={}:{}\nenabled={}\nclipboard={}\nlock_sync={}\npeer_ip={}\nexclude={}\nblock_fullscreen={}\ndrop_files={}\ndrop_links={}\nshortcuts={}\nlang={}\nsetup={}\ndrop_dir={}\nlast_version={}\nnever_sleep={}\nbeta={}\nsound_in={}\nsound_share={}\nmic_share={}\n",
             self.id,
             self.name,
             self.code,
@@ -253,6 +265,9 @@ impl Config {
             self.last_version,
             self.never_sleep as u8,
             self.beta as u8,
+            self.sound_in,
+            self.sound_share as u8,
+            self.mic_share as u8,
         );
         for p in &self.peers {
             text.push_str(&format!("peer={}|{}|{}\n", p.edge.name(), p.code, p.name.replace(['|', '\n'], " ")));

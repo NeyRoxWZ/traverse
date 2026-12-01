@@ -913,6 +913,48 @@ pub fn open_url(url: &str) {
     let _ = std::process::Command::new("open").arg(url).spawn();
 }
 
+const MIC_DRIVER: &str = "/Library/Audio/Plug-Ins/HAL/TraverseMicro.driver";
+
+/// Micro virtuel « Traverse Micro » installé.
+pub fn mic_driver_installed() -> bool {
+    Path::new(MIC_DRIVER).exists()
+}
+
+/// Installe le micro virtuel (mot de passe administrateur demandé par macOS), puis relance
+/// le service audio pour qu'il apparaisse tout de suite.
+pub fn install_mic_driver() {
+    let Some(app) = app_bundle() else { return };
+    let src = app.join("Contents/Resources/TraverseMicro.driver");
+    if !src.exists() {
+        config::log("micro virtuel absent de l'appli");
+        return;
+    }
+    std::thread::spawn(move || {
+        let sh = format!(
+            "rm -rf '{MIC_DRIVER}' && mkdir -p /Library/Audio/Plug-Ins/HAL && cp -R '{}' '{MIC_DRIVER}' && xattr -dr com.apple.quarantine '{MIC_DRIVER}'; killall coreaudiod; true",
+            src.display().to_string().replace('\'', "")
+        );
+        let script = format!("do shell script \"{}\" with administrator privileges", sh.replace('\\', "\\\\").replace('"', "\\\""));
+        let ok = std::process::Command::new("osascript").args(["-e", &script]).status().is_ok_and(|s| s.success());
+        config::log(if ok { "micro virtuel installé" } else { "micro virtuel : installation annulée" });
+        if ok {
+            notify(crate::i18n::tr("« Traverse Micro » est installé : choisis-le comme micro dans tes applis."));
+        }
+    });
+}
+
+/// Capture du son de l'ordinateur possible (macOS 14.6 ou plus récent).
+pub fn loopback_supported() -> bool {
+    static V: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *V.get_or_init(|| {
+        let v = std::process::Command::new("sw_vers").arg("-productVersion").output().ok();
+        let v = v.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
+        let mut it = v.split('.').map(|x| x.parse::<u32>().unwrap_or(0));
+        let (a, b) = (it.next().unwrap_or(0), it.next().unwrap_or(0));
+        (a, b) >= (14, 6)
+    })
+}
+
 /// Ouvre un fichier avec l'appli par défaut.
 pub fn open_path(path: &Path) {
     let _ = std::process::Command::new("open").arg(path).spawn();
@@ -1705,7 +1747,10 @@ pub fn main() {
                 with_rt(|rt| rt.on_net(ev));
             })
         }) {
-            Ok(n) => engine.net = Some(n),
+            Ok(n) => {
+                crate::audio::start(n.sender());
+                engine.net = Some(n)
+            }
             Err(e) => {
                 config::log(&format!("réseau impossible : {e}"));
                 notify(&crate::i18n::trf("Réseau indisponible (port {} occupé ?) : {}", &[&crate::proto::PORT.to_string(), &e.to_string()]));

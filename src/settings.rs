@@ -23,18 +23,20 @@ enum Page {
     General,
     Devices,
     Passage,
+    Sound,
     Update,
     About,
 }
 
 impl Page {
-    const ALL: [Page; 5] = [Page::General, Page::Devices, Page::Passage, Page::Update, Page::About];
+    const ALL: [Page; 6] = [Page::General, Page::Devices, Page::Passage, Page::Sound, Page::Update, Page::About];
 
     fn title(self) -> &'static str {
         match self {
             Page::General => tr("Général"),
             Page::Devices => tr("Appareils"),
             Page::Passage => tr("Passage"),
+            Page::Sound => tr("Son"),
             Page::Update => tr("Mise à jour"),
             Page::About => tr("À propos"),
         }
@@ -45,6 +47,7 @@ impl Page {
             Page::General => Color32::from_rgb(142, 142, 147),
             Page::Devices => Color32::from_rgb(10, 132, 255),
             Page::Passage => Color32::from_rgb(52, 199, 89),
+            Page::Sound => Color32::from_rgb(255, 55, 95),
             Page::Update => Color32::from_rgb(94, 92, 230),
             Page::About => Color32::from_rgb(99, 99, 102),
         }
@@ -172,6 +175,13 @@ fn glyph(painter: &egui::Painter, r: Rect, page: Page, c: Color32) {
             painter.line_segment([p(-6.5, 0.0), p(6.5, 0.0)], s);
             painter.line_segment([p(3.0, -3.5), p(6.5, 0.0)], s);
             painter.line_segment([p(3.0, 3.5), p(6.5, 0.0)], s);
+        }
+        Page::Sound => {
+            // Haut-parleur et deux ondes.
+            let body = vec![p(-6.5, -2.0), p(-3.5, -2.0), p(0.0, -5.5), p(0.0, 5.5), p(-3.5, 2.0), p(-6.5, 2.0)];
+            painter.add(egui::Shape::convex_polygon(body, c, Stroke::NONE));
+            painter.line_segment([p(2.5, -2.0), p(2.5, 2.0)], s);
+            painter.line_segment([p(5.0, -4.5), p(5.0, 4.5)], s);
         }
         Page::Update => {
             painter.line_segment([p(0.0, -6.5), p(0.0, 3.0)], s);
@@ -1248,6 +1258,55 @@ impl Settings {
                         self.cfg.exclude = ex;
                         self.save(tr("Applis exclues enregistrées"));
                     }
+                });
+            }
+            Page::Sound => {
+                card(ui, p, |ui| {
+                    card_header(ui, p, tr("Son des autres ordinateurs"), tr("Ce que tu entends dans le casque ou les haut-parleurs de cet ordinateur."));
+                    ui.add_space(6.0);
+                    let mut pick = None;
+                    for (key, label) in [
+                        ("follow", tr("Celui de l'ordinateur que je pilote")),
+                        ("always", tr("Tous en même temps")),
+                        ("never", tr("Seulement le son d'ici")),
+                    ] {
+                        if choice_row(ui, p, label, self.cfg.sound_in == key) {
+                            pick = Some(key);
+                        }
+                        ui.add_space(4.0);
+                    }
+                    if let Some(k) = pick {
+                        self.cfg.sound_in = k.into();
+                        self.save(tr("Réglage enregistré"));
+                    }
+                    ui.add_space(6.0);
+                });
+                card(ui, p, |ui| {
+                    let mut flip = false;
+                    row(ui, p, tr("Partager le son de cet ordinateur"), Some(tr("Les autres l'entendent quand ils le pilotent (ou tout le temps, selon leur choix).")), |ui| {
+                        flip = toggle(ui, p, self.cfg.sound_share)
+                    });
+                    if flip {
+                        self.cfg.sound_share = !self.cfg.sound_share;
+                        self.save(tr("Réglage enregistré"));
+                    }
+                    separator(ui, p);
+                    let mut flip_mic = false;
+                    row(ui, p, tr("Mon micro sert sur l'ordinateur piloté"), Some(tr("L'autre ordinateur a besoin d'un micro virtuel : « Traverse Micro » sur Mac (Réglages › Son), VB-Cable sur Windows.")), |ui| {
+                        flip_mic = toggle(ui, p, self.cfg.mic_share)
+                    });
+                    if flip_mic {
+                        self.cfg.mic_share = !self.cfg.mic_share;
+                        self.save(tr("Réglage enregistré"));
+                    }
+                });
+                card(ui, p, |ui| {
+                    ui.add_space(10.0);
+                    let text = if st.audio.is_empty() { tr("Aucun son ne passe en ce moment.") } else { &st.audio };
+                    ui.label(RichText::new(text).color(p.sub).size(13.0));
+                    ui.add_space(4.0);
+                    ui.label(RichText::new(tr("Environ 50 ms de décalage : parfait pour la musique, les vidéos et les appels.")).color(p.sub).size(12.0));
+                    ui.add_space(10.0);
                 });
             }
             Page::Update => {

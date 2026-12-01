@@ -72,6 +72,11 @@ final class Model: ObservableObject {
     @Published var shortcuts = true
     @Published var neverSleep = false
     @Published var beta = false
+    @Published var soundIn = "follow"
+    @Published var soundShare = true
+    @Published var micShare = true
+    @Published var audioText = ""
+    @Published var micInstalled = false
     /// Version plus récente trouvée (vide = aucune).
     @Published var avail = ""
     /// Installation lancée : l'écran d'attente reste affiché pendant le redémarrage.
@@ -124,6 +129,9 @@ final class Model: ObservableObject {
         shortcuts = (values["shortcuts"] ?? "1") != "0"
         neverSleep = (values["never_sleep"] ?? "0") == "1"
         beta = (values["beta"] ?? "0") == "1"
+        soundIn = values["sound_in"] ?? "follow"
+        soundShare = (values["sound_share"] ?? "1") != "0"
+        micShare = (values["mic_share"] ?? "1") != "0"
         dropDir = values["drop_dir"] ?? ""
     }
 
@@ -145,8 +153,11 @@ final class Model: ObservableObject {
         values["shortcuts"] = shortcuts ? "1" : "0"
         values["never_sleep"] = neverSleep ? "1" : "0"
         values["beta"] = beta ? "1" : "0"
+        values["sound_in"] = soundIn
+        values["sound_share"] = soundShare ? "1" : "0"
+        values["mic_share"] = micShare ? "1" : "0"
         values["drop_dir"] = dropDir
-        let order = ["id", "name", "code", "pair", "edge", "hold", "theme", "panic", "enabled", "clipboard", "lock_sync", "peer_ip", "exclude", "block_fullscreen", "drop_files", "drop_links", "shortcuts", "drop_dir", "never_sleep", "beta"]
+        let order = ["id", "name", "code", "pair", "edge", "hold", "theme", "panic", "enabled", "clipboard", "lock_sync", "peer_ip", "exclude", "block_fullscreen", "drop_files", "drop_links", "shortcuts", "drop_dir", "never_sleep", "beta", "sound_in", "sound_share", "mic_share"]
         // Clés connues dans l'ordre, puis celles ajoutées par une version plus récente.
         let keys = order + values.keys.filter { !order.contains($0) }.sorted()
         let text = (keys.compactMap { k in values[k].map { "\(k)=\($0)" } } + peerLines).joined(separator: "\n") + "\n"
@@ -227,6 +238,8 @@ final class Model: ObservableObject {
                 if lang != parts[1] { lang = parts[1]; Translator.shared.setLang(parts[1]) }
             case "pairmsg": pairMsg = parts[1]
             case "avail": avail = parts[1]
+            case "audio": audioText = parts[1]
+            case "micdriver": micInstalled = parts[1] == "1"
             case "updating":
                 if parts[1] == "1" { installingSince = installingSince ?? Date() }
                 // Appli relancée (ou installation ratée) : fin de l'attente.
@@ -776,6 +789,7 @@ enum Page: String, CaseIterable, Identifiable {
     case general = "Général"
     case devices = "Appareils"
     case passage = "Passage"
+    case sound = "Son"
     case update = "Mise à jour"
     case about = "À propos"
 
@@ -786,6 +800,7 @@ enum Page: String, CaseIterable, Identifiable {
         case .general: return "gearshape.fill"
         case .devices: return "laptopcomputer.and.iphone"
         case .passage: return "arrow.right.to.line"
+        case .sound: return "speaker.wave.2.fill"
         case .update: return "arrow.down.circle.fill"
         case .about: return "info.circle.fill"
         }
@@ -796,6 +811,7 @@ enum Page: String, CaseIterable, Identifiable {
         case .general: return .gray
         case .devices: return .blue
         case .passage: return .green
+        case .sound: return .pink
         case .update: return .indigo
         case .about: return Color(white: 0.45)
         }
@@ -875,6 +891,7 @@ struct ContentView: View {
             case .general: general
             case .devices: devices
             case .passage: passage
+            case .sound: sound
             case .update: update
             case .about: about
             }
@@ -1123,6 +1140,48 @@ struct ContentView: View {
                     Text(T("Adresse IP de l'autre appareil"))
                     Text(m.localIP.isEmpty ? T("Facultatif, si les ordinateurs ne se trouvent pas tout seuls.") : T("Facultatif, si les ordinateurs ne se trouvent pas tout seuls. Cet ordinateur : {}", m.localIP))
                 }
+            }
+        }
+    }
+
+    var sound: some View {
+        Group {
+            Section {
+                Picker(selection: Binding(get: { m.soundIn }, set: { m.soundIn = $0; m.save(T("Réglage enregistré")) })) {
+                    Text(T("Celui de l'ordinateur que je pilote")).tag("follow")
+                    Text(T("Tous en même temps")).tag("always")
+                    Text(T("Seulement le son d'ici")).tag("never")
+                } label: {
+                    Text(T("Son des autres ordinateurs"))
+                    Text(T("Ce que tu entends dans le casque ou les haut-parleurs de cet ordinateur."))
+                }
+                .pickerStyle(.inline)
+            }
+            Section {
+                Toggle(isOn: Binding(get: { m.soundShare }, set: { m.soundShare = $0; m.save(T("Réglage enregistré")) })) {
+                    Text(T("Partager le son de cet ordinateur"))
+                    Text(T("Les autres l'entendent quand ils le pilotent (ou tout le temps, selon leur choix)."))
+                }
+                Toggle(isOn: Binding(get: { m.micShare }, set: { m.micShare = $0; m.save(T("Réglage enregistré")) })) {
+                    Text(T("Mon micro sert sur l'ordinateur piloté"))
+                    Text(T("L'autre ordinateur a besoin d'un micro virtuel : « Traverse Micro » sur Mac (Réglages › Son), VB-Cable sur Windows."))
+                }
+            }
+            Section {
+                LabeledContent {
+                    if m.micInstalled {
+                        Label(T("Installé"), systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                    } else {
+                        Button(T("Installer…")) { _ = control("install-mic") }
+                    }
+                } label: {
+                    Text(T("Micro virtuel « Traverse Micro »"))
+                    Text(T("Le micro de l'ordinateur qui te pilote arrive ici : choisis « Traverse Micro » comme micro dans Discord, Zoom, FaceTime…"))
+                }
+            }
+            Section {
+                Text(m.audioText.isEmpty ? T("Aucun son ne passe en ce moment.") : m.audioText).foregroundStyle(.secondary)
+                Text(T("Environ 50 ms de décalage : parfait pour la musique, les vidéos et les appels.")).font(.caption).foregroundStyle(.secondary)
             }
         }
     }

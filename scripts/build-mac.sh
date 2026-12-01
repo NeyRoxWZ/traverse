@@ -37,6 +37,17 @@ cp build/Traverse.icns "$APP/Contents/Resources/"; cp build/Traverse.icns "$HELP
 # Traductions (même fichier que l'appli Rust).
 cp i18n/strings.tsv "$HELPER/Contents/Resources/strings.tsv"
 
+# Micro virtuel « Traverse Micro » (pilote audio, installé à la demande depuis les réglages).
+DRV="$APP/Contents/Resources/TraverseMicro.driver"
+mkdir -p "$DRV/Contents/MacOS"
+cp mac-driver/Info.plist "$DRV/Contents/Info.plist"
+clang -O2 -bundle -arch arm64 -arch x86_64 -mmacosx-version-min=11.0 -Wno-format-extra-args \
+  -DkDriver_Name='"Traverse Micro"' -DkPlugIn_BundleID='"app.traverse.TraverseMicro"' -DkManufacturer_Name='"Traverse"' \
+  -DkHas_Driver_Name_Format=false -DkNumber_Of_Channels=2 -DkCanBeDefaultDevice=false -DkCanBeDefaultSystemDevice=false \
+  -DkPlugIn_Icon='""' mac-driver/BlackHole.c -framework CoreAudio -framework CoreFoundation -framework Accelerate \
+  -o "$DRV/Contents/MacOS/TraverseMicro"
+codesign --force --sign - "$DRV"
+
 # Certificat stable si présent dans le trousseau, sinon ad-hoc.
 ID=$(security find-identity -p codesigning 2>/dev/null | awk '/Traverse Self-Signed/ {print $2; exit}')
 codesign --force --deep -s "${ID:--}" -i app.traverse.Traverse "$APP"

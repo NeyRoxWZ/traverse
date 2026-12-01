@@ -402,9 +402,13 @@ impl Engine {
     /// Pendant qu'on pousse : dire à l'ordinateur d'en face où et à quel point (≈ 20 fois/s),
     /// puis "relâché" quand la poussée retombe à zéro.
     fn announce_approach(&mut self, b: &mut dyn Backend, now: f32) {
-        let p = self.pressure.progress();
-        let target = self.push_edge.and_then(|e| self.peer_at(e).map(|peer| (e, peer.id)));
+        let target = match self.mode {
+            // Retour : on prévient celui qui nous pilote, par notre bord de retour.
+            Mode::Receiving => self.controller.map(|id| (self.ret_edge(), id)),
+            _ => self.push_edge.and_then(|e| self.peer_at(e).map(|peer| (e, peer.id))),
+        };
         let Some((edge, id)) = target else { return };
+        let p = self.pressure.progress();
         let due = self.approach_sent.is_none_or(|(_, last_p, last_t)| (p - last_p).abs() > 0.04 || now - last_t > 0.15);
         if p > 0.0 && due {
             let screen = b.screen_at(self.anchor);
@@ -746,12 +750,25 @@ impl Engine {
                     self.anchor = pt;
                 }
                 if self.pressure.tick(now, dt, ok) {
+                    self.approach_sent = None;
                     self.leave_back(b);
-                } else if self.pressure.progress() > 0.0 {
-                    fx = Some((Fx::Push(self.pressure.progress()), self.ret_edge(), self.anchor));
+                } else {
+                    if self.pressure.progress() > 0.0 {
+                        fx = Some((Fx::Push(self.pressure.progress()), self.ret_edge(), self.anchor));
+                    }
+                    self.announce_approach(b, now);
                 }
             }
-            Mode::Sending => {}
+            Mode::Sending => {
+                // L'ordinateur piloté pousse pour nous rendre la souris : on montre où elle revient.
+                if let Some((edge, frac, p, t)) = self.approach {
+                    if now - t > 0.4 {
+                        self.approach = None;
+                    } else {
+                        fx = Some((Fx::Push(p * APPROACH_STRENGTH), edge, point_on_edge(edge, &self.home, frac, 0)));
+                    }
+                }
+            }
         }
 
         if let Some(a) = self.anim {
@@ -806,6 +823,7 @@ impl Engine {
         b.set_capture(false);
         self.mode = Mode::Idle;
         self.pressure.reset();
+        self.approach = None;
         let edge = self.send_edge;
         let f = frac.unwrap_or(self.depart_frac);
         b.warp(point_on_edge(edge, &self.home, f, ENTRY_INSET));
@@ -990,6 +1008,10 @@ impl Engine {
                     let local = self.peers.iter().find(|p| p.id == from).and_then(|p| p.edge).unwrap_or(edge.opposite());
                     self.approach = (progress > 0).then(|| (local, frac, progress as f32 / 255.0, self.now()));
                     self.tick_on(b);
+                } else if self.mode == Mode::Sending && self.target == Some(from) {
+                    // Il pousse pour revenir : la souris réapparaîtra sur notre bord de départ.
+                    self.approach = (progress > 0).then(|| (self.send_edge, frac, progress as f32 / 255.0, self.now()));
+                    self.tick_on(b);
                 }
             }
             _ if self.mode != Mode::Receiving || self.controller != Some(from) => {}
@@ -1020,7 +1042,7 @@ impl Engine {
             }
             // Traités par app::Runtime::on_net.
             Msg::Clipboard(_) | Msg::Lock | Msg::Sleep | Msg::Enabled(_) | Msg::OpenUrl(_) | Msg::Introduce { .. } | Msg::Shared(_) => {}
-            Msg::Ping | Msg::Forget { .. } => {}
+            Msg::Ping | Msg::Forget { .. } | Msg::AudioHello { .. } | Msg::Audio { .. } => {}
         }
     }
 }
@@ -1328,5 +1350,27 @@ mod tests {
         e.leave_back(&mut b);
         assert_eq!(e.mode(), Mode::Idle);
         assert_eq!(e.take_window().map(|(to, _)| to), Some(1), "renvoyée à celui qui pilotait");
+    }
+
+    #[test]
+    fn pushing_back_shows_the_return_on_the_controller() {
+        let mut cfg = Config::load();
+        cfg.hold = 0.2;
+        cfg.enabled = true;
+        cfg.block_fullscreen = false;
+        cfg.exclude.clear();
+        let mut e = Engine::new(cfg);
+        let mut b = Fake { cur: (999, 400), captured: false, window: None };
+        e.on_net(&mut b, NetEvent::Peers(vec![peer(2, Edge::Right)]));
+        push(&mut e, &mut b, 5);
+        assert_eq!(e.mode(), Mode::Sending);
+        // L'ordinateur piloté pousse vers nous : aperçu sur notre bord de départ (droite).
+        e.on_net(&mut b, NetEvent::Msg(2, Msg::Approach { edge: Edge::Left, frac: 0.3, progress: 180 }));
+        let (edge, frac, p, _) = e.approach.expect("aperçu du retour");
+        assert_eq!(edge, Edge::Right);
+        assert!((frac - 0.3).abs() < 1e-6 && p > 0.6);
+        // Il revient vraiment : plus d'aperçu.
+        e.on_net(&mut b, NetEvent::Msg(2, Msg::Leave { frac: 0.3 }));
+        assert!(e.approach.is_none());
     }
 }

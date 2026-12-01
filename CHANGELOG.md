@@ -2,6 +2,11 @@
 
 All notable changes to Traverse. Versions follow [semantic versioning](https://semver.org).
 
+## 0.6.12 (experimental)
+- **Shared sound.** New *Settings › Sound* page. In your headset you can hear: the computer you're controlling (default), all computers at once, or only this one. Each computer can also stop sharing its sound. About 50 ms of delay; nothing is sent when nobody listens. Mac: needs macOS 14.6 or later to share its own sound (asks for permission once).
+- **Microphone on the controlled computer.** Your headset microphone is sent to the computer you control, where apps (Discord, Zoom, FaceTime…) pick it as "Traverse Micro". Mac: install the "Traverse Micro" virtual microphone from *Settings › Sound* (asks for your password once). Windows: install the free VB-Cable.
+- **Return preview.** While you push from the controlled computer to come back, the edge of your main computer now bends where the cursor will reappear, like in the other direction.
+
 ## 0.6.11 (experimental)
 - **Move a browser window to the other computer.** Drag a Chrome, Safari, Edge, Brave, Arc, Opera, Vivaldi or Firefox window by its title bar against the edge: it closes here and its pages open in the other computer's default browser (every tab from a Mac, the visible tab from Windows).
 - **Move a document window (Mac).** Drag a Preview, Pages, Word, TextEdit… window against the edge: its file is sent and opens on the other computer.

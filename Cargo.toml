@@ -1,6 +1,6 @@
 [package]
 name = "traverse"
-version = "0.6.11"
+version = "0.6.12"
 edition = "2021"
 description = "Une souris + un clavier pour plusieurs ordinateurs"
 
@@ -10,6 +10,7 @@ getrandom = "0.4.3"
 sha2 = "0.11.2"
 tray-icon = "0.27.0"
 x25519-dalek = { version = "2", features = ["static_secrets"] }
+cpal = "0.18"
 
 [target.'cfg(windows)'.dependencies]
 png = "0.17"

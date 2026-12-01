@@ -345,6 +345,10 @@ impl<B: Backend> Runtime<B> {
                 self.after();
                 return;
             }
+            NetEvent::Msg(from, Msg::AudioHello { want_sound, mic_sink }) => {
+                crate::audio::on_hello(from, want_sound, mic_sink);
+                return;
+            }
             NetEvent::Msg(_, Msg::OpenUrl(url)) => {
                 if self.engine.cfg.enabled && self.engine.cfg.drop_links {
                     if let Some(u) = crate::proto::safe_url(&url) {
@@ -415,6 +419,18 @@ impl<B: Backend> Runtime<B> {
 
     /// Liste des ordinateurs vus, pour les réglages.
     pub fn refresh_devices(&mut self) {
+        // Son partagé : qui écoute qui (renouvelé à chaque passage, ~2,5 fois par seconde).
+        {
+            let cfg = &self.engine.cfg;
+            let peers: Vec<u64> = self.engine.peers().iter().map(|p| p.id).collect();
+            let names: Vec<(u64, String)> = self.engine.peers().iter().map(|p| (p.id, p.name.clone())).collect();
+            crate::audio::tick(cfg.enabled, crate::audio::Listen::parse(&cfg.sound_in), cfg.sound_share, cfg.mic_share, &peers, self.engine.target());
+            let text = crate::audio::status(&|id| names.iter().find(|(i, _)| *i == id).map(|(_, n)| n.clone()).unwrap_or_default());
+            let mut st = ctl::STATUS.lock().unwrap();
+            if st.audio != text {
+                st.audio = text;
+            }
+        }
         let Some(n) = &self.engine.net else { return };
         // Versions différentes : on le dit (une fois par ordinateur et par version).
         static WARNED: Mutex<Vec<(u64, u16)>> = Mutex::new(Vec::new());
@@ -769,6 +785,7 @@ impl<B: Backend> Runtime<B> {
             }
             "install-update" => install_update_in_background(),
             "screen-permission" => platform::request_screen_capture(),
+            "install-mic" => platform::install_mic_driver(),
             "open-settings" => platform::open_settings(),
             "quit" => platform::quit(),
             "uninstall" => platform::uninstall_self(),

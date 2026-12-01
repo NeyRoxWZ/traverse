@@ -135,12 +135,17 @@ pub enum Msg {
     /// "Je pousse vers toi" : bord de sortie de l'expéditeur, position le long du bord,
     /// avancement 0–255 (0 = j'ai relâché). Sert à montrer l'arrivée chez l'autre.
     Approach { edge: Edge, frac: f32, progress: u8 },
+    /// Son : « je veux entendre ton son » / « j'ai un micro virtuel pour ton micro ».
+    /// Renvoyé chaque seconde, il expire tout seul.
+    AudioHello { want_sound: bool, mic_sink: bool },
+    /// 5 ms de son (0) ou de micro (1), PCM 16 bits 48 kHz.
+    Audio { kind: u8, seq: u16, data: Vec<u8> },
 }
 
 impl Msg {
     /// Messages qu'on ne doit pas perdre : envoyés en double.
     pub fn critical(&self) -> bool {
-        !matches!(self, Msg::Motion { .. } | Msg::Ping)
+        !matches!(self, Msg::Motion { .. } | Msg::Ping | Msg::Audio { .. } | Msg::AudioHello { .. })
     }
 
     fn encode(&self, out: &mut Vec<u8>) {
@@ -200,6 +205,16 @@ impl Msg {
                 out.extend_from_slice(&frac.to_le_bytes());
                 out.push(progress);
             }
+            Msg::AudioHello { want_sound, mic_sink } => {
+                out.push(18);
+                out.push(want_sound as u8 | (mic_sink as u8) << 1);
+            }
+            Msg::Audio { kind, seq, ref data } => {
+                out.push(19);
+                out.push(kind);
+                out.extend_from_slice(&seq.to_le_bytes());
+                out.extend_from_slice(data);
+            }
             Msg::Forget { ref code } => {
                 out.push(15);
                 out.extend_from_slice(code.as_bytes());
@@ -237,6 +252,11 @@ impl Msg {
             16 => Msg::Shared(*r.first()?),
             17 => Msg::Approach { edge: edge_from_u8(*r.first()?)?, frac: f32_at(1)?.clamp(0.0, 1.0), progress: *r.get(5)? },
             15 => Msg::Forget { code: String::from_utf8(r.to_vec()).ok()? },
+            18 => {
+                let b = *r.first()?;
+                Msg::AudioHello { want_sound: b & 1 != 0, mic_sink: b & 2 != 0 }
+            }
+            19 => Msg::Audio { kind: *r.first()?, seq: i16_at(1)? as u16, data: r.get(3..)?.to_vec() },
             13 => {
                 let e = *r.first()?;
                 let edge = edge_from_u8(e & 0x7F)?;

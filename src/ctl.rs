@@ -38,6 +38,8 @@ pub struct Snapshot {
     pub avail: String,
     /// Installation d'une mise à jour en cours (Traverse va redémarrer).
     pub updating: bool,
+    /// État du son partagé (texte).
+    pub audio: String,
 }
 
 pub static STATUS: Mutex<Snapshot> = Mutex::new(Snapshot {
@@ -57,6 +59,7 @@ pub static STATUS: Mutex<Snapshot> = Mutex::new(Snapshot {
     xfers: Vec::new(),
     avail: String::new(),
     updating: false,
+    audio: String::new(),
 });
 
 impl Snapshot {
@@ -69,7 +72,13 @@ impl Snapshot {
             extra.push_str(&format!("peer={edge}|{code}|{}|{}\n", *online as u8, name.replace('\n', " ")));
         }
         extra.push_str(&format!("pairmsg={}\n", self.pair_msg.replace('\n', " ")));
-        extra.push_str(&format!("avail={}\nupdating={}\n", self.avail, self.updating as u8));
+        extra.push_str(&format!(
+            "avail={}\nupdating={}\naudio={}\nmicdriver={}\n",
+            self.avail,
+            self.updating as u8,
+            self.audio.replace('\n', " "),
+            crate::platform::mic_driver_installed() as u8
+        ));
         for (name, v, newer) in &self.outdated {
             extra.push_str(&format!("outdated={}|{v}|{}\n", *newer as u8, name.replace(['\n', '|'], " ")));
         }
@@ -110,6 +119,7 @@ impl Snapshot {
                 "dropdir" => out.drop_dir = v.into(),
                 "pairmsg" => out.pair_msg = v.into(),
                 "avail" => out.avail = v.into(),
+                "audio" => out.audio = v.into(),
                 "updating" => out.updating = v == "1",
                 "outdated" => {
                     let p: Vec<&str> = v.splitn(3, '|').collect();
