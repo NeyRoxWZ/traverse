@@ -57,12 +57,20 @@
     "faq.q5": "Les ordinateurs ne se voient pas.", "faq.a5": "Vérifie qu'ils sont sur le même réseau et que le pare-feu autorise Traverse (Windows le demande au premier lancement). Tu peux aussi taper l'adresse IP de l'autre dans Réglages › Appareils.",
     "faq.q6": "Et Linux ?", "faq.a6": "Pas pour l'instant : on ne publie que ce qu'on peut tester sur de vraies machines.",
     "foot.changes": "Nouveautés", "foot.security": "Sécurité", "foot.issues": "Signaler un bug",
+    "steps.title": "Prêt en une minute.",
+    "steps.s1": "Installe", "steps.s1p": "Sur chaque ordinateur, sur le même Wi-Fi.",
+    "steps.s2": "Connecte", "steps.s2p": "Clique sur Connecter, accepte sur l'autre. Aucun code à taper.",
+    "steps.s3": "Pousse", "steps.s3p": "Pousse le curseur contre le bord. C'est tout.",
+    "keys.title": "Tes raccourcis, traduits.", "keys.sub": "Garde les raccourcis que tu connais : Traverse les change en ceux de l'autre système.",
+    "keys.try": "Astuce : clique ici, puis appuie sur un raccourci de ton clavier.",
+    "dyn.rec": "Recommandé pour toi", "dyn.yours": "Ton raccourci",
     "dyn.dlMac": "Télécharger pour Mac", "dyn.dlWin": "Télécharger pour Windows",
   };
   const EN_DYN = {
     "demo.hint2": "You're on the Mac now. Push the other way to go back to the PC.",
     "demo.hintScroll": "Scroll: watch the cursor cross from one screen to the other.",
     "dyn.dlMac": "Download for Mac", "dyn.dlWin": "Download for Windows",
+    "dyn.rec": "Recommended for you", "dyn.yours": "Your shortcut",
   };
   const nodes = [...document.querySelectorAll("[data-i18n]")];
   const EN = Object.assign(Object.fromEntries(nodes.map(n => [n.dataset.i18n, n.innerHTML])), EN_DYN);
@@ -74,6 +82,7 @@
     document.getElementById("lang").textContent = lang === "fr" ? "EN" : "FR";
     applyOS();
     demo.refreshText();
+    if (window.__kb) window.__kb();
   };
   document.getElementById("lang").addEventListener("click", () => {
     lang = lang === "fr" ? "en" : "fr";
@@ -89,7 +98,12 @@
     const b = document.getElementById("hero-dl");
     if (os === "mac") { b.href = "https://github.com/NeyRoxWZ/traverse/releases/latest/download/Traverse-macos.dmg"; b.firstElementChild.textContent = t("dyn.dlMac"); }
     if (os === "win") { b.href = "https://github.com/NeyRoxWZ/traverse/releases/latest/download/Traverse-windows-x64.exe"; b.firstElementChild.textContent = t("dyn.dlWin"); }
-    if (os) document.getElementById(os === "mac" ? "dl-mac" : "dl-win").classList.add("mine");
+    if (os) {
+      const card = document.getElementById(os === "mac" ? "dl-mac" : "dl-win");
+      card.classList.add("mine");
+      const tag = card.querySelector(".rec") || card.appendChild(Object.assign(document.createElement("span"), { className: "rec" }));
+      tag.textContent = t("dyn.rec");
+    }
   }
 
   // Latest stable version.
@@ -124,7 +138,7 @@
   addEventListener("scroll", () => { if (nav.classList.contains("open")) setMenu(false); }, { passive: true });
 
   // Cascades: neighbours appear one after the other.
-  for (const group of document.querySelectorAll(".grid, .dl-cards, .faq, .combos")) {
+  for (const group of document.querySelectorAll(".grid, .dl-cards, .faq, .combos, .steps")) {
     [...group.children].forEach((el, i) => el.style.setProperty("--d", `${i * 0.08}s`));
   }
   // FAQ: answers open and close smoothly.
@@ -181,6 +195,96 @@
     }, { passive: true });
   }
 
+  // ------------------------------------------------------------------ steps: the line fills as you scroll
+  const stepsTrack = document.getElementById("steps-track");
+  const fillSteps = () => {
+    const r = stepsTrack.getBoundingClientRect();
+    const k = Math.min(1, Math.max(0, (innerHeight * 0.8 - r.top) / (r.height + innerHeight * 0.3)));
+    stepsTrack.style.setProperty("--fill", k.toFixed(3));
+  };
+  addEventListener("scroll", fillSteps, { passive: true });
+  fillSteps();
+
+  // ------------------------------------------------------------------ shortcut translator
+  (() => {
+    const SC = [
+      { fr: "Copier", en: "Copy", w: ["Ctrl", "C"], m: ["Cmd", "C"] },
+      { fr: "Coller", en: "Paste", w: ["Ctrl", "V"], m: ["Cmd", "V"] },
+      { fr: "Annuler", en: "Undo", w: ["Ctrl", "Z"], m: ["Cmd", "Z"] },
+      { fr: "Changer d'appli", en: "Switch apps", w: ["Alt", "Tab"], m: ["Cmd", "Tab"] },
+      { fr: "Fermer l'appli", en: "Quit app", w: ["Alt", "F4"], m: ["Cmd", "Q"] },
+      { fr: "Capture d'écran", en: "Screenshot", w: ["Win", "Shift", "S"], m: ["Cmd", "Shift", "4"] },
+      { fr: "Tout sélectionner", en: "Select all", w: ["Ctrl", "A"], m: ["Cmd", "A"] },
+      { fr: "Enregistrer", en: "Save", w: ["Ctrl", "S"], m: ["Cmd", "S"] },
+    ];
+    const kb = document.getElementById("kb"), A = document.getElementById("kb-a"), B = document.getElementById("kb-b");
+    const label = document.getElementById("kb-label"), chips = document.getElementById("kb-chips");
+    const from = document.getElementById("kb-from"), to = document.getElementById("kb-to");
+    let dir = "w2m", cur = 0, custom = null, auto = true;
+    const cap = k => {
+      const shift = lang === "fr" ? "maj" : "shift";
+      const map = { Cmd: ["⌘", "cmd"], Shift: ["⇧", shift], Ctrl: ["ctrl", ""], Alt: ["alt", ""], Win: ["win", ""], Tab: ["⇥", "tab"] };
+      const [main, sub] = map[k] || [k, ""];
+      return `<kbd class="${main.length > 2 ? "wide" : ""}">${main}${sub ? `<small>${sub}</small>` : ""}</kbd>`;
+    };
+    const row = (el, keys, delay) => {
+      el.innerHTML = keys.map((k, i) => (i ? '<span class="plus">+</span>' : "") + cap(k)).join("");
+      el.querySelectorAll("kbd").forEach((k, i) => k.style.setProperty("--k", `${delay + i * 0.07}s`));
+    };
+    function render() {
+      const s = custom || SC[cur];
+      const [a, b] = dir === "w2m" ? [s.w, s.m] : [s.m, s.w];
+      from.textContent = dir === "w2m" ? "Windows" : "Mac";
+      to.textContent = dir === "w2m" ? "Mac" : "Windows";
+      row(A, a, 0);
+      row(B, b, 0.28);
+      label.textContent = custom ? t("dyn.yours") : s[lang];
+      chips.innerHTML = SC.map((x, i) => `<button type="button" class="${!custom && i === cur ? "on" : ""}" data-i="${i}">${x[lang]}</button>`).join("");
+      kb.querySelectorAll(".kb-dir button").forEach(b2 => b2.classList.toggle("on", b2.dataset.dir === dir));
+    }
+    window.__kb = render;
+    chips.addEventListener("click", e => {
+      const b = e.target.closest("button");
+      if (!b) return;
+      auto = false; custom = null; cur = +b.dataset.i; render();
+    });
+    kb.querySelectorAll(".kb-dir button").forEach(b => b.addEventListener("click", () => { auto = false; dir = b.dataset.dir; render(); }));
+    // Press a real shortcut while the panel has focus.
+    kb.addEventListener("pointerdown", () => kb.focus());
+    kb.addEventListener("focus", () => kb.classList.add("listening"));
+    kb.addEventListener("blur", () => kb.classList.remove("listening"));
+    kb.addEventListener("keydown", e => {
+      if (!(e.ctrlKey || e.metaKey || e.altKey)) return;
+      const k = e.code.startsWith("Key") ? e.code.slice(3) : e.code.startsWith("Digit") ? e.code.slice(5) : e.code === "F4" ? "F4" : e.code === "Tab" ? "Tab" : null;
+      if (!k) return;
+      e.preventDefault();
+      auto = false;
+      const mac = e.metaKey;
+      dir = mac ? "m2w" : "w2m";
+      const mods = mac ? ["Cmd"] : [e.ctrlKey ? "Ctrl" : "Alt"];
+      if (e.shiftKey) mods.push("Shift");
+      const pressed = [...mods, k];
+      const i = SC.findIndex(s => (mac ? s.m : s.w).join() === pressed.join());
+      if (i >= 0) { custom = null; cur = i; }
+      else {
+        const other = mac ? ["Ctrl", ...(e.shiftKey ? ["Shift"] : []), k] : [e.ctrlKey ? "Cmd" : "Alt", ...(e.shiftKey ? ["Shift"] : []), k];
+        custom = mac ? { m: pressed, w: other } : { w: pressed, m: other };
+      }
+      render();
+      A.querySelectorAll("kbd").forEach(x => x.classList.add("press"));
+    });
+    // Plays by itself while visible, until you touch it.
+    let visible = false;
+    new IntersectionObserver(es => { visible = es[0].isIntersecting; }, { threshold: 0.4 }).observe(kb);
+    setInterval(() => {
+      if (!auto || !visible || document.hidden) return;
+      cur = (cur + 1) % SC.length;
+      if (cur === 0) dir = dir === "w2m" ? "m2w" : "w2m";
+      render();
+    }, 2600);
+    render();
+  })();
+
   // ------------------------------------------------------------------ the demo
   const demo = (() => {
     const sec = document.getElementById("demo");
@@ -231,7 +335,11 @@
       active = a;
       D.pc.classList.toggle("active", a === "pc");
       D.mac.classList.toggle("active", a === "mac");
-      who.textContent = NAME[a];
+      if (who.textContent !== NAME[a]) {
+        who.textContent = NAME[a];
+        const chip = who.closest(".chip");
+        chip.classList.remove("pop"); void chip.offsetWidth; chip.classList.add("pop");
+      }
       refreshText();
     }
     function refreshText() {
@@ -352,6 +460,7 @@
         const entry = edgePoint("mac", frac, 7);
         const tr = rel(target), goal = { x: tr.l + tr.w * 0.55, y: tr.t + tr.h * 0.5 };
         pos = lerp(entry, goal, ease(seg(p, 0.64, 0.86)));
+        if (!wasMac && navigator.vibrate && navigator.userActivation && navigator.userActivation.hasBeenActive) navigator.vibrate(12);
         if (!wasMac && !reduce) {
           ripple.style.left = `${entry.x}px`; ripple.style.top = `${entry.y}px`;
           ripple.classList.remove("go"); void ripple.offsetWidth; ripple.classList.add("go");

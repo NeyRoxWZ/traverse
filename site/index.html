@@ -12,7 +12,7 @@
 <meta property="og:type" content="website">
 <link rel="icon" type="image/png" href="favicon.png">
 <link rel="apple-touch-icon" href="icon.png">
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
 
@@ -155,6 +155,19 @@
   </div>
 </section>
 
+<!-- STEPS -->
+<section class="section" id="steps">
+  <div class="wrap center">
+    <h2 class="reveal" data-i18n="steps.title">Ready in a minute.</h2>
+    <div class="steps" id="steps-track">
+      <span class="track" aria-hidden="true"><i></i></span>
+      <div class="step glass reveal"><span class="num">1</span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11"/><path d="m7.5 10.5 4.5 4.5 4.5-4.5"/><path d="M5 19.5h14"/></svg><h3 data-i18n="steps.s1">Install</h3><p data-i18n="steps.s1p">On each computer, on the same Wi-Fi.</p></div>
+      <div class="step glass reveal"><span class="num">2</span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg><h3 data-i18n="steps.s2">Connect</h3><p data-i18n="steps.s2p">Click Connect, accept on the other one. No code to type.</p></div>
+      <div class="step glass reveal"><span class="num">3</span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 3.5v17"/><path d="M5 5l9 4-3.6 1.4L9 14z"/></svg><h3 data-i18n="steps.s3">Push</h3><p data-i18n="steps.s3p">Push the cursor against the edge. That's it.</p></div>
+    </div>
+  </div>
+</section>
+
 <!-- FEATURES -->
 <section class="section" id="features">
   <div class="wrap">
@@ -166,6 +179,25 @@
       <article class="card glass reveal"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 3.5v17"/><path d="M5 5l9 4-3.6 1.4L9 14z"/></svg><h3 data-i18n="feat.push">Never by accident</h3><p data-i18n="feat.pushp">It only crosses when you push for a moment. Never during a fullscreen game.</p></article>
       <article class="card glass reveal"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9.5" rx="2.5"/><path d="M8.5 11V8a3.5 3.5 0 0 1 7 0v3"/></svg><h3 data-i18n="feat.lock">Private and encrypted</h3><p data-i18n="feat.lockp">Everything stays on your network. No account, no server, no tracking.</p></article>
       <article class="card glass reveal"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg><h3 data-i18n="feat.pair">Pair in one click</h3><p data-i18n="feat.pairp">Computers find each other. Click Connect, accept on the other one.</p></article>
+    </div>
+  </div>
+</section>
+
+<!-- SHORTCUTS -->
+<section class="section" id="keys">
+  <div class="wrap center">
+    <h2 class="reveal" data-i18n="keys.title">Your shortcuts, translated.</h2>
+    <p class="sub reveal" data-i18n="keys.sub">Keep the shortcuts you know. Traverse turns them into the other system's ones.</p>
+    <div class="kb glass reveal" id="kb" tabindex="0" aria-label="Shortcut translator">
+      <div class="kb-dir" role="group"><button type="button" class="on" data-dir="w2m">Windows → Mac</button><button type="button" data-dir="m2w">Mac → Windows</button></div>
+      <div class="kb-show">
+        <div class="kb-side"><span class="kb-os" id="kb-from">Windows</span><div class="keys" id="kb-a"></div></div>
+        <svg class="kb-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15"/><path d="m14 7 5 5-5 5"/></svg>
+        <div class="kb-side"><span class="kb-os" id="kb-to">Mac</span><div class="keys" id="kb-b"></div></div>
+      </div>
+      <p class="kb-label" id="kb-label"></p>
+      <div class="kb-chips" id="kb-chips"></div>
+      <p class="kb-try" data-i18n="keys.try">Tip: click here, then press a shortcut on your keyboard.</p>
     </div>
   </div>
 </section>
@@ -208,6 +240,7 @@
 </main>
 
 <footer class="foot">
+  <div class="wordmark" aria-hidden="true">Traverse</div>
   <div class="wrap foot-in glass">
     <a class="brand" href="#top"><img src="logo.png" alt="" width="22" height="22"><span>Traverse</span></a>
     <nav>
@@ -220,6 +253,6 @@
   </div>
 </footer>
 
-<script src="app.js?v=4"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>
