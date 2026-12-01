@@ -15,5 +15,11 @@
     <key>NSHighResolutionCapable</key><true/>
     <key>NSLocalNetworkUsageDescription</key>
     <string>Traverse trouve ton autre ordinateur sur le réseau local pour partager la souris et le clavier.</string>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>Quand tu fais passer une fenêtre de navigateur ou de document sur l'autre ordinateur, Traverse lit ses onglets ou son fichier pour les rouvrir là-bas.</string>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Traverse envoie le son de ton micro à l'ordinateur que tu pilotes, si tu l'as activé dans les réglages Son.</string>
+    <key>NSAudioCaptureUsageDescription</key>
+    <string>Traverse envoie le son de ce Mac à ton casque branché sur l'autre ordinateur, si tu l'as activé dans les réglages Son.</string>
 </dict>
 </plist>

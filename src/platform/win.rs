@@ -852,6 +852,64 @@ pub fn system_language() -> String {
     .into()
 }
 
+/// Navigateurs dont une fenêtre tirée jusqu'au bord passe sur l'autre ordinateur.
+const BROWSERS: [&str; 7] = ["chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "arc"];
+
+/// Ouvre un fichier avec l'appli par défaut.
+pub fn open_path(path: &Path) {
+    let _ = std::process::Command::new("rundll32").arg("url.dll,FileProtocolHandler").arg(path).spawn();
+}
+
+/// Touches (codes HID) tapées hors de toute session (fil de travail).
+fn tap_keys(keys: &[(u16, bool)]) {
+    let inputs: Vec<INPUT> = keys
+        .iter()
+        .filter_map(|&(hid, down)| {
+            let scan = keymap::win_from_hid(hid)?;
+            let mut flags = KEYEVENTF_SCANCODE;
+            if scan & 0xFF00 == 0xE000 {
+                flags |= KEYEVENTF_EXTENDEDKEY;
+            }
+            if !down {
+                flags |= KEYEVENTF_KEYUP;
+            }
+            let mut i: INPUT = unsafe { zeroed() };
+            i.r#type = INPUT_KEYBOARD;
+            i.Anonymous.ki = KEYBDINPUT { wVk: 0, wScan: scan & 0xFF, dwFlags: flags, time: 0, dwExtraInfo: 0 };
+            Some(i)
+        })
+        .collect();
+    unsafe { SendInput(inputs.len() as u32, inputs.as_ptr(), size_of::<INPUT>() as i32) };
+}
+
+/// Fenêtre de navigateur tirée jusqu'au bord : on copie l'adresse de l'onglet affiché
+/// (Ctrl+L, Ctrl+C), on rend le presse-papier tel qu'il était, puis on ferme la fenêtre.
+pub fn handoff_window(w: crate::engine::WindowGrab, done: impl FnOnce(crate::engine::Handoff) + Send + 'static) {
+    std::thread::spawn(move || unsafe {
+        let hwnd = w.token as HWND;
+        std::thread::sleep(std::time::Duration::from_millis(150));
+        SetForegroundWindow(hwnd);
+        std::thread::sleep(std::time::Duration::from_millis(80));
+        let old = clip::text();
+        const CTRL: u16 = 0xE0;
+        tap_keys(&[(CTRL, true), (0x0F, true), (0x0F, false), (CTRL, false)]); // Ctrl+L
+        std::thread::sleep(std::time::Duration::from_millis(90));
+        tap_keys(&[(CTRL, true), (0x06, true), (0x06, false), (CTRL, false)]); // Ctrl+C
+        std::thread::sleep(std::time::Duration::from_millis(220));
+        let url = clip::text().unwrap_or_default().trim().to_string();
+        if let Some(o) = old {
+            clip::set_text(&o);
+        }
+        tap_keys(&[(0x29, true), (0x29, false)]); // Échap : quitte la barre d'adresse
+        if crate::proto::safe_url(&url).is_none() {
+            config::log(&format!("fenêtre de {} : adresse introuvable", w.app));
+            return;
+        }
+        PostMessageW(hwnd, WM_CLOSE, 0, 0);
+        done(crate::engine::Handoff { urls: vec![url], files: Vec::new() });
+    });
+}
+
 /// Ouvre un lien dans le navigateur par défaut.
 pub fn open_url(url: &str) {
     let _ = std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).spawn();
@@ -1085,7 +1143,15 @@ impl Backend for Win {
             let mut clip: RECT = zeroed();
             GetClipCursor(&mut clip);
             let v = virtual_rect();
-            clip.left <= v.left && clip.top <= v.top && clip.right >= v.right && clip.bottom >= v.bottom
+            if clip.left <= v.left && clip.top <= v.top && clip.right >= v.right && clip.bottom >= v.bottom {
+                return true;
+            }
+            // Fenêtre déplacée par sa barre de titre : Windows limite le curseur à l'écran
+            // pendant le déplacement. Ce n'est pas un jeu qui bloque la souris.
+            let m = monitor_rect(self.cursor());
+            let (cw, ch) = ((clip.right - clip.left) as i64, (clip.bottom - clip.top) as i64);
+            let (mw, mh) = ((m.right - m.left) as i64, (m.bottom - m.top) as i64);
+            left_button_down() && cw * ch * 10 >= mw * mh * 8
         }
     }
 
@@ -1178,6 +1244,36 @@ impl Backend for Win {
             return None;
         }
         dnd::take_recent_url()
+    }
+
+    fn window_drag(&mut self) -> Option<crate::engine::WindowGrab> {
+        if !left_button_down() {
+            return None;
+        }
+        let app = self.foreground_app().into_iter().next()?;
+        if !BROWSERS.contains(&app.as_str()) {
+            return None;
+        }
+        unsafe {
+            let hwnd = GetForegroundWindow();
+            let mut r: RECT = zeroed();
+            if hwnd.is_null() || GetWindowRect(hwnd, &mut r) == 0 {
+                return None;
+            }
+            let (x, y) = self.cursor();
+            // Le curseur tient la barre de titre / les onglets (haut de la fenêtre).
+            let band = 90 * GetDpiForWindow(hwnd).max(96) as i32 / 96;
+            if x < r.left - 4 || x > r.right + 4 || y < r.top - 4 || y > r.top + band {
+                return None;
+            }
+            Some(crate::engine::WindowGrab { token: hwnd as u64, app, x: x as f64, y: y as f64 })
+        }
+    }
+
+    fn end_window_drag(&mut self) {
+        // Échap termine le déplacement en cours (la fenêtre reprend sa place, puis se ferme).
+        self.inject_key(0x29, true);
+        self.inject_key(0x29, false);
     }
 
     fn cancel_drag(&mut self) {

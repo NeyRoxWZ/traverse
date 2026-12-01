@@ -2,6 +2,12 @@
 
 All notable changes to Traverse. Versions follow [semantic versioning](https://semver.org).
 
+## 0.6.11 (experimental)
+- **Move a browser window to the other computer.** Drag a Chrome, Safari, Edge, Brave, Arc, Opera, Vivaldi or Firefox window by its title bar against the edge: it closes here and its pages open in the other computer's default browser (every tab from a Mac, the visible tab from Windows).
+- **Move a document window (Mac).** Drag a Preview, Pages, Word, TextEdit… window against the edge: its file is sent and opens on the other computer.
+- **Files, links and windows now also travel back** from the controlled computer to the one you're using (before, only the other way worked).
+- Fixed (Windows): pushing against the edge while moving a window did nothing, not even the animation.
+
 ## 0.6.10 (experimental)
 - **New Windows installer.** Opening the downloaded file now shows a proper Traverse installer: choose whether it starts with Windows and whether to add a desktop shortcut, watch the progress, then **Open Traverse**. (`--silent` still installs without a window.)
 - **Nicer Mac disk image.** The .dmg opens on a clean window that shows where to drag Traverse.

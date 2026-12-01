@@ -193,9 +193,16 @@ impl<B: Backend> Runtime<B> {
     /// À appeler après chaque évènement : répercute l'état dans le menu et les réglages.
     pub fn after(&mut self) {
         BUSY.store(self.engine.mode() != Mode::Idle, Ordering::Relaxed);
-        let dropped = self.engine.take_drop();
-        if !dropped.is_empty() {
-            self.send_dropped(dropped);
+        if let Some((to, files)) = self.engine.take_drop() {
+            self.send_dropped(to, files, false);
+        }
+        if let Some((to, w)) = self.engine.take_window() {
+            // Lecture des onglets / du document hors du fil principal, puis envoi.
+            platform::handoff_window(w, move |h| {
+                platform::run_on_main(move || {
+                    platform::with_rt(|rt| rt.deliver_handoff(to, h));
+                })
+            });
         }
         if let Some((mut text, connected)) = self.engine.take_status() {
             let first_outdated = ctl::STATUS.lock().unwrap().outdated.first().cloned();
@@ -568,6 +575,15 @@ impl<B: Backend> Runtime<B> {
                     config::log(&format!("presse-papier reçu ({what})"));
                 });
             }
+            Incoming::Opened(paths) => {
+                if !self.engine.cfg.enabled || !self.engine.cfg.drop_files {
+                    return;
+                }
+                config::log(&format!("{} document(s) reçu(s), ouverture", paths.len()));
+                for p in paths.iter().filter(|p| p.is_file()) {
+                    platform::open_path(p);
+                }
+            }
             Incoming::Dropped(paths) => {
                 if !self.engine.cfg.enabled || !self.engine.cfg.drop_files {
                     config::log("fichiers glissés refusés (désactivé dans les réglages)");
@@ -652,23 +668,35 @@ impl<B: Backend> Runtime<B> {
             if let Some(t) = self.engine.net.as_ref().and_then(|n| n.bulk_target(id)) {
                 config::log(&format!("envoi de {} élément(s) à {name}", paths.len()));
                 platform::notify(&crate::i18n::trf("Envoi de {} élément(s) à {}…", &[&paths.len().to_string(), &name]));
-                bulk::send_drop(t, paths.clone());
+                bulk::send_drop(t, paths.clone(), false);
             }
         }
     }
 
     /// Fichiers glissés jusqu'au bord : envoyés à l'autre appareil.
-    pub fn send_dropped(&mut self, paths: Vec<std::path::PathBuf>) {
+    pub fn send_dropped(&mut self, to: u64, paths: Vec<std::path::PathBuf>, open: bool) {
         if paths.is_empty() {
             return;
         }
-        let to = self.engine.target();
-        match to.and_then(|id| self.engine.net.as_ref().and_then(|n| n.bulk_target(id))) {
+        match self.engine.net.as_ref().and_then(|n| n.bulk_target(to)) {
             Some(t) => {
                 config::log(&format!("glisser-déposer : {} élément(s)", paths.len()));
-                bulk::send_drop(t, paths);
+                bulk::send_drop(t, paths, open);
             }
             None => config::log("glisser-déposer : pas d'appareil connecté"),
+        }
+    }
+
+    /// Fenêtre fermée ici : ses pages et documents s'ouvrent sur l'autre ordinateur.
+    pub fn deliver_handoff(&mut self, to: u64, h: crate::engine::Handoff) {
+        config::log(&format!("fenêtre passée : {} page(s), {} document(s)", h.urls.len(), h.files.len()));
+        if let Some(n) = self.engine.net.as_ref() {
+            for u in h.urls.iter().filter(|u| crate::proto::safe_url(u).is_some()).take(30) {
+                n.send_to(to, Msg::OpenUrl(u.clone()));
+            }
+        }
+        if !h.files.is_empty() {
+            self.send_dropped(to, h.files, true);
         }
     }
 

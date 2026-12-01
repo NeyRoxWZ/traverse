@@ -159,6 +159,8 @@ pub enum Clip {
 pub enum Purpose {
     Clipboard,
     Drop,
+    /// Comme Drop, puis ouvert à l'arrivée (fenêtre de document passée d'un écran à l'autre).
+    Open,
 }
 
 /// Ce qui arrive de l'autre appareil.
@@ -166,6 +168,8 @@ pub enum Incoming {
     Clip(Clip),
     /// Fichiers glissés depuis l'autre ordinateur, enregistrés dans Téléchargements.
     Dropped(Vec<PathBuf>),
+    /// Document dont la fenêtre est passée sur cet écran : à ouvrir.
+    Opened(Vec<PathBuf>),
 }
 
 const HELLO: u8 = 1;
@@ -284,7 +288,11 @@ fn send_files(w: &mut Writer, paths: &[PathBuf], purpose: Purpose, max: Option<u
     if let Some(id) = xfer {
         xfer_update(id, |x| x.total = total);
     }
-    let mut head = vec![(purpose == Purpose::Drop) as u8];
+    let mut head = vec![match purpose {
+        Purpose::Clipboard => 0u8,
+        Purpose::Drop => 1,
+        Purpose::Open => 2,
+    }];
     head.extend_from_slice(&total.to_le_bytes());
     w.frame(FILES, &head)?;
     let mut buf = vec![0u8; CHUNK_SIZE];
@@ -355,14 +363,14 @@ pub fn send_clip(target: Target, clip: Clip) {
 }
 
 /// Envoie des fichiers glissés vers l'autre appareil (en arrière-plan).
-pub fn send_drop(target: Target, paths: Vec<PathBuf>) {
+pub fn send_drop(target: Target, paths: Vec<PathBuf>, open: bool) {
     std::thread::Builder::new()
         .name("bulk-drop".into())
         .spawn(move || {
             let id = xfer_start(true, label_for(&paths), paths.len(), 0);
             let r = (|| -> std::io::Result<()> {
                 let mut w = Writer::connect(target)?;
-                send_files(&mut w, &paths, Purpose::Drop, None, Some(id))?;
+                send_files(&mut w, &paths, if open { Purpose::Open } else { Purpose::Drop }, None, Some(id))?;
                 w.finish()
             })();
             xfer_end(id, r.is_ok(), None);
@@ -540,11 +548,15 @@ fn handle_inner(
             TEXT => deliver(Incoming::Clip(Clip::Text(String::from_utf8_lossy(data).into_owned()))),
             IMAGE => deliver(Incoming::Clip(Clip::Image(data.to_vec()))),
             FILES => {
-                let purpose = if data.first() == Some(&1) { Purpose::Drop } else { Purpose::Clipboard };
-                let dest = if purpose == Purpose::Drop { downloads_dir() } else { clipboard_dir() };
+                let purpose = match data.first() {
+                    Some(&1) => Purpose::Drop,
+                    Some(&2) => Purpose::Open,
+                    _ => Purpose::Clipboard,
+                };
+                let dest = if purpose == Purpose::Clipboard { clipboard_dir() } else { downloads_dir() };
                 std::fs::create_dir_all(&dest).map_err(|e| e.to_string())?;
                 let total = data.get(1..9).map(|b| u64::from_le_bytes(b.try_into().unwrap())).unwrap_or(0);
-                let xfer = (purpose == Purpose::Drop).then(|| xfer_start(false, String::new(), 0, total));
+                let xfer = (purpose != Purpose::Clipboard).then(|| xfer_start(false, String::new(), 0, total));
                 *current = xfer;
                 rx = Some(Receive { dest, purpose, tops: Vec::new(), file: None, xfer });
             }
@@ -596,6 +608,7 @@ fn handle_inner(
                         deliver(match r.purpose {
                             Purpose::Clipboard => Incoming::Clip(Clip::Files(paths)),
                             Purpose::Drop => Incoming::Dropped(paths),
+                            Purpose::Open => Incoming::Opened(paths),
                         });
                     }
                 }

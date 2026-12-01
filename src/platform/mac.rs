@@ -913,6 +913,101 @@ pub fn open_url(url: &str) {
     let _ = std::process::Command::new("open").arg(url).spawn();
 }
 
+/// Ouvre un fichier avec l'appli par défaut.
+pub fn open_path(path: &Path) {
+    let _ = std::process::Command::new("open").arg(path).spawn();
+}
+
+/// AppleScript, texte en sortie (vide si erreur).
+fn osa(script: &str) -> String {
+    std::process::Command::new("osascript")
+        .args(["-e", script])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_default()
+}
+
+/// file:///chemin%20encodé → chemin.
+fn file_url_to_path(u: &str) -> Option<PathBuf> {
+    let rest = u.trim().strip_prefix("file://")?;
+    let bytes = rest.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let Ok(b) = u8::from_str_radix(std::str::from_utf8(&bytes[i + 1..i + 3]).ok()?, 16) {
+                out.push(b);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    Some(PathBuf::from(String::from_utf8(out).ok()?))
+}
+
+/// Fenêtre tirée jusqu'au bord : on lit ses onglets (navigateur) ou son document,
+/// on la ferme, et `done` reçoit ce qu'il faut rouvrir de l'autre côté.
+pub fn handoff_window(w: crate::engine::WindowGrab, done: impl FnOnce(crate::engine::Handoff) + Send + 'static) {
+    std::thread::spawn(move || {
+        let pid = w.token;
+        // Le curseur tenait bien la barre de titre de la fenêtre de devant ?
+        let geo = osa(&format!(
+            "tell application \"System Events\" to tell (first process whose unix id is {pid}) to get {{position, size}} of front window"
+        ));
+        let n: Vec<f64> = geo.split(',').filter_map(|s| s.trim().parse().ok()).collect();
+        if n.len() != 4 || w.x < n[0] - 4.0 || w.x > n[0] + n[2] + 4.0 || w.y < n[1] - 4.0 || w.y > n[1] + 90.0 {
+            config::log("fenêtre : le curseur ne tenait pas sa barre de titre, rien à faire");
+            return;
+        }
+        let mut h = crate::engine::Handoff::default();
+        let bid = w.app.as_str();
+        let chromium = [
+            "com.google.Chrome",
+            "com.google.Chrome.beta",
+            "com.microsoft.edgemac",
+            "com.brave.Browser",
+            "company.thebrowser.Browser",
+            "com.vivaldi.Vivaldi",
+            "com.operasoftware.Opera",
+            "org.chromium.Chromium",
+        ];
+        if chromium.contains(&bid) || bid == "com.apple.Safari" {
+            let urls = osa(&format!(
+                "tell application id \"{bid}\"\nset AppleScript's text item delimiters to linefeed\nset u to (URL of every tab of front window) as text\nclose front window\nreturn u\nend tell"
+            ));
+            h.urls = urls.lines().map(|l| l.trim().to_string()).filter(|l| crate::proto::safe_url(l).is_some()).collect();
+        } else if bid == "org.mozilla.firefox" {
+            // Firefox n'expose pas ses onglets : on copie l'adresse de l'onglet affiché.
+            let url = osa(
+                "set old to \"\"\ntry\nset old to the clipboard as text\nend try\ntell application id \"org.mozilla.firefox\" to activate\ntell application \"System Events\"\nkeystroke \"l\" using command down\ndelay 0.1\nkeystroke \"c\" using command down\nend tell\ndelay 0.25\nset u to the clipboard as text\nset the clipboard to old\ntell application \"System Events\" to keystroke \"w\" using {command down, shift down}\nreturn u",
+            );
+            if crate::proto::safe_url(&url).is_some() {
+                h.urls.push(url);
+            }
+        } else {
+            // Appli à documents : le fichier de la fenêtre part, et s'ouvre de l'autre côté.
+            let doc = osa(&format!(
+                "tell application \"System Events\" to tell (first process whose unix id is {pid}) to get value of attribute \"AXDocument\" of front window"
+            ));
+            if let Some(p) = file_url_to_path(&doc).filter(|p| p.is_file()) {
+                h.files.push(p);
+                osa(&format!(
+                    "tell application \"System Events\" to tell (first process whose unix id is {pid}) to click (first button of front window whose subrole is \"AXCloseButton\")"
+                ));
+            }
+        }
+        if h.urls.is_empty() && h.files.is_empty() {
+            config::log(&format!("fenêtre de {bid} : rien à transmettre"));
+            return;
+        }
+        done(h);
+    });
+}
+
 /// Montre un fichier dans le Finder.
 /// Ouvre la petite fenêtre de progression des transferts (aide SwiftUI, instance à part).
 pub fn show_transfers() {
@@ -1117,6 +1212,39 @@ impl Backend for Mac {
             }
             None
         })
+    }
+
+    fn window_drag(&mut self) -> Option<crate::engine::WindowGrab> {
+        let left_down = unsafe { CGEventSourceButtonState(0, 0) };
+        if !left_down || drag_change_count() != self.drag_mark {
+            return None;
+        }
+        let (bid, pid) = objc2::rc::autoreleasepool(|_| unsafe {
+            let ws: *mut AnyObject = msg_send![class!(NSWorkspace), sharedWorkspace];
+            let app: *mut AnyObject = msg_send![ws, frontmostApplication];
+            if app.is_null() {
+                return (None, 0);
+            }
+            let bid: *mut AnyObject = msg_send![app, bundleIdentifier];
+            let pid: i32 = msg_send![app, processIdentifier];
+            (nsstring_to(bid), pid)
+        });
+        let bid = bid?;
+        // Finder et Traverse : on ne ferme rien.
+        if pid <= 0 || bid == "com.apple.finder" || bid.starts_with("app.traverse") {
+            return None;
+        }
+        let (x, y) = self.cursor();
+        Some(crate::engine::WindowGrab { token: pid as u64, app: bid, x: x as f64, y: y as f64 })
+    }
+
+    fn end_window_drag(&mut self) {
+        // Lâche la fenêtre là où elle est (le bouton physique reste enfoncé chez l'autre).
+        let (x, y) = self.cursor();
+        unsafe {
+            let ev = CGEventCreateMouseEvent(null_mut(), 2, CGPoint { x: x as f64, y: y as f64 }, 0);
+            Self::post(ev);
+        }
     }
 
     fn cancel_drag(&mut self) {

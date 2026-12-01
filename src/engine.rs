@@ -25,6 +25,26 @@ pub struct Rect {
 }
 
 /// Ce que chaque système doit savoir faire.
+/// Fenêtre tirée jusqu'au bord : appli et où était le curseur (coordonnées écran).
+#[derive(Clone, Debug)]
+pub struct WindowGrab {
+    /// Fenêtre (Windows) ou processus (Mac).
+    pub token: u64,
+    /// Appli : identifiant (Mac) ou nom de l'exe (Windows).
+    pub app: String,
+    #[allow(dead_code)] // lu sur Mac seulement
+    pub x: f64,
+    #[allow(dead_code)]
+    pub y: f64,
+}
+
+/// Ce que la fenêtre transporte : pages web à rouvrir, documents à ouvrir.
+#[derive(Clone, Debug, Default)]
+pub struct Handoff {
+    pub urls: Vec<String>,
+    pub files: Vec<std::path::PathBuf>,
+}
+
 pub trait Backend {
     fn cursor(&self) -> (i32, i32);
     fn warp(&mut self, p: (i32, i32));
@@ -54,6 +74,13 @@ pub trait Backend {
     }
     /// Annule le glisser-déposer local (les fichiers partent sur l'autre machine).
     fn cancel_drag(&mut self) {}
+    /// Une fenêtre est-elle tirée par sa barre de titre (bouton gauche enfoncé, pas de
+    /// glisser-déposer) ? Vérification rapide : le travail se fait ensuite hors du fil principal.
+    fn window_drag(&mut self) -> Option<WindowGrab> {
+        None
+    }
+    /// Termine le déplacement de fenêtre local (elle va être fermée ici, rouverte là-bas).
+    fn end_window_drag(&mut self) {}
     /// Caractère tapé par cette touche (sans modificateur) sur la disposition du clavier local.
     fn char_of(&self, hid: u16) -> Option<char> {
         crate::keymap::us_char(hid)
@@ -134,7 +161,8 @@ pub struct Engine {
     panic: bool,
     status_dirty: bool,
     /// Fichiers glissés jusqu'au bord, à envoyer (récupérés par app::Runtime).
-    pending_drop: Vec<std::path::PathBuf>,
+    pending_drop: Option<(u64, Vec<std::path::PathBuf>)>,
+    pending_window: Option<(u64, WindowGrab)>,
     /// Raccourcis traduits : modificateurs enfoncés chez l'autre, accord en cours,
     /// Win/Cmd appuyée seule (pour Win → Spotlight).
     remote_mods: Vec<u16>,
@@ -215,7 +243,8 @@ impl Engine {
             mods: 0,
             panic: false,
             status_dirty: true,
-            pending_drop: Vec::new(),
+            pending_drop: None,
+            pending_window: None,
             remote_mods: Vec::new(),
             chord: None,
             gui_tap: false,
@@ -233,8 +262,14 @@ impl Engine {
         self.clock.elapsed().as_secs_f32()
     }
 
-    pub fn take_drop(&mut self) -> Vec<std::path::PathBuf> {
-        std::mem::take(&mut self.pending_drop)
+    /// Fichiers glissés à envoyer : (destinataire, chemins).
+    pub fn take_drop(&mut self) -> Option<(u64, Vec<std::path::PathBuf>)> {
+        self.pending_drop.take()
+    }
+
+    /// Fenêtre passée d'un écran à l'autre : (destinataire, fenêtre).
+    pub fn take_window(&mut self) -> Option<(u64, WindowGrab)> {
+        self.pending_window.take()
     }
 
     pub fn mode(&self) -> Mode {
@@ -749,18 +784,8 @@ impl Engine {
         self.chord = None;
         self.gui_tap = false;
         self.pressure.reset();
-        // Fichiers ou lien glissés jusqu'ici : ils partent avec la souris.
-        let files = if self.cfg.drop_files { b.dragged_files() } else { Vec::new() };
-        if !files.is_empty() {
-            b.cancel_drag();
-            self.pending_drop = files;
-        } else if self.cfg.drop_links {
-            if let Some(url) = b.dragged_url().filter(|u| crate::proto::safe_url(u).is_some()) {
-                b.cancel_drag();
-                config::log("lien glissé vers l'autre machine");
-                self.send(Msg::OpenUrl(url));
-            }
-        }
+        // Fichiers, lien ou fenêtre glissés jusqu'ici : ils partent avec la souris.
+        self.carry_drag(b, target);
         self.mode = Mode::Sending;
         b.set_capture(true);
         self.send(Msg::Enter { edge, frac: self.depart_frac });
@@ -790,8 +815,38 @@ impl Engine {
         config::log("retour sur cette machine");
     }
 
+    /// Ce qui est tenu à la souris au moment du passage part vers `to` : fichiers glissés,
+    /// lien glissé, ou fenêtre tirée par sa barre de titre (navigateur, document).
+    fn carry_drag(&mut self, b: &mut dyn Backend, to: u64) {
+        let files = if self.cfg.drop_files { b.dragged_files() } else { Vec::new() };
+        if !files.is_empty() {
+            b.cancel_drag();
+            self.pending_drop = Some((to, files));
+            return;
+        }
+        if !self.cfg.drop_links {
+            return;
+        }
+        if let Some(url) = b.dragged_url().filter(|u| crate::proto::safe_url(u).is_some()) {
+            b.cancel_drag();
+            config::log("lien glissé vers l'autre machine");
+            if let Some(n) = &self.net {
+                n.send_to(to, Msg::OpenUrl(url));
+            }
+            return;
+        }
+        if let Some(w) = b.window_drag() {
+            config::log(&format!("fenêtre tirée vers l'autre machine ({})", w.app));
+            b.end_window_drag();
+            self.pending_window = Some((to, w));
+        }
+    }
+
     /// Receiving : on a poussé assez fort sur le bord de retour.
     fn leave_back(&mut self, b: &mut dyn Backend) {
+        if let Some(to) = self.controller {
+            self.carry_drag(b, to);
+        }
         let r = b.screen_at(self.anchor);
         let f = frac_along(self.ret_edge(), &r, self.anchor);
         self.send(Msg::Leave { frac: f });
@@ -979,6 +1034,7 @@ mod tests {
     struct Fake {
         cur: (i32, i32),
         captured: bool,
+        window: Option<WindowGrab>,
     }
 
     impl Backend for Fake {
@@ -1015,6 +1071,9 @@ mod tests {
         fn show_fx(&mut self, _: Option<(Fx, Edge, (i32, i32))>) {}
         fn set_ticking(&mut self, _: bool) {}
         fn set_panic_hotkey(&mut self, _: bool, _: u8, _: u16) {}
+        fn window_drag(&mut self) -> Option<WindowGrab> {
+            self.window.take()
+        }
     }
 
     fn peer(id: u64, edge: Edge) -> PeerInfo {
@@ -1039,7 +1098,7 @@ mod tests {
         cfg.block_fullscreen = false;
         cfg.exclude.clear();
         let mut e = Engine::new(cfg);
-        let mut b = Fake { cur: (999, 400), captured: false };
+        let mut b = Fake { cur: (999, 400), captured: false, window: None };
         e.on_net(&mut b, NetEvent::Peers(vec![peer(1, Edge::Left), peer(2, Edge::Right)]));
 
         push(&mut e, &mut b, 5);
@@ -1073,7 +1132,7 @@ mod tests {
     #[test]
     fn only_the_controller_drives_us() {
         let mut e = Engine::new(Config::load());
-        let mut b = Fake { cur: (500, 400), captured: false };
+        let mut b = Fake { cur: (500, 400), captured: false, window: None };
         e.on_net(&mut b, NetEvent::Peers(vec![peer(1, Edge::Left), peer(2, Edge::Right)]));
         e.on_net(&mut b, NetEvent::Msg(1, Msg::Enter { edge: Edge::Right, frac: 0.5 }));
         assert_eq!(e.mode(), Mode::Receiving);
@@ -1089,7 +1148,7 @@ mod tests {
     #[test]
     fn repeated_enter_does_not_move_cursor() {
         let mut e = Engine::new(Config::load());
-        let mut b = Fake { cur: (500, 400), captured: false };
+        let mut b = Fake { cur: (500, 400), captured: false, window: None };
         e.on_net(&mut b, NetEvent::Peers(vec![peer(1, Edge::Left)]));
         e.on_net(&mut b, NetEvent::Msg(1, Msg::Enter { edge: Edge::Right, frac: 0.5 }));
         b.cur = (700, 300);
@@ -1109,7 +1168,7 @@ mod tests {
         let mut cfg = Config::load();
         cfg.translate_shortcuts = true;
         let mut e = Engine::new(cfg);
-        let mut b = Fake { cur: (500, 400), captured: false };
+        let mut b = Fake { cur: (500, 400), captured: false, window: None };
         let other = if Os::current() == Os::Mac { Os::Windows } else { Os::Mac };
         e.on_net(&mut b, NetEvent::Peers(vec![PeerInfo { id: 7, name: "x".into(), os: other, edge: Some(Edge::Right), version: 2, code: None, same_code: false }]));
         e.mode = Mode::Sending;
@@ -1160,7 +1219,7 @@ mod tests {
     fn silent_session_ends_cleanly_but_old_peers_are_spared() {
         for (version, should_end) in [(2u16, true), (1, false)] {
             let mut e = Engine::new(Config::load());
-            let mut b = Fake { cur: (500, 400), captured: true };
+            let mut b = Fake { cur: (500, 400), captured: true, window: None };
             let mut p = peer(7, Edge::Right);
             p.version = version;
             e.on_net(&mut b, NetEvent::Peers(vec![p]));
@@ -1182,7 +1241,7 @@ mod tests {
     #[test]
     fn side_change_applies_while_controlled() {
         let mut e = Engine::new(Config::load());
-        let mut b = Fake { cur: (500, 400), captured: false };
+        let mut b = Fake { cur: (500, 400), captured: false, window: None };
         e.on_net(&mut b, NetEvent::Peers(vec![peer(1, Edge::Left)]));
         e.on_net(&mut b, NetEvent::Msg(1, Msg::Enter { edge: Edge::Right, frac: 0.5 }));
         assert_eq!(e.ret_edge(), Edge::Left);
@@ -1195,7 +1254,7 @@ mod tests {
     #[test]
     fn arrival_preview_shows_then_clears() {
         let mut e = Engine::new(Config::load());
-        let mut b = Fake { cur: (500, 400), captured: false };
+        let mut b = Fake { cur: (500, 400), captured: false, window: None };
         e.on_net(&mut b, NetEvent::Peers(vec![peer(1, Edge::Left)]));
         // Il pousse vers nous : aperçu sur NOTRE bord gauche (là où il est réglé).
         e.on_net(&mut b, NetEvent::Msg(1, Msg::Approach { edge: Edge::Right, frac: 0.5, progress: 200 }));
@@ -1223,7 +1282,7 @@ mod tests {
         cfg.block_fullscreen = false;
         cfg.exclude.clear();
         let mut e = Engine::new(cfg);
-        let mut b = Fake { cur: (999, 400), captured: false };
+        let mut b = Fake { cur: (999, 400), captured: false, window: None };
         e.on_net(&mut b, NetEvent::Peers(vec![peer(2, Edge::Right)]));
         for _ in 0..5 {
             e.on_local_motion(&mut b, 5, 0);
@@ -1231,5 +1290,43 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
         assert!(e.approach_sent.is_some_and(|(id, p, _)| id == 2 && p > 0.0), "annonce envoyée à l'ordinateur de droite");
+    }
+
+    fn grab() -> WindowGrab {
+        WindowGrab { token: 7, app: "com.google.Chrome".into(), x: 10.0, y: 10.0 }
+    }
+
+    #[test]
+    fn dragged_window_goes_with_the_cursor() {
+        let mut cfg = Config::load();
+        cfg.hold = 0.2;
+        cfg.enabled = true;
+        cfg.drop_links = true;
+        cfg.drop_files = true;
+        cfg.block_fullscreen = false;
+        cfg.exclude.clear();
+        let mut e = Engine::new(cfg);
+        let mut b = Fake { cur: (999, 400), captured: false, window: Some(grab()) };
+        e.on_net(&mut b, NetEvent::Peers(vec![peer(2, Edge::Right)]));
+        push(&mut e, &mut b, 5);
+        assert_eq!(e.mode(), Mode::Sending);
+        let (to, w) = e.take_window().expect("fenêtre emportée");
+        assert_eq!((to, w.token), (2, 7));
+    }
+
+    #[test]
+    fn window_dragged_back_goes_to_the_controller() {
+        let mut cfg = Config::load();
+        cfg.drop_links = true;
+        cfg.drop_files = true;
+        let mut e = Engine::new(cfg);
+        let mut b = Fake { cur: (500, 400), captured: false, window: None };
+        e.on_net(&mut b, NetEvent::Peers(vec![peer(1, Edge::Left)]));
+        e.on_net(&mut b, NetEvent::Msg(1, Msg::Enter { edge: Edge::Right, frac: 0.5 }));
+        assert_eq!(e.mode(), Mode::Receiving);
+        b.window = Some(grab());
+        e.leave_back(&mut b);
+        assert_eq!(e.mode(), Mode::Idle);
+        assert_eq!(e.take_window().map(|(to, _)| to), Some(1), "renvoyée à celui qui pilotait");
     }
 }
