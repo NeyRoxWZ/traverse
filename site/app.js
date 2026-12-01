@@ -96,14 +96,11 @@
   const os = mobile ? "" : /Mac/i.test(ua) ? "mac" : /Win/i.test(ua) ? "win" : "";
   function applyOS() {
     const b = document.getElementById("hero-dl");
-    if (os === "mac") { b.href = "https://github.com/NeyRoxWZ/traverse/releases/latest/download/Traverse-macos.dmg"; b.firstElementChild.textContent = t("dyn.dlMac"); }
-    if (os === "win") { b.href = "https://github.com/NeyRoxWZ/traverse/releases/latest/download/Traverse-windows-x64.exe"; b.firstElementChild.textContent = t("dyn.dlWin"); }
-    if (os) {
-      const card = document.getElementById(os === "mac" ? "dl-mac" : "dl-win");
-      card.classList.add("mine");
-      const tag = card.querySelector(".rec") || card.appendChild(Object.assign(document.createElement("span"), { className: "rec" }));
-      tag.textContent = t("dyn.rec");
-    }
+    if (os === "mac") { b.href = "https://github.com/NeyRoxWZ/traverse/releases/latest/download/Traverse-macos.dmg"; b.querySelector("span").textContent = t("dyn.dlMac"); }
+    if (os === "win") { b.href = "https://github.com/NeyRoxWZ/traverse/releases/latest/download/Traverse-windows-x64.exe"; b.querySelector("span").textContent = t("dyn.dlWin"); }
+    if (os) document.getElementById(os === "mac" ? "dl-mac" : "dl-win").classList.add("mine");
+    // The hero button gets this system's logo in front of its text.
+    if (os && !b.querySelector(".os-logo")) b.insertAdjacentHTML("afterbegin", document.querySelector(os === "mac" ? "#dl-mac .os-logo" : "#dl-win .os-logo").outerHTML);
   }
 
   // Latest stable version.
