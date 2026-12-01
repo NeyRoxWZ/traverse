@@ -46,9 +46,20 @@ codesign --force --deep -s "${ID:--}" -i app.traverse.Traverse "$APP"
   && shasum -a 256 Traverse-macos-arm64.zip > Traverse-macos-arm64.zip.sha256)
 
 # Image disque pour une première installation : glisser Traverse dans Applications.
-DMG_SRC=build/dmg; rm -rf "$DMG_SRC"; mkdir -p "$DMG_SRC"
-cp -R "$APP" "$DMG_SRC/"; ln -s /Applications "$DMG_SRC/Applications"
-hdiutil create -quiet -volname "Traverse" -srcfolder "$DMG_SRC" -ov -format UDZO dist/Traverse-macos.dmg
+# Fenêtre soignée (fond, icônes placées) avec dmgbuild ; sinon image disque simple.
+mkdir -p build
+if swiftc -O scripts/dmg-background.swift -o build/dmg-background 2>/dev/null \
+  && build/dmg-background build/dmg-bg.png 1 && build/dmg-background build/dmg-bg@2x.png 2 \
+  && tiffutil -cathidpicheck build/dmg-bg.png build/dmg-bg@2x.png -out build/dmg-bg.tiff >/dev/null 2>&1 \
+  && python3 -c "import dmgbuild" 2>/dev/null; then
+  rm -f dist/Traverse-macos.dmg
+  python3 -m dmgbuild -s scripts/dmg-settings.py -D app="$APP" -D bg=build/dmg-bg.tiff "Traverse" dist/Traverse-macos.dmg
+else
+  echo "dmgbuild absent (python3 -m pip install --user dmgbuild) : image disque simple."
+  DMG_SRC=build/dmg; rm -rf "$DMG_SRC"; mkdir -p "$DMG_SRC"
+  cp -R "$APP" "$DMG_SRC/"; ln -s /Applications "$DMG_SRC/Applications"
+  hdiutil create -quiet -volname "Traverse" -srcfolder "$DMG_SRC" -ov -format UDZO dist/Traverse-macos.dmg
+fi
 
 pkill -x traverse 2>/dev/null || true
 rm -rf /Applications/Traverse.app

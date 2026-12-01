@@ -1899,3 +1899,232 @@ pub fn run() {
         config::log(&format!("réglages : {e}"));
     }
 }
+
+// ---------------------------------------------------------------- installation (Windows)
+
+pub const INSTALL_TITLE: &str = "Installer Traverse";
+const INSTALL_SIZE: [f32; 2] = [460.0, 560.0];
+
+pub type InstallFn = Arc<dyn Fn(bool, bool) -> Result<(), String> + Send + Sync>;
+pub type LaunchFn = Arc<dyn Fn() + Send + Sync>;
+
+struct Installer {
+    step: u8, // 0 choix, 1 installation, 2 terminé, 3 erreur
+    autostart: bool,
+    desktop: bool,
+    started: Instant,
+    shown: Instant,
+    result: Arc<Mutex<Option<Result<(), String>>>>,
+    logo: Option<egui::TextureHandle>,
+    title_styled: bool,
+    install: InstallFn,
+    launch: LaunchFn,
+}
+
+/// Fenêtre d'installation : options, progression, puis « Ouvrir Traverse ».
+pub fn run_installer(install: InstallFn, launch: LaunchFn) {
+    let cfg = Config::load();
+    crate::i18n::set_lang(&cfg.lang);
+    let icon = egui::IconData { rgba: APP_ICON_64.to_vec(), width: 64, height: 64 };
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title(INSTALL_TITLE)
+            .with_inner_size(INSTALL_SIZE)
+            .with_decorations(false)
+            .with_resizable(false)
+            .with_maximize_button(false)
+            .with_icon(Arc::new(icon)),
+        centered: true,
+        ..Default::default()
+    };
+    let _ = eframe::run_native(
+        "Traverse installation",
+        options,
+        Box::new(move |cc| {
+            setup_fonts(&cc.egui_ctx);
+            Ok(Box::new(Installer {
+                step: 0,
+                autostart: true,
+                desktop: true,
+                started: Instant::now(),
+                shown: Instant::now(),
+                result: Arc::new(Mutex::new(None)),
+                logo: None,
+                title_styled: false,
+                install,
+                launch,
+            }))
+        }),
+    );
+}
+
+fn ease_out(t: f32) -> f32 {
+    1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(3)
+}
+
+impl eframe::App for Installer {
+    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        let dark = ctx.system_theme() != Some(egui::Theme::Light);
+        let p = pal(dark);
+        apply_style(&ctx, &p);
+        if !self.title_styled {
+            self.title_styled = style_window(INSTALL_TITLE, dark, p.bg, p.text);
+        }
+        if self.logo.is_none() {
+            self.logo = logo_texture(&ctx);
+        }
+        ctx.request_repaint_after(Duration::from_millis(16));
+        let t = ctx.input(|i| i.time) as f32;
+
+        // Fin de l'installation : on laisse la barre finir sa course.
+        if self.step == 1 {
+            let done = self.result.lock().unwrap().clone();
+            match done {
+                Some(Err(e)) => {
+                    self.step = 3;
+                    config::log(&format!("installation impossible : {e}"));
+                }
+                Some(Ok(())) if self.started.elapsed() > Duration::from_millis(1900) => {
+                    self.step = 2;
+                    self.shown = Instant::now();
+                }
+                _ => {}
+            }
+        }
+
+        egui::Panel::top("titlebar")
+            .exact_size(TITLE_H)
+            .resizable(false)
+            .show_separator_line(false)
+            .frame(Frame::NONE)
+            .show(ui, |ui| title_bar_with(ui, &p, false, INSTALL_TITLE));
+        egui::CentralPanel::default()
+            .frame(Frame::default().fill(p.bg).inner_margin(Margin { left: 32, right: 32, top: 6, bottom: 26 }))
+            .show(ui, |ui| {
+                // Logo qui flotte doucement, apparition en fondu.
+                let appear = ease_out(self.shown.elapsed().as_secs_f32() / 0.6);
+                ui.add_space(14.0 + (1.0 - appear) * 10.0);
+                let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 96.0), Sense::hover());
+                if let Some(logo) = &self.logo {
+                    let float = (t * 1.6).sin() * 3.0;
+                    let img = Rect::from_center_size(r.center() + Vec2::new(0.0, float), Vec2::splat(92.0));
+                    ui.painter().image(logo.id(), img, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE.gamma_multiply(appear));
+                }
+                ui.add_space(10.0);
+                ui.vertical_centered(|ui| {
+                    ui.label(RichText::new("Traverse").family(semibold()).size(26.0).color(p.text));
+                    ui.label(RichText::new(crate::i18n::trf("Version {}", &[env!("CARGO_PKG_VERSION")])).color(p.sub).size(12.5));
+                });
+                ui.add_space(18.0);
+
+                match self.step {
+                    0 => {
+                        ui.vertical_centered(|ui| {
+                            ui.label(RichText::new(tr("Une souris et un clavier pour tous tes ordinateurs.")).color(p.sub).size(14.0));
+                        });
+                        ui.add_space(18.0);
+                        card(ui, &p, |ui| {
+                            let mut a = false;
+                            row(ui, &p, tr("Démarrer avec Windows"), Some(tr("Traverse se lance tout seul à l'ouverture de session.")), |ui| a = toggle(ui, &p, self.autostart));
+                            if a {
+                                self.autostart = !self.autostart;
+                            }
+                            separator(ui, &p);
+                            let mut d = false;
+                            row(ui, &p, tr("Raccourci sur le Bureau"), None, |ui| d = toggle(ui, &p, self.desktop));
+                            if d {
+                                self.desktop = !self.desktop;
+                            }
+                        });
+                        ui.with_layout(Layout::bottom_up(Align::Center), |ui| {
+                            let (r, resp) = ui.allocate_exact_size(Vec2::new(120.0, 26.0), Sense::click());
+                            ui.painter().text(r.center(), Align2::CENTER_CENTER, tr("Annuler"), FontId::proportional(13.0), if resp.hovered() { p.text } else { p.sub });
+                            if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                            }
+                            ui.add_space(6.0);
+                            if wide_button(ui, &p, tr("Installer")) {
+                                self.step = 1;
+                                self.started = Instant::now();
+                                let (install, result) = (self.install.clone(), self.result.clone());
+                                let (a, d) = (self.autostart, self.desktop);
+                                std::thread::spawn(move || {
+                                    let r = install(a, d);
+                                    *result.lock().unwrap() = Some(r);
+                                });
+                            }
+                        });
+                    }
+                    1 => {
+                        ui.add_space(26.0);
+                        let k = ease_out(self.started.elapsed().as_secs_f32() / 1.9);
+                        let finished = self.result.lock().unwrap().is_some();
+                        let frac = if finished { k } else { k.min(0.92) };
+                        let text = if frac < 0.4 {
+                            tr("Copie de Traverse…")
+                        } else if frac < 0.8 {
+                            tr("Création des raccourcis…")
+                        } else {
+                            tr("Presque fini…")
+                        };
+                        ui.vertical_centered(|ui| ui.label(RichText::new(text).color(p.text).size(14.5)));
+                        ui.add_space(14.0);
+                        let w = ui.available_width();
+                        let (bar, _) = ui.allocate_exact_size(Vec2::new(w, 8.0), Sense::hover());
+                        ui.painter().rect_filled(bar, 4.0, p.ctrl);
+                        let fill = Rect::from_min_size(bar.min, Vec2::new((bar.width() * frac).max(8.0), bar.height()));
+                        ui.painter().rect_filled(fill, 4.0, p.accent);
+                        // Reflet qui glisse sur la barre.
+                        let x = fill.left() + (t * 0.9).fract() * (fill.width() + 60.0) - 30.0;
+                        let shine = Rect::from_center_size(Pos2::new(x, fill.center().y), Vec2::new(30.0, fill.height()));
+                        ui.painter().with_clip_rect(fill).rect_filled(shine, 4.0, Color32::from_white_alpha(60));
+                    }
+                    2 => {
+                        let k = ease_out(self.shown.elapsed().as_secs_f32() / 0.5);
+                        let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 64.0), Sense::hover());
+                        let c = r.center();
+                        let green = Color32::from_rgb(52, 199, 89);
+                        ui.painter().circle_filled(c, 26.0 * (0.6 + 0.4 * k), green.gamma_multiply(k));
+                        let pts = [c + Vec2::new(-10.0, 0.5), c + Vec2::new(-3.0, 7.5), c + Vec2::new(11.0, -7.0)];
+                        // Coche tracée progressivement.
+                        let d = ease_out((self.shown.elapsed().as_secs_f32() - 0.2) / 0.45);
+                        let mid = if d < 0.4 { pts[0] + (pts[1] - pts[0]) * (d / 0.4) } else { pts[1] };
+                        let mut line = vec![pts[0], mid];
+                        if d >= 0.4 {
+                            line.push(pts[1] + (pts[2] - pts[1]) * ((d - 0.4) / 0.6));
+                        }
+                        if d > 0.0 {
+                            ui.painter().add(egui::Shape::line(line, Stroke::new(3.2, Color32::WHITE)));
+                        }
+                        ui.add_space(14.0);
+                        ui.vertical_centered(|ui| {
+                            ui.label(RichText::new(tr("Traverse est installé")).family(semibold()).size(19.0).color(p.text));
+                            ui.add_space(4.0);
+                            ui.label(RichText::new(tr("Installe-le aussi sur ton autre ordinateur, puis clique sur Connecter.")).color(p.sub).size(13.5));
+                        });
+                        ui.with_layout(Layout::bottom_up(Align::Center), |ui| {
+                            if wide_button(ui, &p, tr("Ouvrir Traverse")) {
+                                (self.launch)();
+                                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                            }
+                        });
+                    }
+                    _ => {
+                        ui.vertical_centered(|ui| {
+                            ui.label(RichText::new(tr("L'installation n'a pas pu se terminer.")).family(semibold()).size(16.0).color(p.text));
+                            ui.add_space(6.0);
+                            if let Some(Err(e)) = self.result.lock().unwrap().as_ref() {
+                                ui.label(RichText::new(e).color(p.sub).size(12.5));
+                            }
+                        });
+                        ui.with_layout(Layout::bottom_up(Align::Center), |ui| {
+                            if wide_button(ui, &p, tr("Fermer")) {
+                                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                            }
+                        });
+                    }
+                }
+            });
+    }
+}

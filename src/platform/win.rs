@@ -103,6 +103,10 @@ fn set_reg_dword(key: &str, name: &str, value: u32) {
 /// Paramètres › Applications installées (avec Désinstaller). Refait à chaque démarrage
 /// pour que la version affichée suive les mises à jour.
 fn register_app(first_install: bool) {
+    register_app_with(first_install, true);
+}
+
+fn register_app_with(first_install: bool, want_desktop: bool) {
     let exe = install_path();
     let exe_s = exe.display().to_string();
     set_reg_str(UNINSTALL_KEY, "DisplayName", "Traverse");
@@ -131,7 +135,7 @@ fn register_app(first_install: bool) {
     }
     // Raccourci Bureau seulement à la 1re installation (si on le supprime, il ne revient pas).
     let first_install = first_install || !start_lnk.exists();
-    let desktop = if first_install { "[Environment]::GetFolderPath('Desktop') + '\\Traverse.lnk'".to_string() } else { String::new() };
+    let desktop = if first_install && want_desktop { "[Environment]::GetFolderPath('Desktop') + '\\Traverse.lnk'".to_string() } else { String::new() };
     if start_lnk.exists() && desktop.is_empty() {
         return;
     }
@@ -298,15 +302,33 @@ fn ensure_installed() -> bool {
         }
         return true;
     }
-    let _ = std::fs::create_dir_all(install_dir());
-    if let Err(e) = std::fs::copy(&me, &target) {
-        message_box(&crate::i18n::trf("Installation impossible : {}", &[&e.to_string()]));
+    // Sans fenêtre (--silent) : installation directe, comme avant.
+    if std::env::args().any(|a| a == "--silent") {
+        if let Err(e) = install_to(&me, true, true) {
+            message_box(&crate::i18n::trf("Installation impossible : {}", &[&e]));
+            return true;
+        }
+        let _ = std::process::Command::new(&target).spawn();
         return true;
     }
-    set_autostart(true);
-    register_app(true);
-    let _ = std::process::Command::new(&target).spawn();
+    let me2 = me.clone();
+    crate::settings::run_installer(
+        std::sync::Arc::new(move |autostart, desktop| install_to(&me2, autostart, desktop)),
+        std::sync::Arc::new(|| {
+            let _ = std::process::Command::new(install_path()).spawn();
+        }),
+    );
     true
+}
+
+/// Copie l'exe à sa place, démarrage avec Windows au choix, raccourcis.
+fn install_to(me: &Path, autostart: bool, desktop: bool) -> Result<(), String> {
+    std::fs::create_dir_all(install_dir()).map_err(|e| e.to_string())?;
+    std::fs::copy(me, install_path()).map_err(|e| e.to_string())?;
+    set_autostart(autostart);
+    register_app_with(true, desktop);
+    config::log(&format!("installé (démarrage auto : {autostart}, raccourci Bureau : {desktop})"));
+    Ok(())
 }
 
 /// Remplace l'exe en cours (Windows autorise à renommer un exe lancé) puis relance.

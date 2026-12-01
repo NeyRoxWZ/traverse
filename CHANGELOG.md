@@ -2,6 +2,10 @@
 
 All notable changes to Traverse. Versions follow [semantic versioning](https://semver.org).
 
+## 0.6.10 (experimental)
+- **New Windows installer.** Opening the downloaded file now shows a proper Traverse installer: choose whether it starts with Windows and whether to add a desktop shortcut, watch the progress, then **Open Traverse**. (`--silent` still installs without a window.)
+- **Nicer Mac disk image.** The .dmg opens on a clean window that shows where to drag Traverse.
+
 ## 0.6.9 (experimental)
 - **Same version everywhere.** Computers running different versions of Traverse no longer work together half-way: they are kept apart and each one says which computer to update ("PC-Salon has an older version of Traverse (0.6.8): update it to 0.6.9"). Older versions (0.6.7 and before) are detected too.
 - **Updates ask first.** When a new version is found, Traverse asks "Do you want to install it now?" instead of installing silently. *Settings › Updates* shows the same question with an **Install** button.
