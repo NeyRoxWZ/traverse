@@ -44,6 +44,8 @@ pub struct Snapshot {
     pub peer_info: Vec<(String, String, bool)>,
     /// Batterie de cet ordinateur (texte, vide sans batterie).
     pub my_battery: String,
+    /// Statistiques d'utilisation (texte).
+    pub stats: String,
 }
 
 pub static STATUS: Mutex<Snapshot> = Mutex::new(Snapshot {
@@ -66,6 +68,7 @@ pub static STATUS: Mutex<Snapshot> = Mutex::new(Snapshot {
     audio: String::new(),
     peer_info: Vec::new(),
     my_battery: String::new(),
+    stats: String::new(),
 });
 
 impl Snapshot {
@@ -91,7 +94,7 @@ impl Snapshot {
         for (code, bat, wake) in &self.peer_info {
             extra.push_str(&format!("peerinfo={code}|{}|{bat}\n", *wake as u8));
         }
-        extra.push_str(&format!("mybattery={}\n", self.my_battery));
+        extra.push_str(&format!("mybattery={}\nstats={}\n", self.my_battery, self.stats));
         for x in crate::bulk::transfers() {
             extra.push_str(&format!("xfer={}\n", x.encode()));
         }
@@ -131,6 +134,7 @@ impl Snapshot {
                 "avail" => out.avail = v.into(),
                 "audio" => out.audio = v.into(),
                 "mybattery" => out.my_battery = v.into(),
+                "stats" => out.stats = v.into(),
                 "peerinfo" => {
                     let p: Vec<&str> = v.splitn(3, '|').collect();
                     if let [code, wake, bat] = p[..] {

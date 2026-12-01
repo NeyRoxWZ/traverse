@@ -375,7 +375,10 @@ pub fn send_drop(target: Target, paths: Vec<PathBuf>, open: bool) {
             })();
             xfer_end(id, r.is_ok(), None);
             match r {
-                Ok(()) => config::log(&format!("{} élément(s) glissé(s) envoyé(s)", paths.len())),
+                Ok(()) => {
+                    config::log(&format!("{} élément(s) glissé(s) envoyé(s)", paths.len()));
+                    crate::extras::stat("files", paths.len() as u64);
+                }
                 Err(e) => config::log(&format!("glisser-déposer échoué : {e}")),
             }
         })

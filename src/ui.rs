@@ -16,6 +16,7 @@ pub enum Light {
     Receiving,
 }
 
+#[derive(Clone)]
 pub enum Action {
     Toggle,
     SendFiles,
@@ -24,6 +25,13 @@ pub enum Action {
     Note,
     /// Élément n° i de l'historique du presse-papier.
     History(usize),
+    PomoWork,
+    PomoBreak,
+    PomoStop,
+    /// Capture d'écran de cet ordinateur.
+    Shot(u64),
+    /// Ouvrir cette appli sur cet ordinateur.
+    Launch(u64, String),
 }
 
 pub struct Tray {
@@ -33,6 +41,15 @@ pub struct Tray {
     note: MenuItem,
     history: Submenu,
     history_items: Vec<MenuItem>,
+    pomo: Submenu,
+    pomo_status: MenuItem,
+    pomo_work: MenuItem,
+    pomo_break: MenuItem,
+    pomo_stop: MenuItem,
+    remote: Submenu,
+    remote_items: Vec<(MenuId, Action)>,
+    remote_subs: Vec<Submenu>,
+    remote_plain: Vec<MenuItem>,
     send: MenuItem,
     settings: MenuItem,
     quit: MenuItem,
@@ -98,10 +115,17 @@ impl Tray {
         let send = MenuItem::new(crate::i18n::tr("Envoyer des fichiers…"), true, None);
         let note = MenuItem::new(crate::i18n::tr("Note partagée…"), true, None);
         let history = Submenu::new(crate::i18n::tr("Presse-papier récent"), false);
+        let pomo = Submenu::new(crate::i18n::tr("Pomodoro"), true);
+        let pomo_status = MenuItem::new(crate::i18n::tr("Minuteur arrêté"), false, None);
+        let pomo_work = MenuItem::new(crate::i18n::tr("Concentration (25 min)"), true, None);
+        let pomo_break = MenuItem::new(crate::i18n::tr("Pause (5 min)"), true, None);
+        let pomo_stop = MenuItem::new(crate::i18n::tr("Arrêter"), false, None);
+        pomo.append_items(&[&pomo_status, &PredefinedMenuItem::separator(), &pomo_work, &pomo_break, &pomo_stop]).map_err(|e| e.to_string())?;
+        let remote = Submenu::new(crate::i18n::tr("Autres ordinateurs"), false);
         let settings = MenuItem::new(crate::i18n::tr("Réglages…"), true, None);
         let quit = MenuItem::new(crate::i18n::tr("Quitter Traverse"), true, None);
         let menu = Menu::new();
-        menu.append_items(&[&status, &PredefinedMenuItem::separator(), &send, &history, &note, &PredefinedMenuItem::separator(), &toggle, &settings, &quit])
+        menu.append_items(&[&status, &PredefinedMenuItem::separator(), &send, &remote, &history, &note, &pomo, &PredefinedMenuItem::separator(), &toggle, &settings, &quit])
             .map_err(|e| e.to_string())?;
 
         let (icon, _template) = make_icon(Light::Off);
@@ -115,7 +139,27 @@ impl Tray {
             .with_tooltip("Traverse")
             .build()
             .map_err(|e| e.to_string())?;
-        Ok(Tray { icon, status, toggle, note, history, history_items: Vec::new(), send, settings, quit, light: Some(Light::Off) })
+        Ok(Tray {
+            icon,
+            status,
+            toggle,
+            note,
+            history,
+            history_items: Vec::new(),
+            pomo,
+            pomo_status,
+            pomo_work,
+            pomo_break,
+            pomo_stop,
+            remote,
+            remote_items: Vec::new(),
+            remote_subs: Vec::new(),
+            remote_plain: Vec::new(),
+            send,
+            settings,
+            quit,
+            light: Some(Light::Off),
+        })
     }
 
     pub fn action_for(&self, id: &MenuId) -> Option<Action> {
@@ -129,6 +173,14 @@ impl Tray {
             Some(Action::Quit)
         } else if id == self.note.id() {
             Some(Action::Note)
+        } else if id == self.pomo_work.id() {
+            Some(Action::PomoWork)
+        } else if id == self.pomo_break.id() {
+            Some(Action::PomoBreak)
+        } else if id == self.pomo_stop.id() {
+            Some(Action::PomoStop)
+        } else if let Some((_, a)) = self.remote_items.iter().find(|(i, _)| i == id) {
+            Some(a.clone())
         } else {
             self.history_items.iter().position(|i| i.id() == id).map(Action::History)
         }
@@ -145,6 +197,44 @@ impl Tray {
 
     pub fn set_enabled(&mut self, on: bool) {
         self.toggle.set_text(crate::i18n::tr(if on { "Mettre en pause" } else { "Réactiver Traverse" }));
+    }
+
+    /// Sous-menu « Autres ordinateurs » : pour chacun, capture d'écran et ses applis.
+    pub fn set_remote(&mut self, peers: &[(u64, String, Vec<String>)]) {
+        for s in self.remote_subs.drain(..) {
+            let _ = self.remote.remove(&s);
+        }
+        for i in self.remote_plain.drain(..) {
+            let _ = self.remote.remove(&i);
+        }
+        self.remote_items.clear();
+        for (id, name, apps) in peers {
+            let sub = Submenu::new(name, true);
+            let shot = MenuItem::new(crate::i18n::tr("Capture d'écran"), true, None);
+            let _ = sub.append(&shot);
+            self.remote_items.push((shot.id().clone(), Action::Shot(*id)));
+            if !apps.is_empty() {
+                let _ = sub.append(&PredefinedMenuItem::separator());
+                let open = Submenu::new(crate::i18n::tr("Ouvrir une appli"), true);
+                for a in apps.iter().take(120) {
+                    let item = MenuItem::new(a, true, None);
+                    let _ = open.append(&item);
+                    self.remote_items.push((item.id().clone(), Action::Launch(*id, a.clone())));
+                }
+                let _ = sub.append(&open);
+            }
+            let _ = self.remote.append(&sub);
+            self.remote_subs.push(sub);
+        }
+        self.remote.set_enabled(!peers.is_empty());
+    }
+
+    /// État du minuteur (vide = arrêté).
+    pub fn set_pomodoro(&mut self, label: &str) {
+        let running = !label.is_empty();
+        self.pomo_status.set_text(if running { label } else { crate::i18n::tr("Minuteur arrêté") });
+        self.pomo.set_text(if running { label } else { crate::i18n::tr("Pomodoro") });
+        self.pomo_stop.set_enabled(running);
     }
 
     /// Historique du presse-papier (le plus récent en premier). Clic = recopié.

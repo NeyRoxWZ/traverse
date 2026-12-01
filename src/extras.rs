@@ -123,6 +123,26 @@ pub fn apply_theme(dark: bool) {
     platform::set_dark(dark);
 }
 
+/// Date et heure pour un nom de fichier : 2026-12-01 21.05.33.
+pub fn stamp() -> String {
+    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) as i64;
+    let off = platform::utc_offset_secs();
+    let t = secs + off;
+    let (days, rem) = (t.div_euclid(86_400), t.rem_euclid(86_400));
+    // Jour → date (algorithme de Howard Hinnant).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = if m <= 2 { y + 1 } else { y };
+    format!("{y:04}-{m:02}-{d:02} {:02}.{:02}.{:02}", rem / 3600, rem % 3600 / 60, rem % 60)
+}
+
 // ---------------------------------------------------------------- réveil à distance
 
 pub fn format_mac(m: &[u8; 6]) -> String {
@@ -386,4 +406,277 @@ pub fn on_note(ts: u64, text: String) {
         *NOTE_SEEN.lock().unwrap() = Some((mtime(&p), text));
         config::log("note partagée mise à jour");
     }
+}
+
+// ---------------------------------------------------------------- applis des autres
+
+static REMOTE_APPS: LazyLock<Mutex<(HashMap<u64, Vec<String>>, bool)>> = LazyLock::new(|| Mutex::new((HashMap::new(), true)));
+
+pub fn set_remote_apps(from: u64, apps: Vec<String>) {
+    let mut g = REMOTE_APPS.lock().unwrap();
+    if g.0.get(&from) != Some(&apps) {
+        g.0.insert(from, apps);
+        g.1 = true;
+    }
+}
+
+pub fn remote_apps(id: u64) -> Vec<String> {
+    REMOTE_APPS.lock().unwrap().0.get(&id).cloned().unwrap_or_default()
+}
+
+/// Le menu « Autres ordinateurs » est-il à refaire (applis reçues) ?
+pub fn take_apps_dirty() -> bool {
+    std::mem::take(&mut REMOTE_APPS.lock().unwrap().1)
+}
+
+// ---------------------------------------------------------------- statistiques
+
+#[derive(Clone, Copy, Default)]
+pub struct Stats {
+    pub switches: u64,
+    pub clips: u64,
+    pub files: u64,
+}
+
+static STATS: LazyLock<Mutex<(Stats, bool)>> = LazyLock::new(|| Mutex::new((load_stats(), false)));
+
+fn stats_path() -> std::path::PathBuf {
+    config::dir().join("stats.txt")
+}
+
+fn load_stats() -> Stats {
+    let mut s = Stats::default();
+    for l in std::fs::read_to_string(stats_path()).unwrap_or_default().lines() {
+        let Some((k, v)) = l.split_once('=') else { continue };
+        let v: u64 = v.trim().parse().unwrap_or(0);
+        match k {
+            "switches" => s.switches = v,
+            "clips" => s.clips = v,
+            "files" => s.files = v,
+            _ => {}
+        }
+    }
+    s
+}
+
+/// Compte : "switch" (passage), "clip" (copie partagée), "files" (éléments envoyés).
+pub fn stat(what: &str, n: u64) {
+    let mut g = STATS.lock().unwrap();
+    match what {
+        "switch" => g.0.switches += n,
+        "clip" => g.0.clips += n,
+        "files" => g.0.files += n,
+        _ => return,
+    }
+    g.1 = true;
+}
+
+/// Enregistre si quelque chose a changé ; renvoie le texte pour les réglages.
+pub fn stats_text() -> String {
+    let mut g = STATS.lock().unwrap();
+    let s = g.0;
+    if std::mem::take(&mut g.1) {
+        let _ = std::fs::write(stats_path(), format!("switches={}\nclips={}\nfiles={}\n", s.switches, s.clips, s.files));
+    }
+    crate::i18n::trf(
+        "{} passages d'un ordinateur à l'autre · {} copies partagées · {} fichiers envoyés",
+        &[&s.switches.to_string(), &s.clips.to_string(), &s.files.to_string()],
+    )
+}
+
+// ---------------------------------------------------------------- Pomodoro
+
+pub const POMO_STOP: u8 = 0;
+pub const POMO_WORK: u8 = 1;
+pub const POMO_BREAK: u8 = 2;
+
+static POMO: Mutex<Option<(u8, Instant)>> = Mutex::new(None);
+
+/// Démarre (ou arrête) le minuteur ici ; renvoie ce qu'il faut annoncer aux autres.
+pub fn pomodoro_set(kind: u8, secs: u32) {
+    *POMO.lock().unwrap() = (kind != POMO_STOP).then(|| (kind, Instant::now() + Duration::from_secs(secs as u64)));
+}
+
+/// Texte du minuteur pour le menu (vide s'il ne tourne pas).
+pub fn pomodoro_label() -> String {
+    match *POMO.lock().unwrap() {
+        Some((kind, end)) => {
+            let left = end.saturating_duration_since(Instant::now()).as_secs();
+            let m = left.div_ceil(60);
+            if kind == POMO_WORK {
+                crate::i18n::trf("Concentration : encore {} min", &[&m.to_string()])
+            } else {
+                crate::i18n::trf("Pause : encore {} min", &[&m.to_string()])
+            }
+        }
+        None => String::new(),
+    }
+}
+
+/// Fin du minuteur ? Renvoie le message à afficher (une seule fois).
+pub fn pomodoro_due() -> Option<&'static str> {
+    let mut g = POMO.lock().unwrap();
+    let (kind, end) = (*g)?;
+    if Instant::now() < end {
+        return None;
+    }
+    *g = None;
+    Some(if kind == POMO_WORK {
+        crate::i18n::tr("25 minutes de concentration : fais une pause de 5 minutes.")
+    } else {
+        crate::i18n::tr("Fin de la pause : c'est reparti !")
+    })
+}
+
+// ---------------------------------------------------------------- mode jeu
+
+static GAME: Mutex<(Option<Instant>, bool)> = Mutex::new((None, false));
+
+/// Appelé régulièrement avec « un jeu ou une vidéo occupe tout l'écran ». Le mode jeu
+/// s'active après 3 s de plein écran et se coupe dès qu'on en sort.
+pub fn game_tick(fullscreen: bool, enabled: bool) -> bool {
+    let mut g = GAME.lock().unwrap();
+    if !enabled || !fullscreen {
+        *g = (None, false);
+        return false;
+    }
+    let since = *g.0.get_or_insert_with(Instant::now);
+    g.1 = since.elapsed() > Duration::from_secs(3);
+    g.1
+}
+
+pub fn game_on() -> bool {
+    GAME.lock().unwrap().1
+}
+
+// ---------------------------------------------------------------- fichiers synchronisés (raccourcis)
+
+static FILE_SEEN: LazyLock<Mutex<HashMap<&'static str, (u64, String)>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+
+/// Fichier enregistré ici depuis la dernière fois ? Renvoie (date, texte) à envoyer.
+pub fn poll_file(name: &'static str) -> Option<(u64, String)> {
+    let p = config::dir().join(name);
+    let t = mtime(&p);
+    if t == 0 {
+        return None;
+    }
+    let mut seen = FILE_SEEN.lock().unwrap();
+    if seen.get(name).is_some_and(|(st, _)| *st == t) {
+        return None;
+    }
+    let text: String = std::fs::read_to_string(&p).ok()?.chars().take(NOTE_MAX).collect();
+    let first = !seen.contains_key(name);
+    let changed = seen.get(name).is_none_or(|(_, s)| *s != text);
+    seen.insert(name, (t, text.clone()));
+    (!first && changed).then_some((t, text))
+}
+
+pub fn current_file(name: &str) -> Option<(u64, String)> {
+    let p = config::dir().join(name);
+    let text = std::fs::read_to_string(&p).ok()?;
+    Some((mtime(&p), text.chars().take(NOTE_MAX).collect()))
+}
+
+/// Version reçue : gardée si plus récente que la nôtre.
+pub fn on_file(name: &'static str, ts: u64, text: String) {
+    let p = config::dir().join(name);
+    let current = std::fs::read_to_string(&p).unwrap_or_default();
+    if current == text || (mtime(&p) > ts && !current.is_empty()) {
+        return;
+    }
+    if std::fs::write(&p, &text).is_ok() {
+        FILE_SEEN.lock().unwrap().insert(name, (mtime(&p), text));
+        config::log(&format!("{name} mis à jour depuis un autre ordinateur"));
+    }
+}
+
+// ---------------------------------------------------------------- raccourcis texte
+
+pub const SNIPPETS: &str = "snippets.txt";
+
+const DEFAULT_SNIPPETS: &str = "mail\t\nphone\t\naddr\t\nsig\t\ndate\t{date}\ntime\t{time}\n";
+
+/// Raccourcis (mot-clé → texte), depuis snippets.txt (créé avec les mots-clés par défaut).
+pub fn snippets() -> Vec<(String, String)> {
+    let p = config::dir().join(SNIPPETS);
+    if !p.exists() {
+        let _ = std::fs::write(&p, DEFAULT_SNIPPETS);
+    }
+    std::fs::read_to_string(&p)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| {
+            let (k, v) = l.split_once('\t')?;
+            let k = k.trim().to_lowercase();
+            (!k.is_empty() && !v.trim().is_empty()).then(|| (k, v.replace("\\n", "\n")))
+        })
+        .collect()
+}
+
+fn expand_vars(text: &str) -> String {
+    if !text.contains('{') {
+        return text.to_string();
+    }
+    let s = stamp(); // AAAA-MM-JJ HH.MM.SS
+    let (date, time) = s.split_once(' ').unwrap_or((&s, ""));
+    let mut d = date.split('-');
+    let (y, m, dd) = (d.next().unwrap_or(""), d.next().unwrap_or(""), d.next().unwrap_or(""));
+    let lang = crate::i18n::current_lang();
+    let date_txt = if lang == "en" { format!("{m}/{dd}/{y}") } else { format!("{dd}/{m}/{y}") };
+    text.replace("{date}", &date_txt).replace("{time}", &time.get(..5).unwrap_or("").replace('.', ":"))
+}
+
+static TYPED: Mutex<String> = Mutex::new(String::new());
+/// Pendant qu'on tape le texte de remplacement, on n'écoute pas.
+static EXPANDING: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// Ce que l'utilisateur vient de taper, caractère par caractère (\u{8} = effacement,
+/// \u{0} = autre chose : flèche, clic… qui coupe le mot en cours). Renvoie, s'il faut
+/// remplacer : (nombre de caractères à effacer, texte à taper).
+pub fn on_typed(c: char, cfg: &Config) -> Option<(usize, String)> {
+    if !cfg.snippets_on || !cfg.enabled {
+        return None;
+    }
+    if EXPANDING.lock().unwrap().is_some_and(|t| t.elapsed() < Duration::from_millis(400)) {
+        return None;
+    }
+    let mut typed = TYPED.lock().unwrap();
+    match c {
+        '\u{8}' => {
+            typed.pop();
+            return None;
+        }
+        '\u{0}' => {
+            typed.clear();
+            return None;
+        }
+        _ => {}
+    }
+    let instant = cfg.snippet_trigger == "instant";
+    let ends_word = c == ' ' || c == '\n' || c == '\t';
+    if !ends_word {
+        typed.push(c);
+        let n = typed.chars().count();
+        if n > 48 {
+            *typed = typed.chars().skip(n - 48).collect();
+        }
+    }
+    let prefix = &cfg.snippet_prefix;
+    let list = snippets();
+    let found = list.iter().find(|(k, _)| {
+        let needle = format!("{prefix}{k}");
+        typed.to_lowercase().ends_with(&needle)
+            && (instant || ends_word)
+            // « Tout de suite » : seulement si aucun autre mot-clé plus long ne commence pareil.
+            && (!instant || !list.iter().any(|(o, _)| o.len() > k.len() && o.starts_with(k.as_str())))
+    })?;
+    let erase = prefix.chars().count() + found.0.chars().count() + ends_word as usize;
+    let mut text = expand_vars(&found.1);
+    if ends_word {
+        text.push(c);
+    }
+    typed.clear();
+    *EXPANDING.lock().unwrap() = Some(Instant::now());
+    config::log(&format!("raccourci texte « {} » remplacé", found.0));
+    Some((erase, text))
 }

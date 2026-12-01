@@ -1,6 +1,7 @@
 #!/bin/bash
 # Compile Traverse (universel : Apple Silicon + Intel), crée Traverse.app, le .dmg, et l'installe.
 #   ./scripts/build-mac.sh            → installe dans /Applications
+#   ./scripts/build-mac.sh --no-install → compile seulement (publication : le Mac se met à jour avec le PC)
 #   ./scripts/build-mac.sh --publish  → installe + publie la version (Mac + Windows ensemble) dans NeyRoxWZ/traverse
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -72,13 +73,17 @@ else
   hdiutil create -quiet -volname "Traverse" -srcfolder "$DMG_SRC" -ov -format UDZO dist/Traverse-macos.dmg
 fi
 
-pkill -x traverse 2>/dev/null || true
-rm -rf /Applications/Traverse.app
-cp -R "$APP" /Applications/Traverse.app
-open /Applications/Traverse.app
-echo "Installé dans /Applications."
+# --no-install : on ne touche pas au Traverse installé (il recevra la version par la mise à
+# jour automatique, en même temps que Windows : sinon les deux ordinateurs n'ont plus la même).
+if [[ " $* " != *" --no-install "* ]]; then
+  pkill -x traverse 2>/dev/null || true
+  rm -rf /Applications/Traverse.app
+  cp -R "$APP" /Applications/Traverse.app
+  open /Applications/Traverse.app
+  echo "Installé dans /Applications."
+fi
 
-if [ "${1:-}" = "--publish" ]; then
+if [[ " $* " == *" --publish "* ]]; then
   TAG="v$VERSION"
   REPO=NeyRoxWZ/traverse
   # Brouillon tant que Windows n'est pas là : Mac et Windows sortent ensemble.

@@ -813,6 +813,7 @@ impl Engine {
         self.start_anim(b, Fx::Pop, POP_SECS, edge, at);
         self.status_dirty = true;
         config::log(&format!("passage vers {} ({edge:?})", self.name_of(Some(target))));
+        crate::extras::stat("switch", 1);
     }
 
     /// Fin du pilotage de l'autre machine ; `frac` = où le curseur revient le long du bord.
@@ -1042,7 +1043,7 @@ impl Engine {
             }
             // Traités par app::Runtime::on_net.
             Msg::Clipboard(_) | Msg::Lock | Msg::Sleep | Msg::Enabled(_) | Msg::OpenUrl(_) | Msg::Introduce { .. } | Msg::Shared(_) => {}
-            Msg::Ping | Msg::Forget { .. } | Msg::AudioHello { .. } | Msg::Audio { .. } | Msg::Status(_) | Msg::Theme(_) | Msg::Note { .. } => {}
+            Msg::Ping | Msg::Forget { .. } | Msg::AudioHello { .. } | Msg::Audio { .. } | Msg::Status(_) | Msg::Theme(_) | Msg::Note { .. } | Msg::Pomodoro { .. } | Msg::Shot | Msg::Apps(_) | Msg::Launch(_) => {}
         }
     }
 }

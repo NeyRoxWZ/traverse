@@ -143,8 +143,10 @@ pub fn check_update(ask: bool) {
             ctl::STATUS.lock().unwrap().avail = tag.clone();
             let first = std::mem::replace(&mut *ASKED_UPDATE.lock().unwrap(), tag.clone()) != tag;
             if ask && first {
-                platform::ask_yes_no(
+                platform::ask_choice(
                     crate::i18n::trf("Une mise à jour de Traverse est disponible ({}).\n\nVoulez-vous l'installer maintenant ?", &[&tag]),
+                    crate::i18n::tr("Installer"),
+                    crate::i18n::tr("Plus tard"),
                     |yes| {
                         if yes {
                             install_update_in_background();
@@ -193,6 +195,20 @@ impl<B: Backend> Runtime<B> {
     /// À appeler après chaque évènement : répercute l'état dans le menu et les réglages.
     pub fn after(&mut self) {
         BUSY.store(self.engine.mode() != Mode::Idle, Ordering::Relaxed);
+        // Menu « Autres ordinateurs » : refait quand la liste ou leurs applis changent.
+        {
+            static SHOWN: Mutex<Vec<(u64, String)>> = Mutex::new(Vec::new());
+            let peers: Vec<(u64, String)> = self.engine.peers().iter().map(|p| (p.id, p.name.clone())).collect();
+            let dirty = crate::extras::take_apps_dirty();
+            let mut shown = SHOWN.lock().unwrap();
+            if dirty || *shown != peers {
+                let full: Vec<(u64, String, Vec<String>)> = peers.iter().map(|(id, n)| (*id, n.clone(), crate::extras::remote_apps(*id))).collect();
+                if let Some(t) = self.tray.as_mut() {
+                    t.set_remote(&full);
+                }
+                *shown = peers;
+            }
+        }
         if let Some(labels) = crate::extras::history_labels_if_changed() {
             if let Some(t) = self.tray.as_mut() {
                 t.set_history(&labels);
@@ -214,6 +230,9 @@ impl<B: Backend> Runtime<B> {
             if let Some((name, v, _)) = first_outdated {
                 // Court : c'est la première ligne du menu de l'icône (le détail est dans les réglages).
                 text = outdated_short(&name, crate::proto::version_code(&v).unwrap_or(1));
+            }
+            if crate::extras::game_on() {
+                text = crate::i18n::tr("Mode jeu : presse-papier en pause").into();
             }
             if !platform::input_allowed() {
                 text = crate::i18n::tr("Autorise Traverse : Réglages › Confidentialité › Accessibilité").into();
@@ -362,6 +381,43 @@ impl<B: Backend> Runtime<B> {
                 }
                 return;
             }
+            NetEvent::Msg(from, Msg::Shot) => {
+                if !self.engine.cfg.enabled {
+                    return;
+                }
+                let who = self.engine.peers().iter().find(|p| p.id == from).map(|p| p.name.clone()).unwrap_or_default();
+                config::log(&format!("capture d'écran demandée par {who}"));
+                std::thread::spawn(move || {
+                    let name = format!("{} {}.png", crate::i18n::tr("Capture"), crate::extras::stamp());
+                    let path = std::env::temp_dir().join(name);
+                    if platform::capture_screen(&path) {
+                        platform::run_on_main(move || {
+                            platform::with_rt(|rt| rt.send_dropped(from, vec![path], false));
+                        });
+                    } else {
+                        config::log("capture d'écran impossible");
+                    }
+                });
+                return;
+            }
+            NetEvent::Msg(from, Msg::Apps(list)) => {
+                crate::extras::set_remote_apps(from, list);
+                return;
+            }
+            NetEvent::Msg(_, Msg::Launch(app)) => {
+                if self.engine.cfg.enabled {
+                    config::log(&format!("ouverture demandée : {app}"));
+                    std::thread::spawn(move || platform::launch_app(&app));
+                }
+                return;
+            }
+            NetEvent::Msg(_, Msg::Pomodoro { kind, secs }) => {
+                crate::extras::pomodoro_set(kind, secs);
+                if let Some(t) = self.tray.as_mut() {
+                    t.set_pomodoro(&crate::extras::pomodoro_label());
+                }
+                return;
+            }
             NetEvent::Msg(_, Msg::Note { ts, text }) => {
                 if self.engine.cfg.enabled {
                     crate::extras::on_note(ts, text);
@@ -448,6 +504,27 @@ impl<B: Backend> Runtime<B> {
 
     /// Liste des ordinateurs vus, pour les réglages.
     pub fn refresh_devices(&mut self) {
+        // Mode jeu (plein écran depuis 3 s) et minuteur Pomodoro.
+        {
+            let was = crate::extras::game_on();
+            let fs = self.engine.cfg.enabled && self.backend.foreground_fullscreen();
+            if crate::extras::game_tick(fs, self.engine.cfg.game_mode) != was {
+                config::log(if was { "mode jeu terminé" } else { "mode jeu : presse-papier et bulles en pause" });
+                self.engine.mark_status_dirty();
+            }
+            if let Some(msg) = crate::extras::pomodoro_due() {
+                platform::notify(msg);
+            }
+            static POMO_SHOWN: Mutex<String> = Mutex::new(String::new());
+            let label = crate::extras::pomodoro_label();
+            let mut shown = POMO_SHOWN.lock().unwrap();
+            if *shown != label {
+                if let Some(t) = self.tray.as_mut() {
+                    t.set_pomodoro(&label);
+                }
+                *shown = label;
+            }
+        }
         // Batterie, thème, adresse : toutes les 10 s ; thème changé ici : tout de suite.
         {
             static LAST: Mutex<Option<std::time::Instant>> = Mutex::new(None);
@@ -472,6 +549,11 @@ impl<B: Backend> Runtime<B> {
                     fresh
                 };
                 if !newcomers.is_empty() {
+                    // Nos applis, pour qu'il puisse les ouvrir d'ici.
+                    let apps: Vec<String> = platform::app_list().into_iter().map(|(n, _)| n).collect();
+                    for &id in &newcomers {
+                        n.send_to(id, Msg::Apps(apps.clone()));
+                    }
                     if let Some((ts, text)) = crate::extras::current_note() {
                         for id in newcomers {
                             n.send_to(id, Msg::Note { ts, text: text.clone() });
@@ -484,6 +566,7 @@ impl<B: Backend> Runtime<B> {
                     n.send_all(Msg::Status(info));
                     let mut st = ctl::STATUS.lock().unwrap();
                     st.my_battery = crate::extras::battery_text(&info);
+                    st.stats = crate::extras::stats_text();
                 }
             }
             let online: Vec<(String, u64)> = self.engine.peers().iter().filter_map(|p| p.code.as_deref().map(|c| (crate::proto::normalize_code(c), p.id))).collect();
@@ -710,6 +793,11 @@ impl<B: Backend> Runtime<B> {
         if seq == prev || !self.engine.cfg.clipboard || !self.engine.cfg.enabled {
             return;
         }
+        if crate::extras::game_on() {
+            // Mode jeu : on ne partage pas ; on regardera de nouveau après.
+            CLIP_SEQ.store(prev, Ordering::Relaxed);
+            return;
+        }
         // Lecture, conversion d'image et empreinte : hors du fil principal, qui doit rester
         // libre pour la souris et le clavier (sinon le système retire la capture).
         static READING: AtomicBool = AtomicBool::new(false);
@@ -743,6 +831,9 @@ impl<B: Backend> Runtime<B> {
                 if too_big {
                     config::log("presse-papier trop gros pour être partagé");
                     return None;
+                }
+                if !targets.is_empty() {
+                    crate::extras::stat("clip", 1);
                 }
                 for target in targets {
                     bulk::send_clip(target, clip.clone());
@@ -831,6 +922,31 @@ impl<B: Backend> Runtime<B> {
             }),
             Some(Action::Quit) => platform::quit(),
             Some(Action::Note) => crate::extras::open_note(),
+            Some(Action::Shot(id)) => {
+                if let Some(n) = &self.engine.net {
+                    n.send_to(id, Msg::Shot);
+                    platform::notify(crate::i18n::tr("Capture demandée : elle arrive dans Téléchargements."));
+                }
+            }
+            Some(Action::Launch(id, app)) => {
+                if let Some(n) = &self.engine.net {
+                    n.send_to(id, Msg::Launch(app));
+                }
+            }
+            Some(a @ (Action::PomoWork | Action::PomoBreak | Action::PomoStop)) => {
+                let (kind, secs) = match a {
+                    Action::PomoWork => (crate::extras::POMO_WORK, 25 * 60),
+                    Action::PomoBreak => (crate::extras::POMO_BREAK, 5 * 60),
+                    _ => (crate::extras::POMO_STOP, 0),
+                };
+                crate::extras::pomodoro_set(kind, secs);
+                if let Some(n) = &self.engine.net {
+                    n.send_all(Msg::Pomodoro { kind, secs });
+                }
+                if let Some(t) = self.tray.as_mut() {
+                    t.set_pomodoro(&crate::extras::pomodoro_label());
+                }
+            }
             Some(Action::History(i)) => {
                 if let Some(clip) = crate::extras::history_get(i) {
                     std::thread::spawn(move || platform::clipboard_write(&clip));

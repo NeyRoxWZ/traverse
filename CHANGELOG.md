@@ -2,6 +2,14 @@
 
 All notable changes to Traverse. Versions follow [semantic versioning](https://semver.org).
 
+## 0.6.14 (experimental)
+- **Windows: Traverse-style windows everywhere.** Update questions ("Install" / "Later"), pairing requests, messages, uninstall confirmation, file and folder choosers and pop-up notifications now use Traverse's own windows instead of the plain Windows ones.
+- **Windows: opening a newer downloaded file updates Traverse.** Before, it only opened the settings of the old version still running.
+- **Pomodoro** in the icon menu: 25 min focus / 5 min break, started on one computer, running on all.
+- **Statistics** (*Settings › About*): switches, shared copies, files sent.
+- **Automatic game mode** (*Settings › General*): fullscreen game or video → shared clipboard and pop-ups paused.
+- **Other computers** menu: take a **screenshot** of another computer (it arrives in Downloads) or **open one of its apps** from here.
+
 ## 0.6.13 (experimental)
 - **Battery of every computer.** *Settings › Devices* shows each connected computer's battery and time left (laptops).
 - **Wake up a computer.** An offline computer that was connected before gets a **Wake up** button (Wake-on-LAN: works on a wired connection when the computer allows it).

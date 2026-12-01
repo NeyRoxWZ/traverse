@@ -788,7 +788,11 @@ fn watch_sleep() {
 
 /// Question Oui/Non dans une fenêtre système (sans bloquer l'appli).
 pub fn ask_yes_no(message: String, done: impl FnOnce(bool) + Send + 'static) {
-    let (no, yes) = (crate::i18n::tr("Refuser"), crate::i18n::tr("Accepter"));
+    ask_choice(message, crate::i18n::tr("Accepter"), crate::i18n::tr("Refuser"), done);
+}
+
+/// Question à deux boutons (fenêtre système du Mac).
+pub fn ask_choice(message: String, yes: &'static str, no: &'static str, done: impl FnOnce(bool) + Send + 'static) {
     std::thread::spawn(move || {
         // Les textes passent en arguments : pas d'injection possible dans le script.
         let out = std::process::Command::new("osascript")
@@ -887,6 +891,9 @@ fn toggle_caps_lock() {
 
 /// Notification système.
 pub fn notify(text: &str) {
+    if crate::extras::game_on() {
+        return; // mode jeu : pas de bulle
+    }
     let _ = std::process::Command::new("osascript")
         .args(["-e", "on run argv", "-e", "display notification (item 1 of argv) with title \"Traverse\"", "-e", "end run", text])
         .spawn();
@@ -911,6 +918,59 @@ pub fn system_language() -> String {
 /// Ouvre un lien dans le navigateur par défaut.
 pub fn open_url(url: &str) {
     let _ = std::process::Command::new("open").arg(url).spawn();
+}
+
+/// Capture de l'écran principal en PNG (autorisation « Enregistrement de l'écran »).
+pub fn capture_screen(path: &Path) -> bool {
+    std::process::Command::new("screencapture").args(["-x", "-t", "png"]).arg(path).status().is_ok_and(|s| s.success()) && path.exists()
+}
+
+/// Applis installées (nom → paquet .app), pour les ouvrir depuis un autre ordinateur.
+pub fn app_list() -> Vec<(String, PathBuf)> {
+    let mut out = Vec::new();
+    for dir in ["/Applications", "/Applications/Utilities", "/System/Applications", "/System/Applications/Utilities"]
+        .iter()
+        .map(PathBuf::from)
+        .chain(std::iter::once(config::home().join("Applications")))
+    {
+        let Ok(rd) = std::fs::read_dir(&dir) else { continue };
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.extension().is_some_and(|x| x == "app") {
+                let name = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+                if !name.starts_with('.') {
+                    out.push((name, p));
+                }
+            }
+        }
+    }
+    out.sort_by_key(|(n, _)| n.to_lowercase());
+    out.dedup_by(|a, b| a.0 == b.0);
+    out
+}
+
+/// Ouvre une appli de la liste par son nom.
+pub fn launch_app(name: &str) -> bool {
+    match app_list().into_iter().find(|(n, _)| n == name) {
+        Some((_, p)) => std::process::Command::new("open").arg(p).spawn().is_ok(),
+        None => false,
+    }
+}
+
+/// Décalage horaire local (secondes).
+pub fn utc_offset_secs() -> i64 {
+    let out = std::process::Command::new("date").arg("+%z").output().ok();
+    let z = out.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
+    parse_offset(&z)
+}
+
+fn parse_offset(z: &str) -> i64 {
+    let sign = if z.starts_with('-') { -1 } else { 1 };
+    let d: String = z.chars().filter(|c| c.is_ascii_digit()).collect();
+    if d.len() != 4 {
+        return 0;
+    }
+    sign * (d[..2].parse::<i64>().unwrap_or(0) * 3600 + d[2..].parse::<i64>().unwrap_or(0) * 60)
 }
 
 /// Thème sombre du Mac.

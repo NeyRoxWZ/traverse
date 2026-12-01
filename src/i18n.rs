@@ -37,6 +37,11 @@ pub fn set_lang(code: &str) {
     LANG.store(i, Ordering::Relaxed);
 }
 
+/// Code de la langue en cours ("fr", "en"…).
+pub fn current_lang() -> &'static str {
+    LANGS[LANG.load(Ordering::Relaxed)].0
+}
+
 /// Texte traduit (clé = texte français). Repli : anglais, puis français.
 pub fn tr(fr: &'static str) -> &'static str {
     let i = LANG.load(Ordering::Relaxed);

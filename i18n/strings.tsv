@@ -304,3 +304,33 @@ Presse-papier récent	Recent clipboard	Portapapeles reciente	Letzte Zwischenabla
 Image ({} Ko)	Image ({} KB)	Imagen ({} KB)	Bild ({} KB)	Imagem ({} KB)	Immagine ({} KB)
 {} fichiers	{} files	{} archivos	{} Dateien	{} arquivos	{} file
 Note partagée entre tes ordinateurs. Enregistre : elle arrive sur les autres.\n	Note shared between your computers. Save it: it arrives on the others.\n	Nota compartida entre tus ordenadores. Guárdala: llega a los demás.\n	Notiz, die zwischen deinen Computern geteilt wird. Speichere sie: Sie erscheint auf den anderen.\n	Nota compartilhada entre seus computadores. Salve: ela chega aos outros.\n	Nota condivisa tra i tuoi computer. Salvala: arriva sugli altri.\n
+OK	OK	OK	OK	OK	OK
+Désinstaller	Uninstall	Desinstalar	Deinstallieren	Desinstalar	Disinstalla
+Documents	Documents	Documentos	Dokumente	Documentos	Documenti
+Images	Pictures	Imágenes	Bilder	Imagens	Immagini
+Vidéos	Videos	Vídeos	Videos	Vídeos	Video
+Musique	Music	Música	Musik	Música	Musica
+Disque	Drive	Disco	Laufwerk	Disco	Disco
+Choisir ce dossier	Choose this folder	Elegir esta carpeta	Diesen Ordner wählen	Escolher esta pasta	Scegli questa cartella
+Dossier vide	Empty folder	Carpeta vacía	Leerer Ordner	Pasta vazia	Cartella vuota
+Aucun fichier choisi (Ctrl pour en choisir plusieurs)	No file chosen (Ctrl to choose several)	Ningún archivo elegido (Ctrl para elegir varios)	Keine Datei gewählt (Strg für mehrere)	Nenhum arquivo escolhido (Ctrl para escolher vários)	Nessun file scelto (Ctrl per sceglierne più di uno)
+{} élément(s) choisi(s)	{} item(s) chosen	{} elemento(s) elegido(s)	{} Element(e) gewählt	{} item(ns) escolhido(s)	{} elemento/i scelto/i
+Mode jeu automatique	Automatic game mode	Modo juego automático	Automatischer Spielmodus	Modo de jogo automático	Modalità gioco automatica
+Jeu ou vidéo en plein écran : presse-papier partagé et bulles en pause.	Fullscreen game or video: shared clipboard and pop-ups paused.	Juego o vídeo a pantalla completa: portapapeles compartido y avisos en pausa.	Spiel oder Video im Vollbild: geteilte Zwischenablage und Hinweise pausiert.	Jogo ou vídeo em tela cheia: área de transferência compartilhada e avisos pausados.	Gioco o video a schermo intero: appunti condivisi e avvisi in pausa.
+Mode jeu : presse-papier en pause	Game mode: clipboard paused	Modo juego: portapapeles en pausa	Spielmodus: Zwischenablage pausiert	Modo de jogo: área de transferência pausada	Modalità gioco: appunti in pausa
+Statistiques	Statistics	Estadísticas	Statistik	Estatísticas	Statistiche
+{} passages d'un ordinateur à l'autre · {} copies partagées · {} fichiers envoyés	{} switches between computers · {} shared copies · {} files sent	{} cambios entre ordenadores · {} copias compartidas · {} archivos enviados	{} Wechsel zwischen Computern · {} geteilte Kopien · {} gesendete Dateien	{} trocas entre computadores · {} cópias compartilhadas · {} arquivos enviados	{} passaggi tra computer · {} copie condivise · {} file inviati
+Pomodoro	Pomodoro	Pomodoro	Pomodoro	Pomodoro	Pomodoro
+Minuteur arrêté	Timer stopped	Temporizador detenido	Timer gestoppt	Temporizador parado	Timer fermo
+Concentration (25 min)	Focus (25 min)	Concentración (25 min)	Fokus (25 Min.)	Foco (25 min)	Concentrazione (25 min)
+Pause (5 min)	Break (5 min)	Descanso (5 min)	Pause (5 Min.)	Pausa (5 min)	Pausa (5 min)
+Arrêter	Stop	Detener	Stoppen	Parar	Ferma
+Concentration : encore {} min	Focus: {} min left	Concentración: quedan {} min	Fokus: noch {} Min.	Foco: faltam {} min	Concentrazione: ancora {} min
+Pause : encore {} min	Break: {} min left	Descanso: quedan {} min	Pause: noch {} Min.	Pausa: faltam {} min	Pausa: ancora {} min
+25 minutes de concentration : fais une pause de 5 minutes.	25 minutes of focus: take a 5-minute break.	25 minutos de concentración: tómate un descanso de 5 minutos.	25 Minuten Fokus: Mach 5 Minuten Pause.	25 minutos de foco: faça uma pausa de 5 minutos.	25 minuti di concentrazione: fai una pausa di 5 minuti.
+Fin de la pause : c'est reparti !	Break's over: back to it!	Fin del descanso: ¡a seguir!	Pause vorbei: weiter geht's!	Fim da pausa: de volta ao trabalho!	Fine della pausa: si riparte!
+Autres ordinateurs	Other computers	Otros ordenadores	Andere Computer	Outros computadores	Altri computer
+Capture d'écran	Screenshot	Captura de pantalla	Bildschirmfoto	Captura de tela	Screenshot
+Ouvrir une appli	Open an app	Abrir una app	App öffnen	Abrir um app	Apri un'app
+Capture demandée : elle arrive dans Téléchargements.	Screenshot requested: it will arrive in Downloads.	Captura solicitada: llegará a Descargas.	Bildschirmfoto angefordert: Es landet in Downloads.	Captura solicitada: ela chegará em Downloads.	Screenshot richiesto: arriverà in Download.
+Capture	Screenshot	Captura	Bildschirmfoto	Captura	Screenshot

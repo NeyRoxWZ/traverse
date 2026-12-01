@@ -146,6 +146,14 @@ pub enum Msg {
     Theme(bool),
     /// Note partagée : date d'enregistrement (secondes) et texte.
     Note { ts: u64, text: String },
+    /// Minuteur Pomodoro démarré (1 travail, 2 pause) ou arrêté (0), secondes restantes.
+    Pomodoro { kind: u8, secs: u32 },
+    /// « Envoie-moi une capture de ton écran. »
+    Shot,
+    /// Applis qu'on peut ouvrir chez l'expéditeur (noms).
+    Apps(Vec<String>),
+    /// « Ouvre cette appli » (un nom de sa liste).
+    Launch(String),
 }
 
 impl Msg {
@@ -229,6 +237,28 @@ impl Msg {
                 out.push(21);
                 out.push(dark as u8);
             }
+            Msg::Shot => out.push(25),
+            Msg::Apps(ref list) => {
+                out.push(26);
+                let mut text = String::new();
+                for n in list {
+                    if text.len() + n.len() > 7_000 {
+                        break;
+                    }
+                    text.push_str(n);
+                    text.push('\n');
+                }
+                out.extend_from_slice(text.as_bytes());
+            }
+            Msg::Launch(ref name) => {
+                out.push(27);
+                out.extend_from_slice(name.as_bytes());
+            }
+            Msg::Pomodoro { kind, secs } => {
+                out.push(24);
+                out.push(kind);
+                out.extend_from_slice(&secs.to_le_bytes());
+            }
             Msg::Note { ts, ref text } => {
                 out.push(22);
                 out.extend_from_slice(&ts.to_le_bytes());
@@ -277,6 +307,10 @@ impl Msg {
             }
             20 => Msg::Status(crate::extras::Info::decode(r)?),
             21 => Msg::Theme(*r.first()? != 0),
+            25 => Msg::Shot,
+            26 => Msg::Apps(String::from_utf8(r.to_vec()).ok()?.lines().filter(|l| !l.is_empty()).map(String::from).collect()),
+            27 => Msg::Launch(String::from_utf8(r.to_vec()).ok()?),
+            24 => Msg::Pomodoro { kind: *r.first()?, secs: u32::from_le_bytes(r.get(1..5)?.try_into().ok()?) },
             22 => Msg::Note { ts: u64::from_le_bytes(r.get(..8)?.try_into().ok()?), text: String::from_utf8(r.get(8..)?.to_vec()).ok()? },
             19 => Msg::Audio { kind: *r.first()?, seq: i16_at(1)? as u16, data: r.get(3..)?.to_vec() },
             13 => {

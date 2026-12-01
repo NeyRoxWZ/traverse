@@ -78,6 +78,8 @@ final class Model: ObservableObject {
     @Published var audioText = ""
     @Published var micInstalled = false
     @Published var themeSync = true
+    @Published var gameMode = true
+    @Published var statsText = ""
     @Published var myBattery = ""
     /// Par code d'ordinateur : (batterie en texte, réveil possible).
     @Published var peerInfo: [String: (battery: String, wake: Bool)] = [:]
@@ -137,6 +139,7 @@ final class Model: ObservableObject {
         soundShare = (values["sound_share"] ?? "1") != "0"
         micShare = (values["mic_share"] ?? "1") != "0"
         themeSync = (values["theme_sync"] ?? "1") != "0"
+        gameMode = (values["game_mode"] ?? "1") != "0"
         dropDir = values["drop_dir"] ?? ""
     }
 
@@ -162,8 +165,9 @@ final class Model: ObservableObject {
         values["sound_share"] = soundShare ? "1" : "0"
         values["mic_share"] = micShare ? "1" : "0"
         values["theme_sync"] = themeSync ? "1" : "0"
+        values["game_mode"] = gameMode ? "1" : "0"
         values["drop_dir"] = dropDir
-        let order = ["id", "name", "code", "pair", "edge", "hold", "theme", "panic", "enabled", "clipboard", "lock_sync", "peer_ip", "exclude", "block_fullscreen", "drop_files", "drop_links", "shortcuts", "drop_dir", "never_sleep", "beta", "sound_in", "sound_share", "mic_share", "theme_sync", "wake"]
+        let order = ["id", "name", "code", "pair", "edge", "hold", "theme", "panic", "enabled", "clipboard", "lock_sync", "peer_ip", "exclude", "block_fullscreen", "drop_files", "drop_links", "shortcuts", "drop_dir", "never_sleep", "beta", "sound_in", "sound_share", "mic_share", "theme_sync", "wake", "game_mode"]
         // Clés connues dans l'ordre, puis celles ajoutées par une version plus récente.
         let keys = order + values.keys.filter { !order.contains($0) }.sorted()
         let text = (keys.compactMap { k in values[k].map { "\(k)=\($0)" } } + peerLines).joined(separator: "\n") + "\n"
@@ -248,6 +252,7 @@ final class Model: ObservableObject {
             case "avail": avail = parts[1]
             case "audio": audioText = parts[1]
             case "mybattery": myBattery = parts[1]
+            case "stats": statsText = parts[1]
             case "peerinfo":
                 let d = parts[1].split(separator: "|", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
                 if d.count == 3 { info[d[0]] = (battery: d[2], wake: d[1] == "1") }
@@ -1000,6 +1005,10 @@ struct ContentView: View {
                     Text(T("Thème clair/sombre synchronisé"))
                     Text(T("Passe un ordinateur en sombre : les autres suivent."))
                 }
+                Toggle(isOn: Binding(get: { m.gameMode }, set: { m.gameMode = $0; m.save(T("Réglage enregistré")) })) {
+                    Text(T("Mode jeu automatique"))
+                    Text(T("Jeu ou vidéo en plein écran : presse-papier partagé et bulles en pause."))
+                }
                 if m.dropFiles {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(T("Dossier des fichiers reçus"))
@@ -1355,6 +1364,12 @@ struct ContentView: View {
                     .foregroundStyle(.secondary)
             }
             .padding(.vertical, 4)
+        }
+        if !m.statsText.isEmpty {
+            Section {
+                LabeledContent(T("Statistiques")) { EmptyView() }
+                Text(m.statsText).foregroundStyle(.secondary)
+            }
         }
         Section {
             LabeledContent {

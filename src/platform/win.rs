@@ -62,9 +62,23 @@ fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
+/// Relance Traverse pour une petite fenêtre (question, choix de fichiers, bulle) : chaque
+/// fenêtre vit dans son propre processus et disparaît une fois fermée.
+fn run_self(args: &[&str], wait: bool) -> Option<std::process::ExitStatus> {
+    let me = std::env::current_exe().ok()?;
+    let mut cmd = std::process::Command::new(me);
+    cmd.args(args);
+    if wait {
+        cmd.status().ok()
+    } else {
+        cmd.spawn().ok();
+        None
+    }
+}
+
+/// Message avec un bouton OK, au style de Traverse.
 fn message_box(text: &str) {
-    let (t, c) = (wide(text), wide("Traverse"));
-    unsafe { MessageBoxW(null_mut(), t.as_ptr(), c.as_ptr(), MB_OK | MB_ICONINFORMATION) };
+    run_self(&["--dialog", text, crate::i18n::tr("OK"), ""], true);
 }
 
 // ---------------------------------------------------------------- installation
@@ -204,9 +218,11 @@ fn clean_autostart() {
 
 /// Traverse.exe --uninstall : retire tout (réglages gardés dans %APPDATA%\Traverse).
 fn uninstall() {
-    let (t, c) = (wide(crate::i18n::tr("Désinstaller Traverse de cet ordinateur ?")), wide("Traverse"));
-    let answer = unsafe { MessageBoxW(null_mut(), t.as_ptr(), c.as_ptr(), MB_YESNO | MB_ICONQUESTION | MB_TOPMOST) };
-    if answer != IDYES {
+    let yes = run_self(
+        &["--dialog", crate::i18n::tr("Désinstaller Traverse de cet ordinateur ?"), crate::i18n::tr("Désinstaller"), crate::i18n::tr("Annuler")],
+        true,
+    );
+    if !yes.is_some_and(|s| s.success()) {
         return;
     }
     // Arrêter l'instance en cours.
@@ -296,11 +312,27 @@ fn ensure_installed() -> bool {
         return false;
     }
     if mutex_exists() {
-        // Déjà lancé : au démarrage de Windows on ne fait rien, sinon on ouvre les réglages.
-        if !std::env::args().any(|a| a == "--autostart") {
-            crate::ctl::request("open-settings");
+        // Une version plus ancienne tourne déjà (fichier téléchargé ouvert à la main) : on
+        // l'arrête, et on prend sa place. Sinon, on montre simplement ses réglages.
+        let running = crate::ctl::request("status")
+            .and_then(|s| s.lines().find_map(|l| l.strip_prefix("version=")).and_then(crate::proto::version_code));
+        let mine = crate::proto::app_version_code();
+        if running.is_none_or(|v| v >= mine) {
+            if !std::env::args().any(|a| a == "--autostart") {
+                crate::ctl::request("open-settings");
+            }
+            return true;
         }
-        return true;
+        config::log(&format!("version {} en cours : remplacée par {}", running.map(crate::proto::version_text).unwrap_or_default(), env!("CARGO_PKG_VERSION")));
+        crate::ctl::request("quit");
+        for _ in 0..50 {
+            if !mutex_exists() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        // Le temps que Windows libère le fichier de l'ancienne version.
+        std::thread::sleep(std::time::Duration::from_millis(400));
     }
     // Sans fenêtre (--silent) : installation directe, comme avant.
     if std::env::args().any(|a| a == "--silent") {
@@ -784,15 +816,17 @@ fn watch_power(hwnd: HWND) {
     }
 }
 
-/// Question Oui/Non dans une fenêtre système (sans bloquer l'appli).
-pub fn ask_yes_no(message: String, done: impl FnOnce(bool) + Send + 'static) {
+/// Question à deux boutons, au style de Traverse (sans bloquer l'appli).
+pub fn ask_choice(message: String, yes: &'static str, no: &'static str, done: impl FnOnce(bool) + Send + 'static) {
     std::thread::spawn(move || {
-        let (t, c) = (wide(&message), wide("Traverse"));
-        let r = unsafe {
-            MessageBoxW(null_mut(), t.as_ptr(), c.as_ptr(), MB_YESNO | MB_ICONQUESTION | MB_TOPMOST | MB_SETFOREGROUND)
-        };
-        done(r == IDYES);
+        let r = run_self(&["--dialog", &message, yes, no], true);
+        done(r.is_some_and(|s| s.success()));
     });
+}
+
+/// Question Accepter / Refuser.
+pub fn ask_yes_no(message: String, done: impl FnOnce(bool) + Send + 'static) {
+    ask_choice(message, crate::i18n::tr("Accepter"), crate::i18n::tr("Refuser"), done);
 }
 
 /// Désinstaller : même chose que depuis « Applications installées ».
@@ -802,27 +836,38 @@ pub fn uninstall_self() {
 
 /// Choisir des fichiers à envoyer (fenêtre de l'Explorateur, sans bloquer l'appli).
 pub fn pick_files(done: impl FnOnce(Vec<PathBuf>) + Send + 'static) {
-    let title = crate::i18n::tr("Fichiers à envoyer à l'autre ordinateur").replace('\'', "''");
-    std::thread::spawn(move || {
-        use std::os::windows::process::CommandExt;
-        let script = format!(
-            "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms; \
-             $d = New-Object System.Windows.Forms.OpenFileDialog; $d.Multiselect = $true; $d.Title = '{title}'; \
-             if ($d.ShowDialog() -eq 'OK') {{ [Console]::Out.Write(($d.FileNames -join \"`n\")) }}"
-        );
-        let out = std::process::Command::new("powershell")
-            .args(["-NoProfile", "-STA", "-Command", &script])
-            .creation_flags(0x0800_0000)
-            .output();
-        let paths = out
-            .map(|o| String::from_utf8_lossy(&o.stdout).lines().filter(|l| !l.trim().is_empty()).map(|l| PathBuf::from(l.trim())).collect())
-            .unwrap_or_default();
-        done(paths);
-    });
+    let title = crate::i18n::tr("Fichiers à envoyer à l'autre ordinateur");
+    std::thread::spawn(move || done(pick_with(title, false)));
 }
 
-/// Notification système (toast Windows 10/11).
+/// Sélecteur de fichiers (ou d'un dossier) au style de Traverse ; bloque jusqu'au choix.
+pub fn pick_with(title: &str, folder: bool) -> Vec<PathBuf> {
+    let out = std::env::temp_dir().join(format!("traverse-pick-{}-{}.txt", std::process::id(), GetTickCount64_safe()));
+    let out_s = out.display().to_string();
+    run_self(&[if folder { "--pick-folder" } else { "--pick-files" }, &out_s, title], true);
+    let paths = std::fs::read_to_string(&out)
+        .map(|s| s.lines().filter(|l| !l.trim().is_empty()).map(|l| PathBuf::from(l.trim())).collect())
+        .unwrap_or_default();
+    let _ = std::fs::remove_file(&out);
+    paths
+}
+
+#[allow(non_snake_case)]
+fn GetTickCount64_safe() -> u64 {
+    unsafe { GetTickCount64() }
+}
+
+/// Notification : petite bulle Traverse en bas à droite.
 pub fn notify(text: &str) {
+    if crate::extras::game_on() {
+        return; // mode jeu : pas de bulle
+    }
+    run_self(&["--toast", text], false);
+}
+
+/// Ancienne notification système (gardée pour référence, plus utilisée).
+#[allow(dead_code)]
+fn notify_system(text: &str) {
     let t = text.replace('\'', "''").replace(['<', '>', '&'], " ");
     let script = format!(
         "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] > $null; \
@@ -916,6 +961,95 @@ pub fn mic_driver_installed() -> bool {
 /// Pas de pilote fourni sur Windows : page de VB-Cable.
 pub fn install_mic_driver() {
     open_url("https://vb-audio.com/Cable/");
+}
+
+/// Décalage horaire local (secondes).
+pub fn utc_offset_secs() -> i64 {
+    use windows_sys::Win32::System::Time::{GetTimeZoneInformation, TIME_ZONE_INFORMATION};
+    let mut tz: TIME_ZONE_INFORMATION = unsafe { zeroed() };
+    let r = unsafe { GetTimeZoneInformation(&mut tz) };
+    let bias = tz.Bias + if r == 2 { tz.DaylightBias } else { tz.StandardBias };
+    -(bias as i64) * 60
+}
+
+/// Capture de tous les écrans en PNG.
+pub fn capture_screen(path: &Path) -> bool {
+    let v = virtual_rect();
+    let (w, h) = (v.right - v.left, v.bottom - v.top);
+    if w <= 0 || h <= 0 {
+        return false;
+    }
+    let mut px = vec![0u8; (w * h * 4) as usize];
+    unsafe {
+        let screen = GetDC(null_mut());
+        let dc = CreateCompatibleDC(screen);
+        let bmp = CreateCompatibleBitmap(screen, w, h);
+        let old = SelectObject(dc, bmp as _);
+        BitBlt(dc, 0, 0, w, h, screen, v.left, v.top, SRCCOPY | CAPTUREBLT);
+        let mut bi: BITMAPINFO = zeroed();
+        bi.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
+        bi.bmiHeader.biWidth = w;
+        bi.bmiHeader.biHeight = -h; // de haut en bas
+        bi.bmiHeader.biPlanes = 1;
+        bi.bmiHeader.biBitCount = 32;
+        GetDIBits(dc, bmp, 0, h as u32, px.as_mut_ptr() as *mut _, &mut bi, DIB_RGB_COLORS);
+        SelectObject(dc, old);
+        DeleteObject(bmp as _);
+        DeleteDC(dc);
+        ReleaseDC(null_mut(), screen);
+    }
+    // BGRA → RGBA, opaque.
+    for p in px.chunks_exact_mut(4) {
+        p.swap(0, 2);
+        p[3] = 255;
+    }
+    let Ok(f) = std::fs::File::create(path) else { return false };
+    let mut enc = png::Encoder::new(std::io::BufWriter::new(f), w as u32, h as u32);
+    enc.set_color(png::ColorType::Rgba);
+    enc.set_depth(png::BitDepth::Eight);
+    enc.write_header().and_then(|mut wr| wr.write_image_data(&px)).is_ok()
+}
+
+/// Applis du menu Démarrer (nom → raccourci), pour les ouvrir depuis un autre ordinateur.
+pub fn app_list() -> Vec<(String, PathBuf)> {
+    let mut out = Vec::new();
+    let roots = [
+        std::env::var_os("ProgramData").map(|p| PathBuf::from(p).join("Microsoft\\Windows\\Start Menu\\Programs")),
+        std::env::var_os("APPDATA").map(|p| PathBuf::from(p).join("Microsoft\\Windows\\Start Menu\\Programs")),
+    ];
+    fn walk(dir: &Path, depth: u8, out: &mut Vec<(String, PathBuf)>) {
+        let Ok(rd) = std::fs::read_dir(dir) else { return };
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.is_dir() && depth < 2 {
+                walk(&p, depth + 1, out);
+            } else if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("lnk")) {
+                let name = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+                let low = name.to_lowercase();
+                if ["uninstall", "désinstaller", "desinstaller", "readme", "help", "aide", "documentation", "website"].iter().any(|w| low.contains(w)) {
+                    continue;
+                }
+                out.push((name, p));
+            }
+        }
+    }
+    for r in roots.into_iter().flatten() {
+        walk(&r, 0, &mut out);
+    }
+    out.sort_by_key(|(n, _)| n.to_lowercase());
+    out.dedup_by(|a, b| a.0.eq_ignore_ascii_case(&b.0));
+    out
+}
+
+/// Ouvre une appli de la liste par son nom.
+pub fn launch_app(name: &str) -> bool {
+    match app_list().into_iter().find(|(n, _)| n == name) {
+        Some((_, p)) => {
+            open_path(&p);
+            true
+        }
+        None => false,
+    }
 }
 
 /// Navigateurs dont une fenêtre tirée jusqu'au bord passe sur l'autre ordinateur.
@@ -2118,6 +2252,27 @@ fn left_button_down() -> bool {
 // ---------------------------------------------------------------- démarrage
 
 pub fn main() {
+    // Petites fenêtres au style de Traverse (processus à part, qui se ferment après usage).
+    let args: Vec<String> = std::env::args().collect();
+    match args.get(1).map(|s| s.as_str()) {
+        Some("--dialog") => {
+            let get = |i: usize| args.get(i).cloned().unwrap_or_default();
+            let yes = crate::settings::run_dialog(&get(2), &get(3), &get(4));
+            std::process::exit(if yes { 0 } else { 1 });
+        }
+        Some(m @ ("--pick-files" | "--pick-folder")) => {
+            let (out, title) = (args.get(2).cloned().unwrap_or_default(), args.get(3).cloned().unwrap_or_default());
+            let paths = crate::settings::run_picker(&title, m == "--pick-folder");
+            let text: Vec<String> = paths.iter().map(|p| p.display().to_string()).collect();
+            let _ = std::fs::write(out, text.join("\n"));
+            return;
+        }
+        Some("--toast") => {
+            crate::settings::run_toast(&args.get(2).cloned().unwrap_or_default());
+            return;
+        }
+        _ => {}
+    }
     if std::env::args().any(|a| a == "--transfers") {
         let name = wide("Local\\TraverseTransfers");
         unsafe {

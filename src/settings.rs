@@ -732,6 +732,15 @@ impl Settings {
                 self.cfg.theme_sync = !self.cfg.theme_sync;
                 self.save(tr("Réglage enregistré"));
             }
+            separator(ui, p);
+            let mut flip_game = false;
+            row(ui, p, tr("Mode jeu automatique"), Some(tr("Jeu ou vidéo en plein écran : presse-papier partagé et bulles en pause.")), |ui| {
+                flip_game = toggle(ui, p, self.cfg.game_mode)
+            });
+            if flip_game {
+                self.cfg.game_mode = !self.cfg.game_mode;
+                self.save(tr("Réglage enregistré"));
+            }
             if self.cfg.drop_files {
                 separator(ui, p);
                 row(ui, p, tr("Dossier des fichiers reçus"), Some(&st.drop_dir), |_| {});
@@ -751,25 +760,12 @@ impl Settings {
                 match choice {
                     Some("pick") => {
                         let out = self.picked.clone();
-                        let title = tr("Où ranger les fichiers reçus ?").replace('\'', "''");
+                        let title = tr("Où ranger les fichiers reçus ?");
                         std::thread::spawn(move || {
-                            use std::os::windows::process::CommandExt;
-                            let script = format!(
-                                "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms; \
-                                 $d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description = '{title}'; \
-                                 if ($d.ShowDialog() -eq 'OK') {{ [Console]::Out.Write($d.SelectedPath) }}"
-                            );
-                            let r = std::process::Command::new("powershell")
-                                .args(["-NoProfile", "-STA", "-Command", &script])
-                                .creation_flags(0x0800_0000)
-                                .output();
-                            if let Ok(o) = r {
-                                let path = String::from_utf8_lossy(&o.stdout).trim().to_string();
-                                if !path.is_empty() {
-                                    *out.lock().unwrap() = Some(path);
-                                    if let Some((_, ctx)) = LIVE.get() {
-                                        ctx.request_repaint();
-                                    }
+                            if let Some(path) = crate::platform::pick_with(title, true).into_iter().next() {
+                                *out.lock().unwrap() = Some(path.display().to_string());
+                                if let Some((_, ctx)) = LIVE.get() {
+                                    ctx.request_repaint();
                                 }
                             }
                         });
@@ -1385,6 +1381,10 @@ impl Settings {
                 });
                 card(ui, p, |ui| {
                     let mut go = false;
+                    if !st.stats.is_empty() {
+                        row(ui, p, tr("Statistiques"), Some(&st.stats), |_| {});
+                        separator(ui, p);
+                    }
                     let (mut exp, mut imp) = (false, false);
                     row(ui, p, tr("Réglages"), Some(tr("Garde une copie de tes réglages, ou reprends ceux d'un autre ordinateur.")), |ui| {
                         imp = button(ui, p, tr("Importer…"), false).clicked();
@@ -2224,6 +2224,505 @@ impl eframe::App for Installer {
                         });
                     }
                 }
+            });
+    }
+}
+
+// ---------------------------------------------------------------- fenêtres à la place de celles de Windows
+
+const DIALOG_TITLE: &str = "Traverse";
+const DIALOG_SIZE: [f32; 2] = [440.0, 214.0];
+
+struct Dialog {
+    message: String,
+    yes: String,
+    no: String,
+    answer: Arc<Mutex<bool>>,
+    logo: Option<egui::TextureHandle>,
+    title_styled: bool,
+    shown: Instant,
+}
+
+/// Question ou message au style de Traverse (remplace la boîte de dialogue de Windows).
+/// `no` vide : un seul bouton. Renvoie vrai si on a cliqué `yes`.
+pub fn run_dialog(message: &str, yes: &str, no: &str) -> bool {
+    let cfg = Config::load();
+    crate::i18n::set_lang(&cfg.lang);
+    let answer = Arc::new(Mutex::new(false));
+    let icon = egui::IconData { rgba: APP_ICON_64.to_vec(), width: 64, height: 64 };
+    // Hauteur selon la longueur du texte (environ 48 caractères par ligne).
+    let lines = message.lines().map(|l| (l.chars().count() / 48 + 1) as f32).sum::<f32>().max(2.0);
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title(DIALOG_TITLE)
+            .with_inner_size([DIALOG_SIZE[0], DIALOG_SIZE[1] - 40.0 + lines * 19.0])
+            .with_decorations(false)
+            .with_resizable(false)
+            .with_always_on_top()
+            .with_active(true)
+            .with_icon(Arc::new(icon)),
+        centered: true,
+        ..Default::default()
+    };
+    let (m, y, n, a) = (message.to_string(), yes.to_string(), no.to_string(), answer.clone());
+    let _ = eframe::run_native(
+        "Traverse dialogue",
+        options,
+        Box::new(move |cc| {
+            setup_fonts(&cc.egui_ctx);
+            Ok(Box::new(Dialog { message: m, yes: y, no: n, answer: a, logo: None, title_styled: false, shown: Instant::now() }))
+        }),
+    );
+    let r = *answer.lock().unwrap();
+    r
+}
+
+impl eframe::App for Dialog {
+    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        let dark = ctx.system_theme() != Some(egui::Theme::Light);
+        let p = pal(dark);
+        apply_style(&ctx, &p);
+        if !self.title_styled {
+            self.title_styled = style_window(DIALOG_TITLE, dark, p.bg, p.text);
+        }
+        if self.logo.is_none() {
+            self.logo = logo_texture(&ctx);
+        }
+        let (enter, esc) = ctx.input(|i| (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Escape)));
+        if enter {
+            *self.answer.lock().unwrap() = true;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        } else if esc {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+        let k = ease_out(self.shown.elapsed().as_secs_f32() / 0.35);
+        if k < 1.0 {
+            ctx.request_repaint();
+        }
+        egui::Panel::top("titlebar")
+            .exact_size(TITLE_H)
+            .resizable(false)
+            .show_separator_line(false)
+            .frame(Frame::NONE)
+            .show(ui, |ui| title_bar_with(ui, &p, false, DIALOG_TITLE));
+        egui::CentralPanel::default()
+            .frame(Frame::default().fill(p.bg).inner_margin(Margin { left: 24, right: 24, top: 6, bottom: 20 }))
+            .show(ui, |ui| {
+                ui.horizontal_top(|ui| {
+                    let (r, _) = ui.allocate_exact_size(Vec2::splat(52.0), Sense::hover());
+                    if let Some(logo) = &self.logo {
+                        let img = Rect::from_center_size(r.center() + Vec2::new(0.0, (1.0 - k) * 6.0), Vec2::splat(48.0));
+                        ui.painter().image(logo.id(), img, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE.gamma_multiply(k));
+                    }
+                    ui.add_space(14.0);
+                    ui.vertical(|ui| {
+                        ui.add_space(4.0);
+                        let mut first = true;
+                        for line in self.message.split('\n') {
+                            if line.trim().is_empty() {
+                                ui.add_space(6.0);
+                                continue;
+                            }
+                            let rt = RichText::new(line).size(if first { 14.5 } else { 13.5 });
+                            ui.label(if first { rt.family(semibold()).color(p.text) } else { rt.color(p.sub) });
+                            first = false;
+                        }
+                    });
+                });
+                ui.with_layout(Layout::bottom_up(Align::Max), |ui| {
+                    ui.horizontal(|ui| {
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if button(ui, &p, &self.yes, true).clicked() {
+                                *self.answer.lock().unwrap() = true;
+                                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                            }
+                            if !self.no.is_empty() {
+                                ui.add_space(8.0);
+                                if button(ui, &p, &self.no, false).clicked() {
+                                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                                }
+                            }
+                        });
+                    });
+                });
+            });
+    }
+}
+
+// ---------------------------------------------------------------- choisir des fichiers / un dossier
+
+const PICK_TITLE: &str = "Choisir — Traverse";
+const PICK_SIZE: [f32; 2] = [760.0, 500.0];
+
+struct Entry {
+    name: String,
+    path: std::path::PathBuf,
+    dir: bool,
+    size: u64,
+}
+
+struct Picker {
+    title: String,
+    folder_mode: bool,
+    cwd: std::path::PathBuf,
+    entries: Vec<Entry>,
+    selected: Vec<std::path::PathBuf>,
+    history: Vec<std::path::PathBuf>,
+    result: Arc<Mutex<Vec<std::path::PathBuf>>>,
+    title_styled: bool,
+    last_click: Option<(std::path::PathBuf, Instant)>,
+}
+
+fn places() -> Vec<(String, std::path::PathBuf)> {
+    let home = std::env::var_os("USERPROFILE").map(std::path::PathBuf::from).unwrap_or_default();
+    let mut out = Vec::new();
+    for (label, dir) in [
+        (tr("Bureau"), "Desktop"),
+        (tr("Documents"), "Documents"),
+        (tr("Téléchargements"), "Downloads"),
+        (tr("Images"), "Pictures"),
+        (tr("Vidéos"), "Videos"),
+        (tr("Musique"), "Music"),
+    ] {
+        let p = [home.join(dir), home.join("OneDrive").join(dir)].into_iter().find(|p| p.is_dir());
+        if let Some(p) = p {
+            out.push((label.to_string(), p));
+        }
+    }
+    for l in b'C'..=b'Z' {
+        let p = std::path::PathBuf::from(format!("{}:\\", l as char));
+        if p.exists() {
+            out.push((format!("{} ({}:)", tr("Disque"), l as char), p));
+        }
+    }
+    out
+}
+
+fn read_dir_sorted(dir: &std::path::Path, folders_only: bool) -> Vec<Entry> {
+    let mut v: Vec<Entry> = std::fs::read_dir(dir)
+        .map(|rd| {
+            rd.flatten()
+                .filter_map(|e| {
+                    let name = e.file_name().to_string_lossy().into_owned();
+                    if name.starts_with('.') || name.starts_with('$') || name.eq_ignore_ascii_case("desktop.ini") {
+                        return None;
+                    }
+                    let md = e.metadata().ok()?;
+                    let dir = md.is_dir();
+                    if folders_only && !dir {
+                        return None;
+                    }
+                    Some(Entry { name, path: e.path(), dir, size: md.len() })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    v.sort_by(|a, b| b.dir.cmp(&a.dir).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+    v
+}
+
+/// Sélecteur de fichiers (ou d'un dossier) au style de Traverse.
+pub fn run_picker(title: &str, folder_mode: bool) -> Vec<std::path::PathBuf> {
+    let cfg = Config::load();
+    crate::i18n::set_lang(&cfg.lang);
+    let result = Arc::new(Mutex::new(Vec::new()));
+    let icon = egui::IconData { rgba: APP_ICON_64.to_vec(), width: 64, height: 64 };
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title(PICK_TITLE)
+            .with_inner_size(PICK_SIZE)
+            .with_min_inner_size([560.0, 360.0])
+            .with_decorations(false)
+            .with_resizable(true)
+            .with_active(true)
+            .with_icon(Arc::new(icon)),
+        centered: true,
+        ..Default::default()
+    };
+    let start = places().into_iter().find(|(_, p)| p.ends_with(if folder_mode { "Documents" } else { "Desktop" })).map(|(_, p)| p).unwrap_or_else(|| "C:\\".into());
+    let (t, r) = (title.to_string(), result.clone());
+    let _ = eframe::run_native(
+        "Traverse choisir",
+        options,
+        Box::new(move |cc| {
+            setup_fonts(&cc.egui_ctx);
+            let entries = read_dir_sorted(&start, folder_mode);
+            Ok(Box::new(Picker {
+                title: t,
+                folder_mode,
+                cwd: start,
+                entries,
+                selected: Vec::new(),
+                history: Vec::new(),
+                result: r,
+                title_styled: false,
+                last_click: None,
+            }))
+        }),
+    );
+    let v = result.lock().unwrap().clone();
+    v
+}
+
+impl Picker {
+    fn go(&mut self, dir: std::path::PathBuf) {
+        if dir != self.cwd {
+            self.history.push(std::mem::replace(&mut self.cwd, dir));
+        }
+        self.entries = read_dir_sorted(&self.cwd, self.folder_mode);
+        self.selected.clear();
+    }
+}
+
+impl eframe::App for Picker {
+    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        let dark = ctx.system_theme() != Some(egui::Theme::Light);
+        let p = pal(dark);
+        apply_style(&ctx, &p);
+        if !self.title_styled {
+            self.title_styled = style_window(PICK_TITLE, dark, p.sidebar, p.text);
+        }
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+        egui::Panel::top("titlebar")
+            .exact_size(TITLE_H)
+            .resizable(false)
+            .show_separator_line(false)
+            .frame(Frame::NONE)
+            .show(ui, |ui| title_bar_with(ui, &p, true, &self.title));
+        let mut go_to = None;
+        egui::Panel::left("places")
+            .exact_size(SIDEBAR_W)
+            .resizable(false)
+            .show_separator_line(false)
+            .frame(Frame::default().fill(p.sidebar).inner_margin(Margin { left: 10, right: 10, top: 6, bottom: 10 }))
+            .show(ui, |ui| {
+                for (label, path) in places() {
+                    let sel = self.cwd == path;
+                    let (r, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 30.0), Sense::click());
+                    if sel {
+                        ui.painter().rect_filled(r, 7.0, p.accent);
+                    } else if resp.hovered() {
+                        ui.painter().rect_filled(r, 7.0, p.hover);
+                    }
+                    folder_glyph(ui.painter(), Pos2::new(r.left() + 16.0, r.center().y), if sel { Color32::WHITE } else { p.accent });
+                    ui.painter().text(Pos2::new(r.left() + 32.0, r.center().y), Align2::LEFT_CENTER, &label, FontId::proportional(13.5), if sel { Color32::WHITE } else { p.text });
+                    if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                        go_to = Some(path);
+                    }
+                }
+            });
+        let mut done = false;
+        egui::Panel::bottom("actions")
+            .exact_size(60.0)
+            .resizable(false)
+            .show_separator_line(false)
+            .frame(Frame::default().fill(p.bg).inner_margin(Margin { left: 18, right: 18, top: 12, bottom: 12 }))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    let info = if self.folder_mode {
+                        self.cwd.display().to_string()
+                    } else if self.selected.is_empty() {
+                        tr("Aucun fichier choisi (Ctrl pour en choisir plusieurs)").to_string()
+                    } else {
+                        crate::i18n::trf("{} élément(s) choisi(s)", &[&self.selected.len().to_string()])
+                    };
+                    ui.label(RichText::new(info).color(p.sub).size(12.5));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let ok_label = if self.folder_mode { tr("Choisir ce dossier") } else { tr("Choisir") };
+                        let can = self.folder_mode || !self.selected.is_empty();
+                        if button(ui, &p, ok_label, can).clicked() && can {
+                            done = true;
+                        }
+                        ui.add_space(8.0);
+                        if button(ui, &p, tr("Annuler"), false).clicked() {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                        }
+                    });
+                });
+            });
+        egui::CentralPanel::default()
+            .frame(Frame::default().fill(p.bg).inner_margin(Margin { left: 18, right: 18, top: 8, bottom: 6 }))
+            .show(ui, |ui| {
+                // Barre : précédent, dossier parent, chemin.
+                ui.horizontal(|ui| {
+                    let back = !self.history.is_empty();
+                    if button(ui, &p, "‹", false).clicked() && back {
+                        if let Some(prev) = self.history.pop() {
+                            self.cwd = prev;
+                            self.entries = read_dir_sorted(&self.cwd, self.folder_mode);
+                            self.selected.clear();
+                        }
+                    }
+                    if button(ui, &p, "↑", false).clicked() {
+                        if let Some(parent) = self.cwd.parent() {
+                            go_to = Some(parent.to_path_buf());
+                        }
+                    }
+                    ui.add_space(6.0);
+                    let name = self.cwd.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| self.cwd.display().to_string());
+                    ui.label(RichText::new(name).family(semibold()).size(16.0));
+                });
+                ui.add_space(8.0);
+                let ctrl = ctx.input(|i| i.modifiers.ctrl);
+                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                    if self.entries.is_empty() {
+                        ui.add_space(30.0);
+                        ui.vertical_centered(|ui| ui.label(RichText::new(tr("Dossier vide")).color(p.sub)));
+                    }
+                    for e in &self.entries {
+                        let sel = self.selected.contains(&e.path);
+                        let (r, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 32.0), Sense::click());
+                        if sel {
+                            ui.painter().rect_filled(r, 7.0, p.accent.gamma_multiply(0.22));
+                        } else if resp.hovered() {
+                            ui.painter().rect_filled(r, 7.0, p.hover);
+                        }
+                        let ic = Pos2::new(r.left() + 16.0, r.center().y);
+                        if e.dir {
+                            folder_glyph(ui.painter(), ic, p.accent);
+                        } else {
+                            file_glyph(ui.painter(), ic, p.sub);
+                        }
+                        ui.painter().text(Pos2::new(r.left() + 34.0, r.center().y), Align2::LEFT_CENTER, &e.name, FontId::proportional(13.5), p.text);
+                        if !e.dir {
+                            ui.painter().text(Pos2::new(r.right() - 10.0, r.center().y), Align2::RIGHT_CENTER, human_size(e.size), FontId::proportional(12.0), p.sub);
+                        }
+                        if resp.clicked() {
+                            let double = self.last_click.as_ref().is_some_and(|(q, t)| *q == e.path && t.elapsed() < Duration::from_millis(450));
+                            self.last_click = Some((e.path.clone(), Instant::now()));
+                            if e.dir && (double || self.folder_mode) {
+                                go_to = Some(e.path.clone());
+                            } else if !e.dir {
+                                if double {
+                                    self.selected = vec![e.path.clone()];
+                                    done = true;
+                                } else if ctrl {
+                                    if sel {
+                                        self.selected.retain(|x| x != &e.path);
+                                    } else {
+                                        self.selected.push(e.path.clone());
+                                    }
+                                } else {
+                                    self.selected = vec![e.path.clone()];
+                                }
+                            } else {
+                                self.selected = vec![e.path.clone()];
+                            }
+                        }
+                    }
+                });
+            });
+        if let Some(d) = go_to {
+            self.go(d);
+        }
+        if done {
+            *self.result.lock().unwrap() = if self.folder_mode { vec![self.cwd.clone()] } else { self.selected.clone() };
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+    }
+}
+
+fn folder_glyph(painter: &egui::Painter, c: Pos2, col: Color32) {
+    let body = Rect::from_center_size(c + Vec2::new(0.0, 1.0), Vec2::new(16.0, 11.0));
+    painter.rect_filled(Rect::from_min_size(body.min - Vec2::new(0.0, 2.5), Vec2::new(7.0, 4.0)), 1.5, col);
+    painter.rect_filled(body, 2.0, col);
+}
+
+fn file_glyph(painter: &egui::Painter, c: Pos2, col: Color32) {
+    let r = Rect::from_center_size(c, Vec2::new(12.0, 15.0));
+    painter.rect_stroke(r, 2.0, Stroke::new(1.3, col), egui::StrokeKind::Middle);
+    painter.line_segment([Pos2::new(r.left() + 3.0, r.center().y), Pos2::new(r.right() - 3.0, r.center().y)], Stroke::new(1.0, col));
+    painter.line_segment([Pos2::new(r.left() + 3.0, r.center().y + 3.0), Pos2::new(r.right() - 4.0, r.center().y + 3.0)], Stroke::new(1.0, col));
+}
+
+// ---------------------------------------------------------------- bulle de notification
+
+const TOAST_TITLE: &str = "Traverse notification";
+const TOAST_SIZE: [f32; 2] = [360.0, 86.0];
+
+struct Toast {
+    text: String,
+    shown: Instant,
+    placed: bool,
+    styled: bool,
+    logo: Option<egui::TextureHandle>,
+}
+
+/// Petite bulle en bas à droite de l'écran, qui disparaît toute seule (remplace les
+/// notifications de Windows, signées « Windows PowerShell »).
+pub fn run_toast(text: &str) {
+    let cfg = Config::load();
+    crate::i18n::set_lang(&cfg.lang);
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title(TOAST_TITLE)
+            .with_inner_size(TOAST_SIZE)
+            .with_decorations(false)
+            .with_resizable(false)
+            .with_always_on_top()
+            .with_active(false)
+            .with_taskbar(false),
+        ..Default::default()
+    };
+    let t = text.to_string();
+    let _ = eframe::run_native(
+        "Traverse bulle",
+        options,
+        Box::new(move |cc| {
+            setup_fonts(&cc.egui_ctx);
+            Ok(Box::new(Toast { text: t, shown: Instant::now(), placed: false, styled: false, logo: None }))
+        }),
+    );
+}
+
+impl eframe::App for Toast {
+    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        let dark = ctx.system_theme() != Some(egui::Theme::Light);
+        let p = pal(dark);
+        apply_style(&ctx, &p);
+        if !self.styled {
+            self.styled = style_window(TOAST_TITLE, dark, p.card, p.text);
+        }
+        if self.logo.is_none() {
+            self.logo = logo_texture(&ctx);
+        }
+        let t = self.shown.elapsed().as_secs_f32();
+        if !self.placed {
+            if let Some(m) = ctx.input(|i| i.viewport().monitor_size) {
+                let pos = Pos2::new(m.x - TOAST_SIZE[0] - 18.0, m.y - TOAST_SIZE[1] - 64.0);
+                ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(pos.max(Pos2::ZERO)));
+                self.placed = true;
+            }
+        }
+        // Visible 5 s, puis s'efface ; un clic la ferme.
+        let alpha = ease_out(t / 0.3).min(((5.6 - t) / 0.5).clamp(0.0, 1.0));
+        if t > 5.6 {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+        ctx.request_repaint_after(Duration::from_millis(16));
+        egui::CentralPanel::default()
+            .frame(Frame::default().fill(p.card).inner_margin(Margin { left: 14, right: 14, top: 12, bottom: 12 }))
+            .show(ui, |ui| {
+                let r = ui.max_rect();
+                if ui.interact(r, egui::Id::new("toast"), Sense::click()).clicked() {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+                ui.horizontal(|ui| {
+                    let (lr, _) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::hover());
+                    if let Some(logo) = &self.logo {
+                        ui.painter().image(logo.id(), lr, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE.gamma_multiply(alpha));
+                    }
+                    ui.add_space(10.0);
+                    ui.vertical(|ui| {
+                        ui.label(RichText::new("Traverse").family(semibold()).size(13.0).color(p.text.gamma_multiply(alpha)));
+                        ui.label(RichText::new(&self.text).size(12.5).color(p.sub.gamma_multiply(alpha)));
+                    });
+                });
             });
     }
 }
