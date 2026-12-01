@@ -2,6 +2,12 @@
 
 All notable changes to Traverse. Versions follow [semantic versioning](https://semver.org).
 
+## 0.6.15 (experimental)
+- **Text shortcuts** (*Settings › Text shortcuts*): type `;mail` then space and it's replaced by your text, in any app. Default keywords: `mail`, `phone`, `addr`, `sig`, `date`, `time` (fill in your own). Prefix and "after a space / right away" are up to you. Same shortcuts on every computer.
+- **Send to phone** (icon menu): files or the clipboard, shown as a QR code. Scan it with the phone's camera (same Wi-Fi): a page opens to download or copy. Nothing to install on the phone; closed after 10 minutes.
+- **Shared folder**: "Traverse Shared" in your home folder is kept identical on all your computers (added, changed and deleted files). Can be turned off in *Settings › General*.
+- **View another computer's screen** (icon menu › Other computers): a small window refreshed about once a second. The other computer shows a "… is viewing your screen" notice.
+
 ## 0.6.14 (experimental)
 - **Windows: Traverse-style windows everywhere.** Update questions ("Install" / "Later"), pairing requests, messages, uninstall confirmation, file and folder choosers and pop-up notifications now use Traverse's own windows instead of the plain Windows ones.
 - **Windows: opening a newer downloaded file updates Traverse.** Before, it only opened the settings of the old version still running.

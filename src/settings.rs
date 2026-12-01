@@ -23,19 +23,21 @@ enum Page {
     General,
     Devices,
     Passage,
+    Snippets,
     Sound,
     Update,
     About,
 }
 
 impl Page {
-    const ALL: [Page; 6] = [Page::General, Page::Devices, Page::Passage, Page::Sound, Page::Update, Page::About];
+    const ALL: [Page; 7] = [Page::General, Page::Devices, Page::Passage, Page::Snippets, Page::Sound, Page::Update, Page::About];
 
     fn title(self) -> &'static str {
         match self {
             Page::General => tr("Général"),
             Page::Devices => tr("Appareils"),
             Page::Passage => tr("Passage"),
+            Page::Snippets => tr("Raccourcis texte"),
             Page::Sound => tr("Son"),
             Page::Update => tr("Mise à jour"),
             Page::About => tr("À propos"),
@@ -47,6 +49,7 @@ impl Page {
             Page::General => Color32::from_rgb(142, 142, 147),
             Page::Devices => Color32::from_rgb(10, 132, 255),
             Page::Passage => Color32::from_rgb(52, 199, 89),
+            Page::Snippets => Color32::from_rgb(48, 176, 199),
             Page::Sound => Color32::from_rgb(255, 55, 95),
             Page::Update => Color32::from_rgb(94, 92, 230),
             Page::About => Color32::from_rgb(99, 99, 102),
@@ -176,6 +179,13 @@ fn glyph(painter: &egui::Painter, r: Rect, page: Page, c: Color32) {
             painter.line_segment([p(3.0, -3.5), p(6.5, 0.0)], s);
             painter.line_segment([p(3.0, 3.5), p(6.5, 0.0)], s);
         }
+        Page::Snippets => {
+            // Texte et curseur.
+            painter.line_segment([p(-6.5, -4.0), p(1.5, -4.0)], s);
+            painter.line_segment([p(-6.5, 0.0), p(1.5, 0.0)], s);
+            painter.line_segment([p(-6.5, 4.0), p(-1.0, 4.0)], s);
+            painter.line_segment([p(5.0, -6.0), p(5.0, 6.0)], s);
+        }
         Page::Sound => {
             // Haut-parleur et deux ondes.
             let body = vec![p(-6.5, -2.0), p(-3.5, -2.0), p(0.0, -5.5), p(0.0, 5.5), p(-3.5, 2.0), p(-6.5, 2.0)];
@@ -296,8 +306,12 @@ fn secs(v: f32) -> String {
 
 /// Champ de saisie façon macOS : fond doux, bordure fine, anneau bleu quand actif.
 fn field(ui: &mut Ui, p: &Pal, text: &mut String, width: f32, hint: &str, mono: bool) -> Response {
+    field_id(ui, p, text, width, hint, mono, egui::Id::new(("field", hint, width as i32)))
+}
+
+/// Comme `field`, avec un identifiant donné (plusieurs champs pareils dans une liste).
+fn field_id(ui: &mut Ui, p: &Pal, text: &mut String, width: f32, hint: &str, mono: bool, id: egui::Id) -> Response {
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 30.0), Sense::hover());
-    let id = egui::Id::new(("field", hint, width as i32));
     let focused = ui.memory(|m| m.has_focus(id));
     let painter = ui.painter().clone();
     if focused {
@@ -405,6 +419,8 @@ struct Settings {
     /// Enregistrement de la touche panique en cours (+ erreur éventuelle).
     recording: bool,
     panic_err: Option<String>,
+    /// Raccourcis texte en cours d'édition (mot-clé, texte), chargés à l'ouverture de la page.
+    snips: Option<Vec<(String, String)>>,
 }
 
 const RED: Color32 = Color32::from_rgb(255, 69, 58);
@@ -740,6 +756,20 @@ impl Settings {
             if flip_game {
                 self.cfg.game_mode = !self.cfg.game_mode;
                 self.save(tr("Réglage enregistré"));
+            }
+            separator(ui, p);
+            let (mut flip_shared, mut open_shared) = (false, false);
+            row(ui, p, tr("Dossier partagé"), Some(tr("Ce que tu ranges dans « Traverse partagé » (ton dossier personnel) est copié sur tes autres ordinateurs.")), |ui| {
+                flip_shared = toggle(ui, p, self.cfg.shared_folder);
+                ui.add_space(6.0);
+                open_shared = button(ui, p, tr("Ouvrir"), false).clicked();
+            });
+            if flip_shared {
+                self.cfg.shared_folder = !self.cfg.shared_folder;
+                self.save(tr("Réglage enregistré"));
+            }
+            if open_shared {
+                crate::platform::open_path(&crate::shared::root());
             }
             if self.cfg.drop_files {
                 separator(ui, p);
@@ -1282,6 +1312,87 @@ impl Settings {
                         self.save(tr("Applis exclues enregistrées"));
                     }
                 });
+            }
+            Page::Snippets => {
+                card(ui, p, |ui| {
+                    let mut flip = false;
+                    row(ui, p, tr("Raccourcis texte"), Some(tr("Tape ;mail puis espace : remplacé par ton adresse, dans toutes les applis. Identiques sur tous tes ordinateurs.")), |ui| {
+                        flip = toggle(ui, p, self.cfg.snippets_on)
+                    });
+                    if flip {
+                        self.cfg.snippets_on = !self.cfg.snippets_on;
+                        self.save(tr("Réglage enregistré"));
+                    }
+                    separator(ui, p);
+                    let mut prefix = self.cfg.snippet_prefix.clone();
+                    let mut changed = false;
+                    row(ui, p, tr("Préfixe"), Some(tr("Ce qu'on tape avant le mot-clé.")), |ui| {
+                        changed = field(ui, p, &mut prefix, 70.0, ";", true).lost_focus();
+                    });
+                    if changed && !prefix.trim().is_empty() && prefix.trim() != self.cfg.snippet_prefix {
+                        self.cfg.snippet_prefix = prefix.trim().chars().take(3).collect();
+                        self.save(tr("Réglage enregistré"));
+                    }
+                    separator(ui, p);
+                    ui.add_space(6.0);
+                    let mut pick = None;
+                    for (key, label) in [("space", tr("Remplacer après un espace")), ("instant", tr("Remplacer tout de suite"))] {
+                        if choice_row(ui, p, label, self.cfg.snippet_trigger == key) {
+                            pick = Some(key);
+                        }
+                        ui.add_space(4.0);
+                    }
+                    if let Some(k) = pick {
+                        self.cfg.snippet_trigger = k.into();
+                        self.save(tr("Réglage enregistré"));
+                    }
+                    ui.add_space(4.0);
+                });
+                let path = config::dir().join(crate::extras::SNIPPETS);
+                let snips = self.snips.get_or_insert_with(|| {
+                    std::fs::read_to_string(&path)
+                        .unwrap_or_default()
+                        .lines()
+                        .filter_map(|l| l.split_once('\t').map(|(k, v)| (k.to_string(), v.replace("\\n", "\n"))))
+                        .collect()
+                });
+                let mut save = false;
+                let mut remove = None;
+                card(ui, p, |ui| {
+                    ui.add_space(8.0);
+                    for (i, (k, v)) in snips.iter_mut().enumerate() {
+                        ui.horizontal(|ui| {
+                            save |= field_id(ui, p, k, 110.0, tr("mot-clé"), true, egui::Id::new(("snip-k", i))).lost_focus();
+                            ui.add_space(6.0);
+                            let w = (ui.available_width() - 46.0).max(120.0);
+                            save |= field_id(ui, p, v, w, tr("texte (vide = désactivé)"), false, egui::Id::new(("snip-v", i))).lost_focus();
+                            ui.add_space(6.0);
+                            if button(ui, p, "×", false).clicked() {
+                                remove = Some(i);
+                            }
+                        });
+                        ui.add_space(6.0);
+                    }
+                    if button(ui, p, tr("Ajouter"), false).clicked() {
+                        snips.push((String::new(), String::new()));
+                    }
+                    ui.add_space(6.0);
+                    ui.label(RichText::new(tr("{date} et {time} sont remplacés par la date et l'heure.")).color(p.sub).size(12.0));
+                    ui.add_space(8.0);
+                });
+                if let Some(i) = remove {
+                    snips.remove(i);
+                    save = true;
+                }
+                if save {
+                    let text: String = snips
+                        .iter()
+                        .filter(|(k, _)| !k.trim().is_empty())
+                        .map(|(k, v)| format!("{}\t{}\n", k.trim().to_lowercase().replace(['\t', ' '], ""), v.replace('\n', "\\n")))
+                        .collect();
+                    let _ = std::fs::write(&path, text);
+                    self.flash = Some((tr("Raccourcis enregistrés (aussi sur tes autres ordinateurs)").into(), Instant::now()));
+                }
             }
             Page::Sound => {
                 card(ui, p, |ui| {
@@ -1991,6 +2102,7 @@ pub fn run() {
                 last_dark: None,
                 recording: false,
                 panic_err: None,
+                snips: None,
             }))
         }),
     );
@@ -2724,5 +2836,185 @@ impl eframe::App for Toast {
                     });
                 });
             });
+    }
+}
+
+// ---------------------------------------------------------------- QR code pour le téléphone
+
+const QR_TITLE: &str = "Envoyer au téléphone";
+
+struct QrWin {
+    url: String,
+    modules: Vec<bool>,
+    width: usize,
+    styled: bool,
+}
+
+pub fn run_qr(url: &str) {
+    let cfg = Config::load();
+    crate::i18n::set_lang(&cfg.lang);
+    let Ok(code) = qrcode::QrCode::new(url.as_bytes()) else { return };
+    let width = code.width();
+    let modules: Vec<bool> = code.to_colors().into_iter().map(|c| c == qrcode::Color::Dark).collect();
+    let icon = egui::IconData { rgba: APP_ICON_64.to_vec(), width: 64, height: 64 };
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title(QR_TITLE)
+            .with_inner_size([380.0, 500.0])
+            .with_decorations(false)
+            .with_resizable(false)
+            .with_always_on_top()
+            .with_icon(Arc::new(icon)),
+        centered: true,
+        ..Default::default()
+    };
+    let u = url.to_string();
+    let _ = eframe::run_native(
+        "Traverse QR",
+        options,
+        Box::new(move |cc| {
+            setup_fonts(&cc.egui_ctx);
+            Ok(Box::new(QrWin { url: u, modules, width, styled: false }))
+        }),
+    );
+}
+
+impl eframe::App for QrWin {
+    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        let dark = ctx.system_theme() != Some(egui::Theme::Light);
+        let p = pal(dark);
+        apply_style(&ctx, &p);
+        if !self.styled {
+            self.styled = style_window(QR_TITLE, dark, p.bg, p.text);
+        }
+        egui::Panel::top("titlebar")
+            .exact_size(TITLE_H)
+            .resizable(false)
+            .show_separator_line(false)
+            .frame(Frame::NONE)
+            .show(ui, |ui| title_bar_with(ui, &p, false, tr(QR_TITLE)));
+        egui::CentralPanel::default()
+            .frame(Frame::default().fill(p.bg).inner_margin(Margin { left: 26, right: 26, top: 6, bottom: 22 }))
+            .show(ui, |ui| {
+                ui.vertical_centered(|ui| {
+                    ui.label(RichText::new(tr("Scanne avec l'appareil photo du téléphone")).family(semibold()).size(16.0));
+                    ui.add_space(4.0);
+                    ui.label(RichText::new(tr("Même Wi-Fi que cet ordinateur. Valable 10 minutes.")).color(p.sub).size(12.5));
+                    ui.add_space(16.0);
+                    let side = 268.0;
+                    let (r, _) = ui.allocate_exact_size(Vec2::splat(side), Sense::hover());
+                    ui.painter().rect_filled(r, 16.0, Color32::WHITE);
+                    let quiet = 2.0;
+                    let cell = (side - 24.0) / (self.width as f32 + quiet * 2.0);
+                    let origin = r.min + Vec2::splat(12.0 + quiet * cell);
+                    for (i, dark_mod) in self.modules.iter().enumerate() {
+                        if *dark_mod {
+                            let (x, y) = ((i % self.width) as f32, (i / self.width) as f32);
+                            let m = Rect::from_min_size(origin + Vec2::new(x * cell, y * cell), Vec2::splat(cell + 0.5));
+                            ui.painter().rect_filled(m, 0.0, Color32::from_rgb(20, 20, 24));
+                        }
+                    }
+                    ui.add_space(14.0);
+                    ui.label(RichText::new(&self.url).color(p.sub).size(11.5));
+                    ui.add_space(12.0);
+                    if button(ui, &p, tr("Fermer"), true).clicked() {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
+                });
+            });
+    }
+}
+
+// ---------------------------------------------------------------- aperçu de l'écran d'un autre ordinateur
+
+struct Viewer {
+    path: std::path::PathBuf,
+    title: String,
+    tex: Option<egui::TextureHandle>,
+    seen: Option<std::time::SystemTime>,
+    styled: bool,
+}
+
+fn load_png(path: &std::path::Path) -> Option<egui::ColorImage> {
+    let f = std::fs::File::open(path).ok()?;
+    let mut dec = png::Decoder::new(std::io::BufReader::new(f));
+    dec.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+    let mut reader = dec.read_info().ok()?;
+    let mut buf = vec![0; reader.output_buffer_size()];
+    let info = reader.next_frame(&mut buf).ok()?;
+    let (w, h) = (info.width as usize, info.height as usize);
+    let rgba: Vec<u8> = match info.color_type.samples() {
+        4 => buf[..w * h * 4].to_vec(),
+        3 => buf[..w * h * 3].chunks_exact(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect(),
+        _ => return None,
+    };
+    Some(egui::ColorImage::from_rgba_unmultiplied([w, h], &rgba))
+}
+
+pub fn run_viewer(path: &std::path::Path, name: &str) {
+    let cfg = Config::load();
+    crate::i18n::set_lang(&cfg.lang);
+    let title = crate::i18n::trf("Écran de {}", &[name]);
+    let icon = egui::IconData { rgba: APP_ICON_64.to_vec(), width: 64, height: 64 };
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title(title.clone())
+            .with_inner_size([720.0, 450.0 + TITLE_H])
+            .with_min_inner_size([360.0, 240.0])
+            .with_decorations(false)
+            .with_resizable(true)
+            .with_icon(Arc::new(icon)),
+        centered: true,
+        ..Default::default()
+    };
+    let p = path.to_path_buf();
+    let _ = eframe::run_native(
+        "Traverse aperçu",
+        options,
+        Box::new(move |cc| {
+            setup_fonts(&cc.egui_ctx);
+            Ok(Box::new(Viewer { path: p, title, tex: None, seen: None, styled: false }))
+        }),
+    );
+}
+
+impl eframe::App for Viewer {
+    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        let dark = ctx.system_theme() != Some(egui::Theme::Light);
+        let p = pal(dark);
+        apply_style(&ctx, &p);
+        if !self.styled {
+            self.styled = style_window(&self.title, dark, p.bg, p.text);
+        }
+        ctx.request_repaint_after(Duration::from_millis(300));
+        let m = std::fs::metadata(&self.path).and_then(|m| m.modified()).ok();
+        if m.is_some() && m != self.seen {
+            if let Some(img) = load_png(&self.path) {
+                self.tex = Some(ctx.load_texture("apercu", img, egui::TextureOptions::LINEAR));
+                self.seen = m;
+            }
+        }
+        egui::Panel::top("titlebar")
+            .exact_size(TITLE_H)
+            .resizable(false)
+            .show_separator_line(false)
+            .frame(Frame::NONE)
+            .show(ui, |ui| title_bar_with(ui, &p, false, &self.title));
+        egui::CentralPanel::default().frame(Frame::default().fill(Color32::BLACK)).show(ui, |ui| {
+            let area = ui.max_rect();
+            match &self.tex {
+                Some(t) => {
+                    let s = t.size_vec2();
+                    let k = (area.width() / s.x).min(area.height() / s.y);
+                    let r = Rect::from_center_size(area.center(), s * k);
+                    ui.painter().image(t.id(), r, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
+                }
+                None => {
+                    ui.painter().text(area.center(), Align2::CENTER_CENTER, tr("Connexion à l'écran…"), FontId::proportional(15.0), Color32::from_gray(170));
+                }
+            }
+        });
     }
 }

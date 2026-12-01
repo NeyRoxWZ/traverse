@@ -334,3 +334,31 @@ Capture d'écran	Screenshot	Captura de pantalla	Bildschirmfoto	Captura de tela	S
 Ouvrir une appli	Open an app	Abrir una app	App öffnen	Abrir um app	Apri un'app
 Capture demandée : elle arrive dans Téléchargements.	Screenshot requested: it will arrive in Downloads.	Captura solicitada: llegará a Descargas.	Bildschirmfoto angefordert: Es landet in Downloads.	Captura solicitada: ela chegará em Downloads.	Screenshot richiesto: arriverà in Download.
 Capture	Screenshot	Captura	Bildschirmfoto	Captura	Screenshot
+Raccourcis texte	Text shortcuts	Atajos de texto	Textkürzel	Atalhos de texto	Scorciatoie di testo
+Tape ;mail puis espace : remplacé par ton adresse, dans toutes les applis. Identiques sur tous tes ordinateurs.	Type ;mail then space: replaced by your address, in every app. The same on all your computers.	Escribe ;mail y luego espacio: se sustituye por tu dirección, en todas las apps. Iguales en todos tus ordenadores.	Tippe ;mail und dann Leertaste: wird durch deine Adresse ersetzt, in allen Apps. Gleich auf all deinen Computern.	Digite ;mail e depois espaço: substituído pelo seu endereço, em todos os apps. Iguais em todos os seus computadores.	Scrivi ;mail e poi spazio: sostituito dal tuo indirizzo, in tutte le app. Uguali su tutti i tuoi computer.
+Préfixe	Prefix	Prefijo	Präfix	Prefixo	Prefisso
+Ce qu'on tape avant le mot-clé.	What you type before the keyword.	Lo que escribes antes de la palabra clave.	Was du vor dem Stichwort tippst.	O que você digita antes da palavra-chave.	Ciò che scrivi prima della parola chiave.
+Remplacer après un espace	Replace after a space	Sustituir tras un espacio	Nach einem Leerzeichen ersetzen	Substituir após um espaço	Sostituisci dopo uno spazio
+Remplacer tout de suite	Replace right away	Sustituir enseguida	Sofort ersetzen	Substituir imediatamente	Sostituisci subito
+mot-clé	keyword	palabra clave	Stichwort	palavra-chave	parola chiave
+texte (vide = désactivé)	text (empty = off)	texto (vacío = desactivado)	Text (leer = aus)	texto (vazio = desativado)	testo (vuoto = disattivato)
+{date} et {time} sont remplacés par la date et l'heure.	{date} and {time} are replaced by the date and time.	{date} y {time} se sustituyen por la fecha y la hora.	{date} und {time} werden durch Datum und Uhrzeit ersetzt.	{date} e {time} são substituídos pela data e hora.	{date} e {time} vengono sostituiti da data e ora.
+Raccourcis enregistrés (aussi sur tes autres ordinateurs)	Shortcuts saved (on your other computers too)	Atajos guardados (también en tus otros ordenadores)	Kürzel gespeichert (auch auf deinen anderen Computern)	Atalhos salvos (também nos seus outros computadores)	Scorciatoie salvate (anche sugli altri computer)
+Remplacer	Replace	Sustituir	Ersetzen	Substituir	Sostituisci
+Envoyer au téléphone	Send to phone	Enviar al teléfono	An Telefon senden	Enviar para o celular	Invia al telefono
+Des fichiers…	Files…	Archivos…	Dateien…	Arquivos…	File…
+Le presse-papier	The clipboard	El portapapeles	Die Zwischenablage	A área de transferência	Gli appunti
+Scanne avec l'appareil photo du téléphone	Scan with your phone's camera	Escanea con la cámara del teléfono	Mit der Kamera des Telefons scannen	Escaneie com a câmera do celular	Scansiona con la fotocamera del telefono
+Même Wi-Fi que cet ordinateur. Valable 10 minutes.	Same Wi-Fi as this computer. Valid for 10 minutes.	Mismo Wi-Fi que este ordenador. Válido 10 minutos.	Gleiches WLAN wie dieser Computer. 10 Minuten gültig.	Mesmo Wi-Fi deste computador. Válido por 10 minutos.	Stesso Wi-Fi di questo computer. Valido 10 minuti.
+Le presse-papier est vide.	The clipboard is empty.	El portapapeles está vacío.	Die Zwischenablage ist leer.	A área de transferência está vazia.	Gli appunti sono vuoti.
+Copié	Copied	Copiado	Kopiert	Copiado	Copiato
+Copier le texte	Copy text	Copiar texto	Text kopieren	Copiar texto	Copia testo
+Envoyé depuis ton ordinateur.	Sent from your computer.	Enviado desde tu ordenador.	Von deinem Computer gesendet.	Enviado do seu computador.	Inviato dal tuo computer.
+Image	Image	Imagen	Bild	Imagem	Immagine
+Dossier partagé	Shared folder	Carpeta compartida	Geteilter Ordner	Pasta compartilhada	Cartella condivisa
+Traverse partagé	Traverse Shared	Traverse compartido	Traverse geteilt	Traverse compartilhado	Traverse condiviso
+Ce que tu ranges dans « Traverse partagé » (ton dossier personnel) est copié sur tes autres ordinateurs.	What you put in "Traverse Shared" (your home folder) is copied to your other computers.	Lo que guardes en «Traverse compartido» (tu carpeta personal) se copia en tus otros ordenadores.	Was du in „Traverse geteilt" (dein Benutzerordner) ablegst, wird auf deine anderen Computer kopiert.	O que você coloca em "Traverse compartilhado" (sua pasta pessoal) é copiado para os outros computadores.	Ciò che metti in «Traverse condiviso» (la tua cartella personale) viene copiato sugli altri computer.
+Voir son écran	View its screen	Ver su pantalla	Bildschirm ansehen	Ver a tela	Vedi lo schermo
+Écran de {}	{}'s screen	Pantalla de {}	Bildschirm von {}	Tela de {}	Schermo di {}
+Connexion à l'écran…	Connecting to the screen…	Conectando con la pantalla…	Verbindung zum Bildschirm…	Conectando à tela…	Connessione allo schermo…
+{} regarde ton écran	{} is viewing your screen	{} está viendo tu pantalla	{} sieht deinen Bildschirm	{} está vendo sua tela	{} sta guardando il tuo schermo

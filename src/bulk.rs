@@ -161,6 +161,10 @@ pub enum Purpose {
     Drop,
     /// Comme Drop, puis ouvert à l'arrivée (fenêtre de document passée d'un écran à l'autre).
     Open,
+    /// Dossier partagé : écrit au même chemin (remplace), avec sa date d'origine.
+    Folder,
+    /// Image d'aperçu de l'écran de l'autre (remplace la précédente).
+    Preview,
 }
 
 /// Ce qui arrive de l'autre appareil.
@@ -292,8 +296,15 @@ fn send_files(w: &mut Writer, paths: &[PathBuf], purpose: Purpose, max: Option<u
         Purpose::Clipboard => 0u8,
         Purpose::Drop => 1,
         Purpose::Open => 2,
+        Purpose::Folder => 3,
+        Purpose::Preview => 4,
     }];
     head.extend_from_slice(&total.to_le_bytes());
+    if purpose == Purpose::Folder {
+        let (sub, mtime) = FOLDER_HEAD.with(|h| h.borrow().clone());
+        head.extend_from_slice(&mtime.to_le_bytes());
+        head.extend_from_slice(sub.as_bytes());
+    }
     w.frame(FILES, &head)?;
     let mut buf = vec![0u8; CHUNK_SIZE];
     for (rel, path, is_dir, size) in items {
@@ -360,6 +371,42 @@ pub fn send_clip(target: Target, clip: Clip) {
             }
         })
         .ok();
+}
+
+thread_local! {
+    /// (sous-dossier, date) du fichier de dossier partagé en cours d'envoi.
+    static FOLDER_HEAD: std::cell::RefCell<(String, u64)> = const { std::cell::RefCell::new((String::new(), 0)) };
+}
+
+/// Dossier partagé : envoie un fichier, rangé dans `sub` chez l'autre, avec sa date.
+pub fn send_folder(target: Target, sub: String, path: PathBuf, mtime: u64) {
+    std::thread::Builder::new()
+        .name("bulk-folder".into())
+        .spawn(move || {
+            FOLDER_HEAD.with(|h| *h.borrow_mut() = (sub, mtime));
+            let r = (|| -> std::io::Result<()> {
+                let mut w = Writer::connect(target)?;
+                send_files(&mut w, std::slice::from_ref(&path), Purpose::Folder, None, None)?;
+                w.finish()
+            })();
+            if let Err(e) = r {
+                config::log(&format!("dossier partagé : envoi de {} échoué ({e})", path.display()));
+            }
+        })
+        .ok();
+}
+
+/// Fichier d'aperçu reçu (dans le dossier temporaire).
+pub const PREVIEW_FILE: &str = "traverse-preview.png";
+
+/// Aperçu d'écran : envoie l'image (bloque jusqu'à la fin de l'envoi).
+pub fn send_preview(target: Target, path: &Path) -> bool {
+    (|| -> std::io::Result<()> {
+        let mut w = Writer::connect(target)?;
+        send_files(&mut w, &[path.to_path_buf()], Purpose::Preview, None, None)?;
+        w.finish()
+    })()
+    .is_ok()
 }
 
 /// Envoie des fichiers glissés vers l'autre appareil (en arrière-plan).
@@ -475,11 +522,26 @@ struct Receive {
     file: Option<(BufWriter<File>, u64)>,
     /// Suivi affiché (fichiers glissés seulement).
     xfer: Option<u64>,
+    /// Dossier partagé : date d'origine du fichier reçu.
+    folder_mtime: u64,
 }
 
 impl Receive {
     fn path_for(&mut self, rel: &str) -> Option<PathBuf> {
         let mut parts = safe_parts(rel)?;
+        if self.purpose == Purpose::Preview {
+            // Toujours le même fichier, lu par la fenêtre d'aperçu.
+            self.tops = vec![(parts[0].clone(), PREVIEW_FILE.into())];
+            return Some(self.dest.join(PREVIEW_FILE));
+        }
+        if self.purpose == Purpose::Folder {
+            // Même chemin que chez l'autre : on remplace la version d'ici.
+            let p = parts.iter().fold(self.dest.clone(), |p, c| p.join(c));
+            if !self.tops.iter().any(|(a, _)| *a == parts[0]) {
+                self.tops.push((parts[0].clone(), parts[0].clone()));
+            }
+            return Some(p);
+        }
         let first = parts[0].clone();
         let local = match self.tops.iter().find(|(a, _)| *a == first) {
             Some((_, b)) => b.clone(),
@@ -554,14 +616,26 @@ fn handle_inner(
                 let purpose = match data.first() {
                     Some(&1) => Purpose::Drop,
                     Some(&2) => Purpose::Open,
+                    Some(&3) => Purpose::Folder,
+                    Some(&4) => Purpose::Preview,
                     _ => Purpose::Clipboard,
                 };
-                let dest = if purpose == Purpose::Clipboard { clipboard_dir() } else { downloads_dir() };
+                let mut folder_mtime = 0;
+                let dest = match purpose {
+                    Purpose::Clipboard => clipboard_dir(),
+                    Purpose::Folder => {
+                        folder_mtime = data.get(9..17).map(|b| u64::from_le_bytes(b.try_into().unwrap())).unwrap_or(0);
+                        let sub = String::from_utf8_lossy(data.get(17..).unwrap_or(&[])).into_owned();
+                        crate::shared::dest_dir(&sub).ok_or("dossier partagé : chemin refusé")?
+                    }
+                    Purpose::Preview => std::env::temp_dir(),
+                    _ => downloads_dir(),
+                };
                 std::fs::create_dir_all(&dest).map_err(|e| e.to_string())?;
                 let total = data.get(1..9).map(|b| u64::from_le_bytes(b.try_into().unwrap())).unwrap_or(0);
-                let xfer = (purpose != Purpose::Clipboard).then(|| xfer_start(false, String::new(), 0, total));
+                let xfer = matches!(purpose, Purpose::Drop | Purpose::Open).then(|| xfer_start(false, String::new(), 0, total));
                 *current = xfer;
-                rx = Some(Receive { dest, purpose, tops: Vec::new(), file: None, xfer });
+                rx = Some(Receive { dest, purpose, tops: Vec::new(), file: None, xfer, folder_mtime });
             }
             DIR => {
                 let r = rx.as_mut().ok_or("dossier hors transfert")?;
@@ -612,6 +686,13 @@ fn handle_inner(
                             Purpose::Clipboard => Incoming::Clip(Clip::Files(paths)),
                             Purpose::Drop => Incoming::Dropped(paths),
                             Purpose::Open => Incoming::Opened(paths),
+                            Purpose::Preview => return Ok(()),
+                            Purpose::Folder => {
+                                for p in &paths {
+                                    crate::shared::received(p, r.folder_mtime);
+                                }
+                                return Ok(());
+                            }
                         });
                     }
                 }

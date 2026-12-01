@@ -17,7 +17,9 @@ mod i18n;
 mod keymap;
 mod net;
 mod overlay;
+mod phone;
 mod proto;
+mod shared;
 mod shortcuts;
 #[cfg(windows)]
 mod settings;

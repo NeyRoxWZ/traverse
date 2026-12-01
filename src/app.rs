@@ -123,6 +123,11 @@ pub fn start_clipboard_sync() {
         .ok();
 }
 
+/// Aperçu d'écran : celui qu'on regarde (et dernier « continue ») ; celui qui nous regarde.
+static PREVIEW_TARGET: Mutex<Option<(u64, std::time::Instant)>> = Mutex::new(None);
+static PREVIEW_FOR: Mutex<Option<(u64, std::time::Instant)>> = Mutex::new(None);
+static PREVIEW_RUNNING: AtomicBool = AtomicBool::new(false);
+
 /// Versions déjà proposées dans une fenêtre (une seule fois chacune).
 static ASKED_UPDATE: Mutex<String> = Mutex::new(String::new());
 
@@ -381,6 +386,86 @@ impl<B: Backend> Runtime<B> {
                 }
                 return;
             }
+            NetEvent::Msg(from, Msg::FolderList(list)) => {
+                if self.engine.cfg.enabled && self.engine.cfg.shared_folder {
+                    let want = crate::shared::wanted(&list);
+                    if !want.is_empty() {
+                        config::log(&format!("dossier partagé : {} fichier(s) à récupérer", want.len()));
+                        if let Some(n) = &self.engine.net {
+                            for part in crate::shared::chunks(&want, |s| s.len()) {
+                                n.send_to(from, Msg::FolderWant(part));
+                            }
+                        }
+                    }
+                }
+                return;
+            }
+            NetEvent::Msg(from, Msg::FolderWant(list)) => {
+                if self.engine.cfg.enabled && self.engine.cfg.shared_folder {
+                    if let Some(t) = self.engine.net.as_ref().and_then(|n| n.bulk_target(from)) {
+                        for rel in list {
+                            if let Some((path, mtime)) = crate::shared::file_for(&rel) {
+                                let sub = rel.rsplit_once('/').map(|(d, _)| d.to_string()).unwrap_or_default();
+                                bulk::send_folder(t.clone(), sub, path, mtime);
+                            }
+                        }
+                    }
+                }
+                return;
+            }
+            NetEvent::Msg(_, Msg::FolderDelete(rel)) => {
+                if self.engine.cfg.enabled && self.engine.cfg.shared_folder {
+                    crate::shared::delete(&rel);
+                }
+                return;
+            }
+            NetEvent::Msg(_, Msg::Snippets { ts, text }) => {
+                if self.engine.cfg.enabled {
+                    crate::extras::on_file(crate::extras::SNIPPETS, ts, text);
+                }
+                return;
+            }
+            NetEvent::Msg(from, Msg::PreviewStart) => {
+                if !self.engine.cfg.enabled {
+                    return;
+                }
+                let first = PREVIEW_FOR.lock().unwrap().is_none_or(|(id, t)| id != from || t.elapsed() > std::time::Duration::from_secs(5));
+                *PREVIEW_FOR.lock().unwrap() = Some((from, std::time::Instant::now()));
+                if first {
+                    let who = self.engine.peers().iter().find(|p| p.id == from).map(|p| p.name.clone()).unwrap_or_default();
+                    platform::notify(&crate::i18n::trf("{} regarde ton écran", &[&who]));
+                }
+                if !PREVIEW_RUNNING.swap(true, Ordering::SeqCst) {
+                    if let Some(t) = self.engine.net.as_ref().and_then(|n| n.bulk_target(from)) {
+                        std::thread::spawn(move || {
+                            let tmp = std::env::temp_dir().join("traverse-preview-out.png");
+                            loop {
+                                let alive = PREVIEW_FOR.lock().unwrap().is_some_and(|(id, t)| id == from && t.elapsed() < std::time::Duration::from_secs(3));
+                                if !alive {
+                                    break;
+                                }
+                                let t0 = std::time::Instant::now();
+                                if platform::capture_preview(&tmp) {
+                                    bulk::send_preview(t.clone(), &tmp);
+                                }
+                                std::thread::sleep(std::time::Duration::from_millis(900).saturating_sub(t0.elapsed()));
+                            }
+                            let _ = std::fs::remove_file(&tmp);
+                            PREVIEW_RUNNING.store(false, Ordering::SeqCst);
+                        });
+                    } else {
+                        PREVIEW_RUNNING.store(false, Ordering::SeqCst);
+                    }
+                }
+                return;
+            }
+            NetEvent::Msg(from, Msg::PreviewStop) => {
+                let mut g = PREVIEW_FOR.lock().unwrap();
+                if g.is_some_and(|(id, _)| id == from) {
+                    *g = None;
+                }
+                return;
+            }
             NetEvent::Msg(from, Msg::Shot) => {
                 if !self.engine.cfg.enabled {
                     return;
@@ -504,6 +589,18 @@ impl<B: Backend> Runtime<B> {
 
     /// Liste des ordinateurs vus, pour les réglages.
     pub fn refresh_devices(&mut self) {
+        // Aperçu ouvert : on redit à l'autre de continuer (il s'arrête seul sinon).
+        {
+            let mut g = PREVIEW_TARGET.lock().unwrap();
+            if let Some((id, last)) = g.as_mut() {
+                if last.elapsed() > std::time::Duration::from_secs(1) {
+                    *last = std::time::Instant::now();
+                    if let Some(n) = &self.engine.net {
+                        n.send_to(*id, Msg::PreviewStart);
+                    }
+                }
+            }
+        }
         // Mode jeu (plein écran depuis 3 s) et minuteur Pomodoro.
         {
             let was = crate::extras::game_on();
@@ -540,6 +637,28 @@ impl<B: Backend> Runtime<B> {
                 if let Some((ts, text)) = crate::extras::poll_note() {
                     n.send_all(Msg::Note { ts, text });
                 }
+                if let Some((ts, text)) = crate::extras::poll_file(crate::extras::SNIPPETS) {
+                    n.send_all(Msg::Snippets { ts, text });
+                }
+                // Dossier partagé : ce qui a changé ici part chez les autres (toutes les ~3 s).
+                static FOLDER_AT: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+                let folder_due = FOLDER_AT.lock().unwrap().is_none_or(|t| t.elapsed() > std::time::Duration::from_secs(3));
+                if self.engine.cfg.shared_folder && folder_due {
+                    *FOLDER_AT.lock().unwrap() = Some(std::time::Instant::now());
+                    let (changed, deleted) = crate::shared::poll();
+                    if !changed.is_empty() || !deleted.is_empty() {
+                        config::log(&format!("dossier partagé : {} envoi(s), {} suppression(s)", changed.len(), deleted.len()));
+                    }
+                    for t in n.bulk_targets() {
+                        for (rel, path, mtime) in &changed {
+                            let sub = rel.rsplit_once('/').map(|(d, _)| d.to_string()).unwrap_or_default();
+                            bulk::send_folder(t.clone(), sub, path.clone(), *mtime);
+                        }
+                    }
+                    for rel in deleted {
+                        n.send_all(Msg::FolderDelete(rel));
+                    }
+                }
                 static KNOWN: Mutex<Vec<u64>> = Mutex::new(Vec::new());
                 let ids: Vec<u64> = self.engine.peers().iter().map(|p| p.id).collect();
                 let newcomers: Vec<u64> = {
@@ -553,6 +672,19 @@ impl<B: Backend> Runtime<B> {
                     let apps: Vec<String> = platform::app_list().into_iter().map(|(n, _)| n).collect();
                     for &id in &newcomers {
                         n.send_to(id, Msg::Apps(apps.clone()));
+                    }
+                    if self.engine.cfg.shared_folder {
+                        let list = crate::shared::listing();
+                        for &id in &newcomers {
+                            for part in crate::shared::chunks(&list, |(r, _, _)| r.len() + 18) {
+                                n.send_to(id, Msg::FolderList(part));
+                            }
+                        }
+                    }
+                    if let Some((ts, text)) = crate::extras::current_file(crate::extras::SNIPPETS) {
+                        for &id in &newcomers {
+                            n.send_to(id, Msg::Snippets { ts, text: text.clone() });
+                        }
                     }
                     if let Some((ts, text)) = crate::extras::current_note() {
                         for id in newcomers {
@@ -892,6 +1024,16 @@ impl<B: Backend> Runtime<B> {
         }
     }
 
+    /// Caractère tapé ici (hors pilotage) : raccourci texte à remplacer ?
+    pub fn on_typed(&mut self, c: char) {
+        if self.engine.mode() != Mode::Idle {
+            return;
+        }
+        if let Some((erase, text)) = crate::extras::on_typed(c, &self.engine.cfg) {
+            platform::type_replace(erase, text);
+        }
+    }
+
     pub fn on_tick(&mut self) {
         self.engine.on_tick(&mut self.backend);
         self.after();
@@ -922,6 +1064,55 @@ impl<B: Backend> Runtime<B> {
             }),
             Some(Action::Quit) => platform::quit(),
             Some(Action::Note) => crate::extras::open_note(),
+            Some(Action::SharedFolder) => platform::open_path(&crate::shared::root()),
+            Some(Action::PhoneFiles) => platform::pick_files(|files| {
+                if let Some(url) = crate::phone::share(files, None) {
+                    platform::show_qr(&url);
+                }
+            }),
+            Some(Action::PhoneClip) => {
+                std::thread::spawn(|| {
+                    let (files, text) = match platform::clipboard_read() {
+                        Some(Clip::Text(t)) => (Vec::new(), Some(t)),
+                        Some(Clip::Files(f)) => (f, None),
+                        Some(Clip::Image(png)) => {
+                            let p = std::env::temp_dir().join(format!("{} {}.png", crate::i18n::tr("Image"), crate::extras::stamp()));
+                            let _ = std::fs::write(&p, png);
+                            (vec![p], None)
+                        }
+                        None => (Vec::new(), None),
+                    };
+                    match crate::phone::share(files, text) {
+                        Some(url) => platform::show_qr(&url),
+                        None => platform::notify(crate::i18n::tr("Le presse-papier est vide.")),
+                    }
+                });
+            }
+            Some(Action::Preview(id)) => {
+                let mut target = PREVIEW_TARGET.lock().unwrap();
+                if target.is_some() {
+                    return; // une fenêtre d'aperçu à la fois
+                }
+                *target = Some((id, std::time::Instant::now()));
+                drop(target);
+                let image = std::env::temp_dir().join(bulk::PREVIEW_FILE);
+                let _ = std::fs::remove_file(&image);
+                if let Some(n) = &self.engine.net {
+                    n.send_to(id, Msg::PreviewStart);
+                }
+                let name = self.engine.peers().iter().find(|p| p.id == id).map(|p| p.name.clone()).unwrap_or_default();
+                std::thread::spawn(move || {
+                    platform::show_preview(&image, &name);
+                    platform::run_on_main(move || {
+                        *PREVIEW_TARGET.lock().unwrap() = None;
+                        platform::with_rt(|rt| {
+                            if let Some(n) = &rt.engine.net {
+                                n.send_to(id, Msg::PreviewStop);
+                            }
+                        });
+                    });
+                });
+            }
             Some(Action::Shot(id)) => {
                 if let Some(n) = &self.engine.net {
                     n.send_to(id, Msg::Shot);

@@ -34,6 +34,13 @@ func control(_ command: String, wantReply: Bool = false) -> String? {
 
 // MARK: - Modèle
 
+/// Un raccourci texte : mot-clé → texte.
+struct Snip: Identifiable {
+    let id = UUID()
+    var key: String
+    var text: String
+}
+
 final class Model: ObservableObject {
     @Published var name = ""
     @Published var code = ""
@@ -79,6 +86,12 @@ final class Model: ObservableObject {
     @Published var micInstalled = false
     @Published var themeSync = true
     @Published var gameMode = true
+    @Published var sharedFolder = true
+    @Published var snippetsOn = true
+    @Published var snippetPrefix = ";"
+    @Published var snippetTrigger = "space"
+    /// Raccourcis texte (mot-clé, texte), lus dans snippets.txt.
+    @Published var snips: [Snip] = []
     @Published var statsText = ""
     @Published var myBattery = ""
     /// Par code d'ordinateur : (batterie en texte, réveil possible).
@@ -140,6 +153,11 @@ final class Model: ObservableObject {
         micShare = (values["mic_share"] ?? "1") != "0"
         themeSync = (values["theme_sync"] ?? "1") != "0"
         gameMode = (values["game_mode"] ?? "1") != "0"
+        sharedFolder = (values["shared_folder"] ?? "1") != "0"
+        snippetsOn = (values["snippets"] ?? "1") != "0"
+        snippetPrefix = values["snippet_prefix"] ?? ";"
+        snippetTrigger = values["snippet_trigger"] ?? "space"
+        loadSnips()
         dropDir = values["drop_dir"] ?? ""
     }
 
@@ -166,8 +184,13 @@ final class Model: ObservableObject {
         values["mic_share"] = micShare ? "1" : "0"
         values["theme_sync"] = themeSync ? "1" : "0"
         values["game_mode"] = gameMode ? "1" : "0"
+        values["shared_folder"] = sharedFolder ? "1" : "0"
+        values["snippets"] = snippetsOn ? "1" : "0"
+        let pre = snippetPrefix.trimmingCharacters(in: .whitespaces)
+        values["snippet_prefix"] = pre.isEmpty ? ";" : String(pre.prefix(3))
+        values["snippet_trigger"] = snippetTrigger
         values["drop_dir"] = dropDir
-        let order = ["id", "name", "code", "pair", "edge", "hold", "theme", "panic", "enabled", "clipboard", "lock_sync", "peer_ip", "exclude", "block_fullscreen", "drop_files", "drop_links", "shortcuts", "drop_dir", "never_sleep", "beta", "sound_in", "sound_share", "mic_share", "theme_sync", "wake", "game_mode"]
+        let order = ["id", "name", "code", "pair", "edge", "hold", "theme", "panic", "enabled", "clipboard", "lock_sync", "peer_ip", "exclude", "block_fullscreen", "drop_files", "drop_links", "shortcuts", "drop_dir", "never_sleep", "beta", "sound_in", "sound_share", "mic_share", "theme_sync", "wake", "game_mode", "snippets", "snippet_prefix", "snippet_trigger", "shared_folder"]
         // Clés connues dans l'ordre, puis celles ajoutées par une version plus récente.
         let keys = order + values.keys.filter { !order.contains($0) }.sorted()
         let text = (keys.compactMap { k in values[k].map { "\(k)=\($0)" } } + peerLines).joined(separator: "\n") + "\n"
@@ -285,6 +308,26 @@ final class Model: ObservableObject {
         } else {
             show(T("Adresse invalide (ex. 192.168.1.20)"))
         }
+    }
+
+    var snipsURL: URL { configURL.deletingLastPathComponent().appendingPathComponent("snippets.txt") }
+
+    func loadSnips() {
+        let text = (try? String(contentsOf: snipsURL, encoding: .utf8)) ?? ""
+        snips = text.split(separator: "\n").compactMap { line in
+            let parts = line.split(separator: "\t", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+            guard parts.count == 2 else { return nil }
+            return Snip(key: parts[0], text: parts[1].replacingOccurrences(of: "\\n", with: "\n"))
+        }
+    }
+
+    func saveSnips() {
+        let text = snips
+            .filter { !$0.key.trimmingCharacters(in: .whitespaces).isEmpty }
+            .map { $0.key.lowercased().replacingOccurrences(of: " ", with: "").replacingOccurrences(of: "\t", with: "") + "\t" + $0.text.replacingOccurrences(of: "\n", with: "\\n") + "\n" }
+            .joined()
+        try? text.write(to: snipsURL, atomically: true, encoding: .utf8)
+        show(T("Raccourcis enregistrés (aussi sur tes autres ordinateurs)"))
     }
 
     func show(_ message: String) {
@@ -806,6 +849,7 @@ enum Page: String, CaseIterable, Identifiable {
     case general = "Général"
     case devices = "Appareils"
     case passage = "Passage"
+    case snippets = "Raccourcis texte"
     case sound = "Son"
     case update = "Mise à jour"
     case about = "À propos"
@@ -817,6 +861,7 @@ enum Page: String, CaseIterable, Identifiable {
         case .general: return "gearshape.fill"
         case .devices: return "laptopcomputer.and.iphone"
         case .passage: return "arrow.right.to.line"
+        case .snippets: return "character.cursor.ibeam"
         case .sound: return "speaker.wave.2.fill"
         case .update: return "arrow.down.circle.fill"
         case .about: return "info.circle.fill"
@@ -828,6 +873,7 @@ enum Page: String, CaseIterable, Identifiable {
         case .general: return .gray
         case .devices: return .blue
         case .passage: return .green
+        case .snippets: return .teal
         case .sound: return .pink
         case .update: return .indigo
         case .about: return Color(white: 0.45)
@@ -908,6 +954,7 @@ struct ContentView: View {
             case .general: general
             case .devices: devices
             case .passage: passage
+            case .snippets: snippets
             case .sound: sound
             case .update: update
             case .about: about
@@ -1008,6 +1055,18 @@ struct ContentView: View {
                 Toggle(isOn: Binding(get: { m.gameMode }, set: { m.gameMode = $0; m.save(T("Réglage enregistré")) })) {
                     Text(T("Mode jeu automatique"))
                     Text(T("Jeu ou vidéo en plein écran : presse-papier partagé et bulles en pause."))
+                }
+                HStack {
+                    Toggle(isOn: Binding(get: { m.sharedFolder }, set: { m.sharedFolder = $0; m.save(T("Réglage enregistré")) })) {
+                        Text(T("Dossier partagé"))
+                        Text(T("Ce que tu ranges dans « Traverse partagé » (ton dossier personnel) est copié sur tes autres ordinateurs."))
+                    }
+                    Button(T("Ouvrir")) {
+                        let home = FileManager.default.homeDirectoryForCurrentUser
+                        let names = ["Traverse partagé", "Traverse Shared", "Traverse compartido", "Traverse geteilt", "Traverse compartilhado", "Traverse condiviso"]
+                        let dir = names.map { home.appendingPathComponent($0) }.first { FileManager.default.fileExists(atPath: $0.path) }
+                        NSWorkspace.shared.open(dir ?? home)
+                    }
                 }
                 if m.dropFiles {
                     VStack(alignment: .leading, spacing: 8) {
@@ -1168,6 +1227,54 @@ struct ContentView: View {
                     Text(T("Adresse IP de l'autre appareil"))
                     Text(m.localIP.isEmpty ? T("Facultatif, si les ordinateurs ne se trouvent pas tout seuls.") : T("Facultatif, si les ordinateurs ne se trouvent pas tout seuls. Cet ordinateur : {}", m.localIP))
                 }
+            }
+        }
+    }
+
+    var snippets: some View {
+        Group {
+            Section {
+                Toggle(isOn: Binding(get: { m.snippetsOn }, set: { m.snippetsOn = $0; m.save(T("Réglage enregistré")) })) {
+                    Text(T("Raccourcis texte"))
+                    Text(T("Tape ;mail puis espace : remplacé par ton adresse, dans toutes les applis. Identiques sur tous tes ordinateurs."))
+                }
+                LabeledContent {
+                    TextField("", text: Binding(get: { m.snippetPrefix }, set: { m.snippetPrefix = $0 }))
+                        .frame(width: 60)
+                        .font(.body.monospaced())
+                        .onSubmit { m.save(T("Réglage enregistré")) }
+                } label: {
+                    Text(T("Préfixe"))
+                    Text(T("Ce qu'on tape avant le mot-clé."))
+                }
+                Picker(T("Remplacer"), selection: Binding(get: { m.snippetTrigger }, set: { m.snippetTrigger = $0; m.save(T("Réglage enregistré")) })) {
+                    Text(T("Remplacer après un espace")).tag("space")
+                    Text(T("Remplacer tout de suite")).tag("instant")
+                }
+            }
+            Section {
+                ForEach(Array(m.snips.enumerated()), id: \.element.id) { i, s in
+                    HStack {
+                        TextField(T("mot-clé"), text: Binding(get: { i < m.snips.count ? m.snips[i].key : "" }, set: { if i < m.snips.count { m.snips[i].key = $0 } }))
+                            .font(.body.monospaced())
+                            .frame(width: 110)
+                            .onSubmit { m.saveSnips() }
+                        TextField(T("texte (vide = désactivé)"), text: Binding(get: { i < m.snips.count ? m.snips[i].text : "" }, set: { if i < m.snips.count { m.snips[i].text = $0 } }))
+                            .onSubmit { m.saveSnips() }
+                        Button {
+                            m.snips.removeAll { $0.id == s.id }
+                            m.saveSnips()
+                        } label: { Image(systemName: "minus.circle.fill").foregroundStyle(.secondary) }
+                        .buttonStyle(.plain)
+                    }
+                }
+                HStack {
+                    Button(T("Ajouter")) { m.snips.append(Snip(key: "", text: "")) }
+                    Spacer()
+                    Button(T("Enregistrer")) { m.saveSnips() }.buttonStyle(.borderedProminent)
+                }
+            } footer: {
+                Text(T("{date} et {time} sont remplacés par la date et l'heure.")).foregroundStyle(.secondary)
             }
         }
     }
@@ -1401,6 +1508,101 @@ struct ContentView: View {
     }
 }
 
+// MARK: - Aperçu de l'écran d'un autre ordinateur
+
+let viewerArgs: (String, String)? = {
+    let a = CommandLine.arguments
+    guard let i = a.firstIndex(of: "--viewer"), i + 2 < a.count else { return nil }
+    return (a[i + 1], a[i + 2])
+}()
+
+final class ViewerModel: ObservableObject {
+    @Published var image: NSImage?
+    private var seen: Date?
+    private var timer: Timer?
+    let path: String
+
+    init(path: String) {
+        self.path = path
+        timer = Timer.scheduledTimer(withTimeInterval: 0.3, repeats: true) { [weak self] _ in self?.reload() }
+    }
+
+    func reload() {
+        let m = (try? FileManager.default.attributesOfItem(atPath: path)[.modificationDate]) as? Date
+        guard let m, m != seen, let img = NSImage(contentsOfFile: path) else { return }
+        seen = m
+        image = img
+    }
+}
+
+struct ViewerView: View {
+    let path: String
+    let name: String
+    @StateObject private var model: ViewerModel
+
+    init(path: String, name: String) {
+        self.path = path
+        self.name = name
+        _model = StateObject(wrappedValue: ViewerModel(path: path))
+    }
+
+    var body: some View {
+        ZStack {
+            Color.black
+            if let img = model.image {
+                Image(nsImage: img).resizable().aspectRatio(contentMode: .fit)
+            } else {
+                Text(T("Connexion à l'écran…")).foregroundStyle(.secondary)
+            }
+        }
+        .frame(minWidth: 360, idealWidth: 720, minHeight: 220, idealHeight: 450)
+        .navigationTitle(T("Écran de {}", name))
+    }
+}
+
+// MARK: - QR code pour le téléphone
+
+let qrArg: String? = {
+    let a = CommandLine.arguments
+    guard let i = a.firstIndex(of: "--qr"), i + 1 < a.count else { return nil }
+    return a[i + 1]
+}()
+
+func qrImage(_ text: String) -> NSImage? {
+    guard let f = CIFilter(name: "CIQRCodeGenerator") else { return nil }
+    f.setValue(Data(text.utf8), forKey: "inputMessage")
+    f.setValue("M", forKey: "inputCorrectionLevel")
+    guard let out = f.outputImage?.transformed(by: CGAffineTransform(scaleX: 12, y: 12)) else { return nil }
+    let rep = NSCIImageRep(ciImage: out)
+    let img = NSImage(size: rep.size)
+    img.addRepresentation(rep)
+    return img
+}
+
+struct QRView: View {
+    let url: String
+
+    var body: some View {
+        VStack(spacing: 14) {
+            Text(T("Scanne avec l'appareil photo du téléphone")).font(.title3.weight(.semibold))
+            Text(T("Même Wi-Fi que cet ordinateur. Valable 10 minutes.")).foregroundStyle(.secondary)
+            if let img = qrImage(url) {
+                Image(nsImage: img)
+                    .interpolation(.none)
+                    .resizable()
+                    .frame(width: 240, height: 240)
+                    .padding(14)
+                    .background(Color.white, in: RoundedRectangle(cornerRadius: 16))
+            }
+            Text(url).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+            Button(T("Fermer")) { NSApp.terminate(nil) }.keyboardShortcut(.defaultAction)
+        }
+        .padding(28)
+        .frame(width: 360)
+        .navigationTitle(T("Envoyer au téléphone"))
+    }
+}
+
 // MARK: - Fenêtre de transfert
 
 let transfersMode = CommandLine.arguments.contains("--transfers")
@@ -1550,7 +1752,11 @@ struct TraverseSettingsApp: App {
 
     var body: some Scene {
         Window("Réglages Traverse", id: "settings") {
-            if transfersMode {
+            if let (path, name) = viewerArgs {
+                ViewerView(path: path, name: name)
+            } else if let url = qrArg {
+                QRView(url: url)
+            } else if transfersMode {
                 TransferView()
             } else {
                 ContentView()

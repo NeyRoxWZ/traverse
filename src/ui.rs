@@ -28,8 +28,13 @@ pub enum Action {
     PomoWork,
     PomoBreak,
     PomoStop,
+    SharedFolder,
+    PhoneFiles,
+    PhoneClip,
     /// Capture d'écran de cet ordinateur.
     Shot(u64),
+    /// Voir l'écran de cet ordinateur (petite fenêtre).
+    Preview(u64),
     /// Ouvrir cette appli sur cet ordinateur.
     Launch(u64, String),
 }
@@ -47,6 +52,9 @@ pub struct Tray {
     pomo_break: MenuItem,
     pomo_stop: MenuItem,
     remote: Submenu,
+    phone_files: MenuItem,
+    shared: MenuItem,
+    phone_clip: MenuItem,
     remote_items: Vec<(MenuId, Action)>,
     remote_subs: Vec<Submenu>,
     remote_plain: Vec<MenuItem>,
@@ -122,10 +130,15 @@ impl Tray {
         let pomo_stop = MenuItem::new(crate::i18n::tr("Arrêter"), false, None);
         pomo.append_items(&[&pomo_status, &PredefinedMenuItem::separator(), &pomo_work, &pomo_break, &pomo_stop]).map_err(|e| e.to_string())?;
         let remote = Submenu::new(crate::i18n::tr("Autres ordinateurs"), false);
+        let shared = MenuItem::new(crate::i18n::tr("Dossier partagé"), true, None);
+        let phone = Submenu::new(crate::i18n::tr("Envoyer au téléphone"), true);
+        let phone_files = MenuItem::new(crate::i18n::tr("Des fichiers…"), true, None);
+        let phone_clip = MenuItem::new(crate::i18n::tr("Le presse-papier"), true, None);
+        phone.append_items(&[&phone_files, &phone_clip]).map_err(|e| e.to_string())?;
         let settings = MenuItem::new(crate::i18n::tr("Réglages…"), true, None);
         let quit = MenuItem::new(crate::i18n::tr("Quitter Traverse"), true, None);
         let menu = Menu::new();
-        menu.append_items(&[&status, &PredefinedMenuItem::separator(), &send, &remote, &history, &note, &pomo, &PredefinedMenuItem::separator(), &toggle, &settings, &quit])
+        menu.append_items(&[&status, &PredefinedMenuItem::separator(), &send, &phone, &shared, &remote, &history, &note, &pomo, &PredefinedMenuItem::separator(), &toggle, &settings, &quit])
             .map_err(|e| e.to_string())?;
 
         let (icon, _template) = make_icon(Light::Off);
@@ -152,6 +165,9 @@ impl Tray {
             pomo_break,
             pomo_stop,
             remote,
+            phone_files,
+            phone_clip,
+            shared,
             remote_items: Vec::new(),
             remote_subs: Vec::new(),
             remote_plain: Vec::new(),
@@ -179,6 +195,12 @@ impl Tray {
             Some(Action::PomoBreak)
         } else if id == self.pomo_stop.id() {
             Some(Action::PomoStop)
+        } else if id == self.shared.id() {
+            Some(Action::SharedFolder)
+        } else if id == self.phone_files.id() {
+            Some(Action::PhoneFiles)
+        } else if id == self.phone_clip.id() {
+            Some(Action::PhoneClip)
         } else if let Some((_, a)) = self.remote_items.iter().find(|(i, _)| i == id) {
             Some(a.clone())
         } else {
@@ -210,8 +232,11 @@ impl Tray {
         self.remote_items.clear();
         for (id, name, apps) in peers {
             let sub = Submenu::new(name, true);
+            let view = MenuItem::new(crate::i18n::tr("Voir son écran"), true, None);
             let shot = MenuItem::new(crate::i18n::tr("Capture d'écran"), true, None);
+            let _ = sub.append(&view);
             let _ = sub.append(&shot);
+            self.remote_items.push((view.id().clone(), Action::Preview(*id)));
             self.remote_items.push((shot.id().clone(), Action::Shot(*id)));
             if !apps.is_empty() {
                 let _ = sub.append(&PredefinedMenuItem::separator());

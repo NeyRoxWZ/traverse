@@ -154,6 +154,17 @@ pub enum Msg {
     Apps(Vec<String>),
     /// « Ouvre cette appli » (un nom de sa liste).
     Launch(String),
+    /// Raccourcis texte (contenu de snippets.txt) et date d'enregistrement.
+    Snippets { ts: u64, text: String },
+    /// Dossier partagé : ce que l'expéditeur a (chemin, taille, date), par morceaux.
+    FolderList(Vec<(String, u64, u64)>),
+    /// Dossier partagé : « envoie-moi ces fichiers ».
+    FolderWant(Vec<String>),
+    /// Dossier partagé : fichier supprimé chez l'expéditeur.
+    FolderDelete(String),
+    /// « Montre-moi ton écran » (renvoyé chaque seconde tant que la fenêtre est ouverte).
+    PreviewStart,
+    PreviewStop,
 }
 
 impl Msg {
@@ -238,6 +249,30 @@ impl Msg {
                 out.push(dark as u8);
             }
             Msg::Shot => out.push(25),
+            Msg::PreviewStart => out.push(32),
+            Msg::PreviewStop => out.push(33),
+            Msg::FolderList(ref list) => {
+                out.push(29);
+                for (rel, size, mtime) in list {
+                    out.extend_from_slice(&size.to_le_bytes());
+                    out.extend_from_slice(&mtime.to_le_bytes());
+                    out.extend_from_slice(&(rel.len().min(u16::MAX as usize) as u16).to_le_bytes());
+                    out.extend_from_slice(&rel.as_bytes()[..rel.len().min(u16::MAX as usize)]);
+                }
+            }
+            Msg::FolderWant(ref list) => {
+                out.push(30);
+                out.extend_from_slice(list.join("\n").as_bytes());
+            }
+            Msg::FolderDelete(ref rel) => {
+                out.push(31);
+                out.extend_from_slice(rel.as_bytes());
+            }
+            Msg::Snippets { ts, ref text } => {
+                out.push(28);
+                out.extend_from_slice(&ts.to_le_bytes());
+                out.extend_from_slice(text.as_bytes());
+            }
             Msg::Apps(ref list) => {
                 out.push(26);
                 let mut text = String::new();
@@ -308,6 +343,24 @@ impl Msg {
             20 => Msg::Status(crate::extras::Info::decode(r)?),
             21 => Msg::Theme(*r.first()? != 0),
             25 => Msg::Shot,
+            32 => Msg::PreviewStart,
+            33 => Msg::PreviewStop,
+            29 => {
+                let mut list = Vec::new();
+                let mut i = 0;
+                while i + 18 <= r.len() {
+                    let size = u64::from_le_bytes(r[i..i + 8].try_into().ok()?);
+                    let mtime = u64::from_le_bytes(r[i + 8..i + 16].try_into().ok()?);
+                    let n = u16::from_le_bytes(r[i + 16..i + 18].try_into().ok()?) as usize;
+                    let rel = String::from_utf8(r.get(i + 18..i + 18 + n)?.to_vec()).ok()?;
+                    list.push((rel, size, mtime));
+                    i += 18 + n;
+                }
+                Msg::FolderList(list)
+            }
+            30 => Msg::FolderWant(String::from_utf8(r.to_vec()).ok()?.lines().filter(|l| !l.is_empty()).map(String::from).collect()),
+            31 => Msg::FolderDelete(String::from_utf8(r.to_vec()).ok()?),
+            28 => Msg::Snippets { ts: u64::from_le_bytes(r.get(..8)?.try_into().ok()?), text: String::from_utf8(r.get(8..)?.to_vec()).ok()? },
             26 => Msg::Apps(String::from_utf8(r.to_vec()).ok()?.lines().filter(|l| !l.is_empty()).map(String::from).collect()),
             27 => Msg::Launch(String::from_utf8(r.to_vec()).ok()?),
             24 => Msg::Pomodoro { kind: *r.first()?, secs: u32::from_le_bytes(r.get(1..5)?.try_into().ok()?) },

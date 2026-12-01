@@ -117,6 +117,8 @@ extern "C" {
     fn CGEventCreate(src: *mut c_void) -> CGEventRef;
     fn CGEventCreateMouseEvent(src: *mut c_void, ty: u32, pos: CGPoint, button: u32) -> CGEventRef;
     fn CGEventCreateKeyboardEvent(src: *mut c_void, key: u16, down: bool) -> CGEventRef;
+    fn CGEventKeyboardGetUnicodeString(ev: CGEventRef, max: usize, actual: *mut usize, buf: *mut u16);
+    fn CGEventKeyboardSetUnicodeString(ev: CGEventRef, len: usize, buf: *const u16);
     fn CGEventSourceButtonState(state: i32, button: u32) -> bool;
     fn CGEventCreateScrollWheelEvent2(src: *mut c_void, units: u32, count: u32, w1: i32, w2: i32, w3: i32) -> CGEventRef;
     fn CGEventPost(tap: u32, ev: CGEventRef);
@@ -925,6 +927,19 @@ pub fn capture_screen(path: &Path) -> bool {
     std::process::Command::new("screencapture").args(["-x", "-t", "png"]).arg(path).status().is_ok_and(|s| s.success()) && path.exists()
 }
 
+/// Image d'aperçu de l'écran (réduite à 1280 px de large).
+pub fn capture_preview(path: &Path) -> bool {
+    capture_screen(path)
+        && std::process::Command::new("sips").args(["-Z", "1280"]).arg(path).output().is_ok_and(|o| o.status.success())
+}
+
+/// Fenêtre d'aperçu de l'écran d'un autre ordinateur ; rend la main à sa fermeture.
+pub fn show_preview(image: &Path, name: &str) {
+    let Some(app) = app_bundle() else { return };
+    let bin = app.join("Contents/Helpers/TraverseSettings.app/Contents/MacOS/TraverseSettings");
+    let _ = std::process::Command::new(bin).args(["--viewer"]).arg(image).arg(name).status();
+}
+
 /// Applis installées (nom → paquet .app), pour les ouvrir depuis un autre ordinateur.
 pub fn app_list() -> Vec<(String, PathBuf)> {
     let mut out = Vec::new();
@@ -971,6 +986,32 @@ fn parse_offset(z: &str) -> i64 {
         return 0;
     }
     sign * (d[..2].parse::<i64>().unwrap_or(0) * 3600 + d[2..].parse::<i64>().unwrap_or(0) * 60)
+}
+
+/// Raccourci texte : efface `erase` caractères puis tape `text` (dans l'appli au premier plan).
+pub fn type_replace(erase: usize, text: String) {
+    std::thread::spawn(move || unsafe {
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        for _ in 0..erase {
+            Mac::post(CGEventCreateKeyboardEvent(null_mut(), 51, true));
+            Mac::post(CGEventCreateKeyboardEvent(null_mut(), 51, false));
+        }
+        for (i, part) in text.split('\n').enumerate() {
+            if i > 0 {
+                Mac::post(CGEventCreateKeyboardEvent(null_mut(), 36, true));
+                Mac::post(CGEventCreateKeyboardEvent(null_mut(), 36, false));
+            }
+            let u: Vec<u16> = part.encode_utf16().collect();
+            for chunk in u.chunks(16) {
+                let down = CGEventCreateKeyboardEvent(null_mut(), 0, true);
+                CGEventKeyboardSetUnicodeString(down, chunk.len(), chunk.as_ptr());
+                Mac::post(down);
+                let up = CGEventCreateKeyboardEvent(null_mut(), 0, false);
+                CGEventKeyboardSetUnicodeString(up, chunk.len(), chunk.as_ptr());
+                Mac::post(up);
+            }
+        }
+    });
 }
 
 /// Thème sombre du Mac.
@@ -1056,6 +1097,18 @@ pub fn loopback_supported() -> bool {
 /// Ouvre un fichier texte dans TextEdit.
 pub fn open_text(path: &Path) {
     let _ = std::process::Command::new("open").arg("-e").arg(path).spawn();
+}
+
+/// Met un fichier à la corbeille.
+pub fn trash(path: &Path) {
+    objc2::rc::autoreleasepool(|_| unsafe {
+        let fm: *mut AnyObject = msg_send![class!(NSFileManager), defaultManager];
+        let url: *mut AnyObject = msg_send![class!(NSURL), fileURLWithPath: nsstring(&path.display().to_string())];
+        let ok: bool = msg_send![fm, trashItemAtURL: url, resultingItemURL: null_mut::<*mut AnyObject>(), error: null_mut::<*mut AnyObject>()];
+        if !ok {
+            let _ = std::fs::remove_file(path);
+        }
+    });
 }
 
 /// Ouvre un fichier avec l'appli par défaut.
@@ -1151,6 +1204,13 @@ pub fn handoff_window(w: crate::engine::WindowGrab, done: impl FnOnce(crate::eng
         }
         done(h);
     });
+}
+
+/// QR code à scanner avec le téléphone (fenêtre de l'aide SwiftUI).
+pub fn show_qr(url: &str) {
+    let Some(app) = app_bundle() else { return };
+    let helper = app.join("Contents/Helpers/TraverseSettings.app");
+    let _ = std::process::Command::new("/usr/bin/open").arg("-n").arg(helper).args(["--args", "--qr", url]).spawn();
 }
 
 /// Montre un fichier dans le Finder.
@@ -1660,22 +1720,37 @@ unsafe fn handle_event(rt: &mut Rt, ty: u32, ev: CGEventRef) -> bool {
                 false
             }
         }
-        KEYDOWN if !capturing && rt.backend.watch_panic.is_some() => {
-            let (mods, key) = rt.backend.watch_panic.unwrap();
+        KEYDOWN if !capturing => {
             let f = CGEventGetFlags(ev);
-            let pressed = (f & M_CTRL != 0) as u8
-                | ((f & M_ALT != 0) as u8) << 1
-                | ((f & M_SHIFT != 0) as u8) << 2
-                | ((f & M_CMD != 0) as u8) << 3;
-            if keymap::hid_from_mac(field(F_KEYCODE) as u16) == Some(key) && pressed == mods {
-                rt.engine.local_panic(&mut rt.backend);
-                true
-            } else {
-                false
+            if let Some((mods, key)) = rt.backend.watch_panic {
+                let pressed = (f & M_CTRL != 0) as u8
+                    | ((f & M_ALT != 0) as u8) << 1
+                    | ((f & M_SHIFT != 0) as u8) << 2
+                    | ((f & M_CMD != 0) as u8) << 3;
+                if keymap::hid_from_mac(field(F_KEYCODE) as u16) == Some(key) && pressed == mods {
+                    rt.engine.local_panic(&mut rt.backend);
+                    return true;
+                }
             }
+            // Raccourcis texte : on suit ce qui est tapé (rien n'est gardé au-delà du mot en cours).
+            let c = match field(F_KEYCODE) {
+                51 => '\u{8}',
+                36 | 76 => '\n',
+                48 => '\t',
+                _ if f & (M_CMD | M_CTRL) != 0 => '\0',
+                _ => {
+                    let mut buf = [0u16; 4];
+                    let mut n = 0usize;
+                    CGEventKeyboardGetUnicodeString(ev, 4, &mut n, buf.as_mut_ptr());
+                    String::from_utf16_lossy(&buf[..n.min(4)]).chars().next().filter(|c| !c.is_control()).unwrap_or('\0')
+                }
+            };
+            rt.on_typed(c);
+            false
         }
         LDOWN if !capturing => {
             rt.backend.drag_mark = drag_change_count();
+            rt.on_typed('\0');
             false
         }
         _ if !capturing => false,
@@ -1853,6 +1928,7 @@ pub fn main() {
             Ok(n) => {
                 crate::audio::start(n.sender());
                 crate::extras::init();
+                crate::shared::init();
                 engine.net = Some(n)
             }
             Err(e) => {

@@ -857,6 +857,11 @@ fn GetTickCount64_safe() -> u64 {
     unsafe { GetTickCount64() }
 }
 
+/// QR code à scanner avec le téléphone.
+pub fn show_qr(url: &str) {
+    run_self(&["--qr", url], false);
+}
+
 /// Notification : petite bulle Traverse en bas à droite.
 pub fn notify(text: &str) {
     if crate::extras::game_on() {
@@ -963,6 +968,79 @@ pub fn install_mic_driver() {
     open_url("https://vb-audio.com/Cable/");
 }
 
+/// Caractère tapé par cette touche, avec la disposition du clavier de l'appli au premier plan.
+/// \u{8} = effacement, \0 = touche qui interrompt (flèches, raccourcis…).
+fn typed_char(vk: u16, scan: u16) -> char {
+    unsafe {
+        let down = |v: i32| GetAsyncKeyState(v) as u16 & 0x8000 != 0;
+        match vk {
+            0x08 => return '\u{8}',
+            0x0D => return '\n',
+            0x09 => return '\t',
+            0x20 => return ' ',
+            0x10 | 0x11 | 0x12 | 0xA0..=0xA5 | 0x14 => return '\u{1}', // modificateurs seuls : ignorés
+            _ => {}
+        }
+        let altgr = down(0xA5);
+        if (down(0x11) && !altgr) || (down(0x12) && !altgr) || down(0x5B) || down(0x5C) {
+            return '\0';
+        }
+        let mut state = [0u8; 256];
+        if down(0x10) {
+            state[0x10] = 0x80;
+        }
+        if GetKeyState(0x14) & 1 != 0 {
+            state[0x14] = 1;
+        }
+        if altgr {
+            state[0x11] = 0x80;
+            state[0x12] = 0x80;
+        }
+        let fg = GetForegroundWindow();
+        let hkl = GetKeyboardLayout(GetWindowThreadProcessId(fg, null_mut()));
+        let mut buf = [0u16; 4];
+        // 0x4 : ne pas toucher à l'état des touches mortes de l'appli.
+        let n = ToUnicodeEx(vk as u32, scan as u32, state.as_ptr(), buf.as_mut_ptr(), 4, 0x4, hkl);
+        if n == 1 {
+            char::from_u32(buf[0] as u32).filter(|c| !c.is_control()).unwrap_or('\0')
+        } else {
+            '\0'
+        }
+    }
+}
+
+/// Raccourci texte : efface `erase` caractères puis tape `text`.
+pub fn type_replace(erase: usize, text: String) {
+    std::thread::spawn(move || unsafe {
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        let key = |vk: u16, up: bool| {
+            let mut i: INPUT = zeroed();
+            i.r#type = INPUT_KEYBOARD;
+            i.Anonymous.ki = KEYBDINPUT { wVk: vk, wScan: 0, dwFlags: if up { KEYEVENTF_KEYUP } else { 0 }, time: 0, dwExtraInfo: 0 };
+            i
+        };
+        let mut inputs = Vec::new();
+        for _ in 0..erase {
+            inputs.push(key(0x08, false));
+            inputs.push(key(0x08, true));
+        }
+        for ch in text.encode_utf16() {
+            if ch == 10 {
+                inputs.push(key(0x0D, false));
+                inputs.push(key(0x0D, true));
+                continue;
+            }
+            for up in [false, true] {
+                let mut i: INPUT = zeroed();
+                i.r#type = INPUT_KEYBOARD;
+                i.Anonymous.ki = KEYBDINPUT { wVk: 0, wScan: ch, dwFlags: KEYEVENTF_UNICODE | if up { KEYEVENTF_KEYUP } else { 0 }, time: 0, dwExtraInfo: 0 };
+                inputs.push(i);
+            }
+        }
+        SendInput(inputs.len() as u32, inputs.as_ptr(), size_of::<INPUT>() as i32);
+    });
+}
+
 /// Décalage horaire local (secondes).
 pub fn utc_offset_secs() -> i64 {
     use windows_sys::Win32::System::Time::{GetTimeZoneInformation, TIME_ZONE_INFORMATION};
@@ -974,18 +1052,38 @@ pub fn utc_offset_secs() -> i64 {
 
 /// Capture de tous les écrans en PNG.
 pub fn capture_screen(path: &Path) -> bool {
+    capture_scaled(path, i32::MAX)
+}
+
+/// Image d'aperçu de l'écran (réduite à 1280 px de large).
+pub fn capture_preview(path: &Path) -> bool {
+    capture_scaled(path, 1280)
+}
+
+/// Fenêtre d'aperçu de l'écran d'un autre ordinateur ; rend la main à sa fermeture.
+pub fn show_preview(image: &Path, name: &str) {
+    run_self(&["--viewer", &image.display().to_string(), name], true);
+}
+
+fn capture_scaled(path: &Path, max_w: i32) -> bool {
     let v = virtual_rect();
-    let (w, h) = (v.right - v.left, v.bottom - v.top);
-    if w <= 0 || h <= 0 {
+    let (sw, sh) = (v.right - v.left, v.bottom - v.top);
+    if sw <= 0 || sh <= 0 {
         return false;
     }
+    let (w, h) = if sw > max_w { (max_w, (sh as i64 * max_w as i64 / sw as i64) as i32) } else { (sw, sh) };
     let mut px = vec![0u8; (w * h * 4) as usize];
     unsafe {
         let screen = GetDC(null_mut());
         let dc = CreateCompatibleDC(screen);
         let bmp = CreateCompatibleBitmap(screen, w, h);
         let old = SelectObject(dc, bmp as _);
-        BitBlt(dc, 0, 0, w, h, screen, v.left, v.top, SRCCOPY | CAPTUREBLT);
+        if (w, h) == (sw, sh) {
+            BitBlt(dc, 0, 0, w, h, screen, v.left, v.top, SRCCOPY | CAPTUREBLT);
+        } else {
+            SetStretchBltMode(dc, HALFTONE);
+            StretchBlt(dc, 0, 0, w, h, screen, v.left, v.top, sw, sh, SRCCOPY | CAPTUREBLT);
+        }
         let mut bi: BITMAPINFO = zeroed();
         bi.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
         bi.bmiHeader.biWidth = w;
@@ -1058,6 +1156,32 @@ const BROWSERS: [&str; 7] = ["chrome", "msedge", "firefox", "brave", "opera", "v
 /// Ouvre un fichier texte dans le Bloc-notes.
 pub fn open_text(path: &Path) {
     let _ = std::process::Command::new("notepad").arg(path).spawn();
+}
+
+/// Met un fichier à la corbeille.
+pub fn trash(path: &Path) {
+    use windows_sys::Win32::UI::Shell::{SHFileOperationW, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FO_DELETE, SHFILEOPSTRUCTW};
+    // Liste terminée par deux zéros.
+    let mut from: Vec<u16> = path.as_os_str().encode_wide_compat();
+    from.extend([0, 0]);
+    let mut op: SHFILEOPSTRUCTW = unsafe { zeroed() };
+    op.wFunc = FO_DELETE;
+    op.pFrom = from.as_ptr();
+    op.fFlags = (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT) as u16;
+    if unsafe { SHFileOperationW(&mut op) } != 0 {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+trait EncodeWideCompat {
+    fn encode_wide_compat(&self) -> Vec<u16>;
+}
+
+impl EncodeWideCompat for std::ffi::OsStr {
+    fn encode_wide_compat(&self) -> Vec<u16> {
+        use std::os::windows::ffi::OsStrExt;
+        self.encode_wide().collect()
+    }
 }
 
 /// Ouvre un fichier avec l'appli par défaut.
@@ -1795,8 +1919,22 @@ unsafe extern "system" fn main_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                 &mut size,
                 size_of::<RAWINPUTHEADER>() as u32,
             );
+            if got != u32::MAX && raw.header.dwType == RIM_TYPEKEYBOARD && !raw.header.hDevice.is_null() {
+                let k = raw.data.keyboard;
+                if k.Flags as u32 & RI_KEY_BREAK == 0 {
+                    let c = typed_char(k.VKey, k.MakeCode);
+                    with_rt(|rt| {
+                        if !rt.backend.capturing {
+                            rt.on_typed(c);
+                        }
+                    });
+                }
+            }
             if got != u32::MAX && raw.header.dwType == RIM_TYPEMOUSE {
                 let m = raw.data.mouse;
+                if m.Anonymous.Anonymous.usButtonFlags & 0x0001 != 0 {
+                    with_rt(|rt| rt.on_typed('\0')); // clic : le mot en cours est abandonné
+                }
                 // Bit 0 = mouvement absolu (tablette, bureau à distance) : ignoré.
                 if m.usFlags & 1 == 0 && (m.lLastX != 0 || m.lLastY != 0) {
                     LAST_RAW_MS.store(GetTickCount64(), Ordering::Relaxed);
@@ -2267,6 +2405,15 @@ pub fn main() {
             let _ = std::fs::write(out, text.join("\n"));
             return;
         }
+        Some("--viewer") => {
+            let get = |i: usize| args.get(i).cloned().unwrap_or_default();
+            crate::settings::run_viewer(std::path::Path::new(&get(2)), &get(3));
+            return;
+        }
+        Some("--qr") => {
+            crate::settings::run_qr(&args.get(2).cloned().unwrap_or_default());
+            return;
+        }
         Some("--toast") => {
             crate::settings::run_toast(&args.get(2).cloned().unwrap_or_default());
             return;
@@ -2426,8 +2573,12 @@ pub fn main() {
         watch_power(overlay);
 
         // Mouvements bruts de la souris, même sans le focus.
-        let rid = RAWINPUTDEVICE { usUsagePage: 0x01, usUsage: 0x02, dwFlags: RIDEV_INPUTSINK, hwndTarget: overlay };
-        RegisterRawInputDevices(&rid, 1, size_of::<RAWINPUTDEVICE>() as u32);
+        let rid = [
+            RAWINPUTDEVICE { usUsagePage: 0x01, usUsage: 0x02, dwFlags: RIDEV_INPUTSINK, hwndTarget: overlay },
+            // Clavier : pour les raccourcis texte (rien n'est gardé au-delà du mot en cours).
+            RAWINPUTDEVICE { usUsagePage: 0x01, usUsage: 0x06, dwFlags: RIDEV_INPUTSINK, hwndTarget: overlay },
+        ];
+        RegisterRawInputDevices(rid.as_ptr(), 2, size_of::<RAWINPUTDEVICE>() as u32);
 
         let cfg = Config::load();
         crate::i18n::set_lang(&cfg.lang);
@@ -2446,6 +2597,7 @@ pub fn main() {
             Ok(n) => {
                 crate::audio::start(n.sender());
                 crate::extras::init();
+                crate::shared::init();
                 engine.net = Some(n)
             }
             Err(e) => {

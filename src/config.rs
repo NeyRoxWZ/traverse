@@ -62,6 +62,8 @@ pub struct Config {
     pub theme_sync: bool,
     /// Mode jeu automatique : en plein écran, pas de presse-papier partagé ni de bulles.
     pub game_mode: bool,
+    /// Dossier « Traverse partagé » identique sur tous les ordinateurs.
+    pub shared_folder: bool,
     /// Raccourcis texte : activés, préfixe (";"), déclenchement ("space" ou "instant").
     pub snippets_on: bool,
     pub snippet_prefix: String,
@@ -172,6 +174,7 @@ impl Config {
             theme_sync: true,
             game_mode: true,
             snippets_on: true,
+            shared_folder: true,
             snippet_prefix: ";".into(),
             snippet_trigger: "space".into(),
             wake: String::new(),
@@ -240,6 +243,7 @@ impl Config {
                     "theme_sync" => c.theme_sync = v != "0",
                     "game_mode" => c.game_mode = v != "0",
                     "snippets" => c.snippets_on = v != "0",
+                    "shared_folder" => c.shared_folder = v != "0",
                     "snippet_prefix" if !v.trim().is_empty() => c.snippet_prefix = v.trim().into(),
                     "snippet_trigger" if !v.is_empty() => c.snippet_trigger = v.into(),
                     "wake" => c.wake = v.into(),
@@ -264,7 +268,7 @@ impl Config {
     pub fn save(&self) {
         let _ = std::fs::create_dir_all(dir());
         let mut text = format!(
-            "id={}\nname={}\ncode={}\nhold={}\ntheme={}\npanic={}:{}\nenabled={}\nclipboard={}\nlock_sync={}\npeer_ip={}\nexclude={}\nblock_fullscreen={}\ndrop_files={}\ndrop_links={}\nshortcuts={}\nlang={}\nsetup={}\ndrop_dir={}\nlast_version={}\nnever_sleep={}\nbeta={}\nsound_in={}\nsound_share={}\nmic_share={}\ntheme_sync={}\nwake={}\ngame_mode={}\nsnippets={}\nsnippet_prefix={}\nsnippet_trigger={}\n",
+            "id={}\nname={}\ncode={}\nhold={}\ntheme={}\npanic={}:{}\nenabled={}\nclipboard={}\nlock_sync={}\npeer_ip={}\nexclude={}\nblock_fullscreen={}\ndrop_files={}\ndrop_links={}\nshortcuts={}\nlang={}\nsetup={}\ndrop_dir={}\nlast_version={}\nnever_sleep={}\nbeta={}\nsound_in={}\nsound_share={}\nmic_share={}\ntheme_sync={}\nwake={}\ngame_mode={}\nsnippets={}\nsnippet_prefix={}\nsnippet_trigger={}\nshared_folder={}\n",
             self.id,
             self.name,
             self.code,
@@ -296,6 +300,7 @@ impl Config {
             self.snippets_on as u8,
             self.snippet_prefix,
             self.snippet_trigger,
+            self.shared_folder as u8,
         );
         for p in &self.peers {
             text.push_str(&format!("peer={}|{}|{}\n", p.edge.name(), p.code, p.name.replace(['|', '\n'], " ")));

@@ -261,6 +261,25 @@ mod tests {
     }
 
     #[test]
+    fn typing_a_shortcut_replaces_it() {
+        let mut cfg = Config::load();
+        cfg.enabled = true;
+        cfg.snippets_on = true;
+        cfg.snippet_prefix = ";".into();
+        cfg.snippet_trigger = "space".into();
+        let _ = snippets(); // crée le fichier par défaut si besoin
+        for c in "ab ;dat".chars() {
+            assert_eq!(on_typed(c, &cfg), None);
+        }
+        assert_eq!(on_typed('\u{8}', &cfg), None); // effacement : « ;da »
+        assert_eq!(on_typed('t', &cfg), None);
+        assert_eq!(on_typed('e', &cfg), None);
+        let (erase, text) = on_typed(' ', &cfg).expect("remplacé après l'espace");
+        assert_eq!(erase, 6);
+        assert!(text.ends_with(' ') && text.chars().filter(|c| *c == '/').count() == 2, "{text}");
+    }
+
+    #[test]
     fn battery_texts() {
         let i = Info { battery: Some(45), charging: false, minutes: Some(130), ..Info::default() };
         assert!(battery_text(&i).contains("45"));
@@ -638,6 +657,9 @@ pub fn on_typed(c: char, cfg: &Config) -> Option<(usize, String)> {
         return None;
     }
     if EXPANDING.lock().unwrap().is_some_and(|t| t.elapsed() < Duration::from_millis(400)) {
+        return None;
+    }
+    if c == '\u{1}' {
         return None;
     }
     let mut typed = TYPED.lock().unwrap();
