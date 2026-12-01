@@ -2,7 +2,11 @@
 
 All notable changes to Traverse. Versions follow [semantic versioning](https://semver.org).
 
-## 0.6.7
+## 0.6.8 (stable)
+- Changing the side of a computer applies immediately, even while it is controlling this one (no need to go back through the old side first).
+- Arrival preview: while you push against the edge, the other computer shows a light distortion exactly where the cursor is about to appear.
+
+## 0.6.7 (stable)
 - Fixed: when controlling another computer from Windows, the cursor could start jumping around after a while. The mouse capture is now re-installed only if Windows really dropped it, the hidden cursor is re-centred first, and absurd jumps are ignored instead of being sent.
 
 ## 0.6.5

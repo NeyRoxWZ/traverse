@@ -11,6 +11,8 @@ use std::time::Instant;
 
 const POP_SECS: f32 = 0.30;
 const ENTER_SECS: f32 = 0.40;
+/// Intensité de l'aperçu d'arrivée chez l'autre (fraction de la déformation locale).
+const APPROACH_STRENGTH: f32 = 0.45;
 /// Distance (px) à laquelle le curseur réapparaît depuis le bord d'arrivée.
 const ENTRY_INSET: i32 = 30;
 
@@ -138,6 +140,10 @@ pub struct Engine {
     remote_mods: Vec<u16>,
     chord: Option<ActiveChord>,
     gui_tap: bool,
+    /// Arrivée annoncée par un autre ordinateur : (bord chez nous, position, avancement, heure).
+    approach: Option<(Edge, f32, f32, f32)>,
+    /// Dernière annonce envoyée : (destinataire, avancement, heure).
+    approach_sent: Option<(u64, f32, f32)>,
     /// Sending : Enter envoyé à ce moment, pas encore confirmé, et nombre d'envois.
     enter_at: Option<Instant>,
     enter_tries: u8,
@@ -213,6 +219,8 @@ impl Engine {
             remote_mods: Vec::new(),
             chord: None,
             gui_tap: false,
+            approach: None,
+            approach_sent: None,
             enter_at: None,
             enter_tries: 0,
             session_at: Instant::now(),
@@ -296,6 +304,15 @@ impl Engine {
         }
     }
 
+    /// Piloté : bord par lequel la souris repart. Suit le réglage en direct (si on change
+    /// le côté de l'ordinateur qui pilote, le retour change tout de suite).
+    fn ret_edge(&self) -> Edge {
+        self.controller
+            .and_then(|id| self.peers.iter().find(|p| p.id == id))
+            .and_then(|p| p.edge)
+            .unwrap_or(self.return_edge)
+    }
+
     /// Version du protocole de cet ordinateur (2+ : battements de cœur).
     fn version_of(&self, id: Option<u64>) -> u16 {
         id.and_then(|id| self.peers.iter().find(|p| p.id == id)).map(|p| p.version).unwrap_or(1)
@@ -344,6 +361,29 @@ impl Engine {
                 }
             }
             Mode::Idle => {}
+        }
+    }
+
+    /// Pendant qu'on pousse : dire à l'ordinateur d'en face où et à quel point (≈ 20 fois/s),
+    /// puis "relâché" quand la poussée retombe à zéro.
+    fn announce_approach(&mut self, b: &mut dyn Backend, now: f32) {
+        let p = self.pressure.progress();
+        let target = self.push_edge.and_then(|e| self.peer_at(e).map(|peer| (e, peer.id)));
+        let Some((edge, id)) = target else { return };
+        let due = self.approach_sent.is_none_or(|(_, last_p, last_t)| (p - last_p).abs() > 0.04 || now - last_t > 0.15);
+        if p > 0.0 && due {
+            let screen = b.screen_at(self.anchor);
+            let frac = frac_along(edge, &screen, self.anchor);
+            if let Some(n) = &self.net {
+                n.send_to(id, Msg::Approach { edge, frac, progress: (p * 255.0).clamp(1.0, 255.0) as u8 });
+            }
+            self.approach_sent = Some((id, p, now));
+        } else if p == 0.0 {
+            if let Some((sent_to, _, _)) = self.approach_sent.take() {
+                if let Some(n) = &self.net {
+                    n.send_to(sent_to, Msg::Approach { edge, frac: 0.0, progress: 0 });
+                }
+            }
         }
     }
 
@@ -636,6 +676,18 @@ impl Engine {
         let mut fx = None;
         match self.mode {
             Mode::Idle => {
+                // Arrivée annoncée par l'autre ordinateur : légère déformation là où la souris
+                // va apparaître (effacée si plus de nouvelles depuis 0,4 s).
+                if let Some((edge, frac, p, t)) = self.approach {
+                    if now - t > 0.4 {
+                        self.approach = None;
+                    } else {
+                        let d = b.desktop();
+                        let rough = point_on_edge(edge, &d, frac, 0);
+                        let screen = b.screen_at(rough);
+                        fx = Some((Fx::Push(p * APPROACH_STRENGTH), edge, point_on_edge(edge, &screen, frac, 0)));
+                    }
+                }
                 let pt = b.cursor();
                 let edge = self.push_edge.unwrap_or(Edge::Right);
                 let ok = self.push_edge.is_some_and(|e| self.peer_at(e).is_some())
@@ -645,21 +697,23 @@ impl Engine {
                     self.anchor = pt;
                 }
                 if self.pressure.tick(now, dt, ok) {
+                    self.approach_sent = None;
                     self.start_sending(b);
                 } else if self.pressure.progress() > 0.0 {
                     fx = Some((Fx::Push(self.pressure.progress()), edge, self.anchor));
                 }
+                self.announce_approach(b, now);
             }
             Mode::Receiving => {
                 let pt = b.cursor();
-                let ok = b.at_outer_edge(self.return_edge, pt);
+                let ok = b.at_outer_edge(self.ret_edge(), pt);
                 if ok {
                     self.anchor = pt;
                 }
                 if self.pressure.tick(now, dt, ok) {
                     self.leave_back(b);
                 } else if self.pressure.progress() > 0.0 {
-                    fx = Some((Fx::Push(self.pressure.progress()), self.return_edge, self.anchor));
+                    fx = Some((Fx::Push(self.pressure.progress()), self.ret_edge(), self.anchor));
                 }
             }
             Mode::Sending => {}
@@ -675,7 +729,7 @@ impl Engine {
         }
         b.show_fx(fx);
 
-        if fx.is_none() && self.anim.is_none() && self.pressure.progress() == 0.0 {
+        if fx.is_none() && self.anim.is_none() && self.pressure.progress() == 0.0 && self.approach.is_none() {
             self.ticking = false;
             b.set_ticking(false);
         }
@@ -739,12 +793,12 @@ impl Engine {
     /// Receiving : on a poussé assez fort sur le bord de retour.
     fn leave_back(&mut self, b: &mut dyn Backend) {
         let r = b.screen_at(self.anchor);
-        let f = frac_along(self.return_edge, &r, self.anchor);
+        let f = frac_along(self.ret_edge(), &r, self.anchor);
         self.send(Msg::Leave { frac: f });
         self.end_receiving(b);
         // Le curseur local reste un peu en retrait, pour ne pas re-déclencher.
-        b.warp(point_on_edge(self.return_edge, &r, f, ENTRY_INSET));
-        let (edge, at) = (self.return_edge, self.anchor);
+        b.warp(point_on_edge(self.ret_edge(), &r, f, ENTRY_INSET));
+        let (edge, at) = (self.ret_edge(), self.anchor);
         self.start_anim(b, Fx::Pop, POP_SECS, edge, at);
         self.status_dirty = true;
     }
@@ -835,11 +889,14 @@ impl Engine {
                     self.send(Msg::Abort);
                 }
                 self.release_all(b);
+                self.approach = None;
                 self.controller = Some(from);
                 self.session_at = Instant::now();
                 b.keep_awake(true);
                 // L'autre est sorti par son bord `edge` : on entre par le bord opposé.
-                self.return_edge = edge.opposite();
+                // On entre (et on repart) par le côté où cet ordinateur est réglé chez nous ;
+                // à défaut, en face du bord par lequel il est sorti.
+                self.return_edge = self.peers.iter().find(|p| p.id == from).and_then(|p| p.edge).unwrap_or(edge.opposite());
                 let d = b.desktop();
                 let rough = point_on_edge(self.return_edge, &d, frac, 0);
                 let screen = b.screen_at(rough);
@@ -865,14 +922,22 @@ impl Engine {
                 }
                 _ => {}
             },
+            Msg::Approach { edge, frac, progress } => {
+                // Un ordinateur connu pousse vers nous : on montre où la souris va arriver.
+                if self.mode == Mode::Idle && self.peers.iter().any(|p| p.id == from) {
+                    let local = self.peers.iter().find(|p| p.id == from).and_then(|p| p.edge).unwrap_or(edge.opposite());
+                    self.approach = (progress > 0).then(|| (local, frac, progress as f32 / 255.0, self.now()));
+                    self.tick_on(b);
+                }
+            }
             _ if self.mode != Mode::Receiving || self.controller != Some(from) => {}
             Msg::Motion { dx, dy } => {
                 let (dx, dy) = (dx as i32, dy as i32);
                 b.inject_motion(dx, dy);
-                let push = self.return_edge.push_amount(dx, dy);
+                let push = self.ret_edge().push_amount(dx, dy);
                 if push > 0 {
                     let pt = b.cursor();
-                    if b.at_outer_edge(self.return_edge, pt) {
+                    if b.at_outer_edge(self.ret_edge(), pt) {
                         let now = self.now();
                         self.pressure.push(now, push);
                         self.anchor = pt;
@@ -1105,5 +1170,59 @@ mod tests {
                 assert!(!b.captured, "capture rendue");
             }
         }
+    }
+
+    #[test]
+    fn side_change_applies_while_controlled() {
+        let mut e = Engine::new(Config::load());
+        let mut b = Fake { cur: (500, 400), captured: false };
+        e.on_net(&mut b, NetEvent::Peers(vec![peer(1, Edge::Left)]));
+        e.on_net(&mut b, NetEvent::Msg(1, Msg::Enter { edge: Edge::Right, frac: 0.5 }));
+        assert_eq!(e.ret_edge(), Edge::Left);
+        // Pendant qu'on est piloté, on le place à droite : le retour suit tout de suite.
+        e.on_net(&mut b, NetEvent::Peers(vec![peer(1, Edge::Right)]));
+        assert_eq!(e.mode(), Mode::Receiving);
+        assert_eq!(e.ret_edge(), Edge::Right);
+    }
+
+    #[test]
+    fn arrival_preview_shows_then_clears() {
+        let mut e = Engine::new(Config::load());
+        let mut b = Fake { cur: (500, 400), captured: false };
+        e.on_net(&mut b, NetEvent::Peers(vec![peer(1, Edge::Left)]));
+        // Il pousse vers nous : aperçu sur NOTRE bord gauche (là où il est réglé).
+        e.on_net(&mut b, NetEvent::Msg(1, Msg::Approach { edge: Edge::Right, frac: 0.5, progress: 200 }));
+        let (edge, _, p, _) = e.approach.expect("aperçu");
+        assert_eq!(edge, Edge::Left);
+        assert!(p > 0.7);
+        // Il relâche : plus d'aperçu.
+        e.on_net(&mut b, NetEvent::Msg(1, Msg::Approach { edge: Edge::Right, frac: 0.5, progress: 0 }));
+        assert!(e.approach.is_none());
+        // Un inconnu ne déclenche rien.
+        e.on_net(&mut b, NetEvent::Msg(9, Msg::Approach { edge: Edge::Right, frac: 0.5, progress: 200 }));
+        assert!(e.approach.is_none());
+        // Il arrive vraiment : l'aperçu laisse la place à l'arrivée.
+        e.on_net(&mut b, NetEvent::Msg(1, Msg::Approach { edge: Edge::Right, frac: 0.5, progress: 250 }));
+        e.on_net(&mut b, NetEvent::Msg(1, Msg::Enter { edge: Edge::Right, frac: 0.5 }));
+        assert!(e.approach.is_none());
+        assert_eq!(e.mode(), Mode::Receiving);
+    }
+
+    #[test]
+    fn pushing_announces_approach_to_the_target() {
+        let mut cfg = Config::load();
+        cfg.hold = 5.0;
+        cfg.enabled = true;
+        cfg.block_fullscreen = false;
+        cfg.exclude.clear();
+        let mut e = Engine::new(cfg);
+        let mut b = Fake { cur: (999, 400), captured: false };
+        e.on_net(&mut b, NetEvent::Peers(vec![peer(2, Edge::Right)]));
+        for _ in 0..5 {
+            e.on_local_motion(&mut b, 5, 0);
+            e.on_tick(&mut b);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(e.approach_sent.is_some_and(|(id, p, _)| id == 2 && p > 0.0), "annonce envoyée à l'ordinateur de droite");
     }
 }

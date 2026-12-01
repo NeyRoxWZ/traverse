@@ -113,6 +113,9 @@ pub enum Msg {
     /// Réglages communs à tous les ordinateurs connectés (bits : presse-papier, verrouillage
     /// synchronisé, fichiers glissés, liens glissés).
     Shared(u8),
+    /// "Je pousse vers toi" : bord de sortie de l'expéditeur, position le long du bord,
+    /// avancement 0–255 (0 = j'ai relâché). Sert à montrer l'arrivée chez l'autre.
+    Approach { edge: Edge, frac: f32, progress: u8 },
 }
 
 impl Msg {
@@ -172,6 +175,12 @@ impl Msg {
                 out.push(16);
                 out.push(bits);
             }
+            Msg::Approach { edge, frac, progress } => {
+                out.push(17);
+                out.push(edge_to_u8(edge));
+                out.extend_from_slice(&frac.to_le_bytes());
+                out.push(progress);
+            }
             Msg::Forget { ref code } => {
                 out.push(15);
                 out.extend_from_slice(code.as_bytes());
@@ -207,6 +216,7 @@ impl Msg {
             12 => Msg::OpenUrl(String::from_utf8(r.to_vec()).ok()?),
             14 => Msg::Ping,
             16 => Msg::Shared(*r.first()?),
+            17 => Msg::Approach { edge: edge_from_u8(*r.first()?)?, frac: f32_at(1)?.clamp(0.0, 1.0), progress: *r.get(5)? },
             15 => Msg::Forget { code: String::from_utf8(r.to_vec()).ok()? },
             13 => {
                 let e = *r.first()?;
@@ -450,6 +460,7 @@ mod tests {
             Msg::Introduce { edge: Edge::Bottom, update: false, code: "WXYZ-2345".into(), name: String::new() },
             Msg::Ping,
             Msg::Forget { code: "ABCD-EFGH".into() },
+            Msg::Approach { edge: Edge::Right, frac: 0.25, progress: 128 },
         ];
         for (i, m) in msgs.iter().enumerate() {
             let p = encode_data(&c, 42, [1, 2, 3, 4], i as u64, m);
