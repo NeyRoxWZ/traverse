@@ -31,6 +31,8 @@ pub struct Snapshot {
     pub pair_msg: String,
     /// Transferts de fichiers en cours ou récents.
     pub xfers: Vec<crate::bulk::XferView>,
+    /// Ordinateurs avec une autre version : (nom, sa version, cette version-ci est plus récente ?).
+    pub outdated: Vec<(String, String, bool)>,
 }
 
 pub static STATUS: Mutex<Snapshot> = Mutex::new(Snapshot {
@@ -46,6 +48,7 @@ pub static STATUS: Mutex<Snapshot> = Mutex::new(Snapshot {
     devices: Vec::new(),
     peers: Vec::new(),
     pair_msg: String::new(),
+    outdated: Vec::new(),
     xfers: Vec::new(),
 });
 
@@ -59,6 +62,9 @@ impl Snapshot {
             extra.push_str(&format!("peer={edge}|{code}|{}|{}\n", *online as u8, name.replace('\n', " ")));
         }
         extra.push_str(&format!("pairmsg={}\n", self.pair_msg.replace('\n', " ")));
+        for (name, v, newer) in &self.outdated {
+            extra.push_str(&format!("outdated={}|{v}|{}\n", *newer as u8, name.replace(['\n', '|'], " ")));
+        }
         for x in crate::bulk::transfers() {
             extra.push_str(&format!("xfer={}\n", x.encode()));
         }
