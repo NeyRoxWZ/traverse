@@ -16,6 +16,7 @@ mod extras;
 mod i18n;
 mod keymap;
 mod net;
+mod news;
 mod overlay;
 mod phone;
 mod proto;

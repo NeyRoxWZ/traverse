@@ -20,6 +20,7 @@ pub const WINDOW_TITLE: &str = "Réglages Traverse";
 
 #[derive(Clone, Copy, PartialEq)]
 enum Page {
+    News,
     General,
     Devices,
     Passage,
@@ -34,6 +35,7 @@ impl Page {
 
     fn title(self) -> &'static str {
         match self {
+            Page::News => tr("Nouveautés"),
             Page::General => tr("Général"),
             Page::Devices => tr("Appareils"),
             Page::Passage => tr("Passage"),
@@ -46,6 +48,7 @@ impl Page {
 
     fn tint(self) -> Color32 {
         match self {
+            Page::News => Color32::from_rgb(255, 159, 10),
             Page::General => Color32::from_rgb(142, 142, 147),
             Page::Devices => Color32::from_rgb(10, 132, 255),
             Page::Passage => Color32::from_rgb(52, 199, 89),
@@ -161,6 +164,11 @@ fn glyph(painter: &egui::Painter, r: Rect, page: Page, c: Color32) {
     let o = r.center();
     let p = |x: f32, y: f32| Pos2::new(o.x + x, o.y + y);
     match page {
+        Page::News => {
+            // Étoile à quatre branches.
+            let pts = vec![p(0.0, -7.0), p(1.8, -1.8), p(7.0, 0.0), p(1.8, 1.8), p(0.0, 7.0), p(-1.8, 1.8), p(-7.0, 0.0), p(-1.8, -1.8)];
+            painter.add(egui::Shape::convex_polygon(pts, c, Stroke::NONE));
+        }
         Page::General => {
             painter.circle_stroke(o, 3.0, s);
             for i in 0..8 {
@@ -328,6 +336,7 @@ fn field_id(ui: &mut Ui, p: &Pal, text: &mut String, width: f32, hint: &str, mon
         .font(font)
         .text_color(p.text)
         .vertical_align(Align::Center)
+        .horizontal_align(Align::LEFT)
         .desired_width(width - 20.0);
     ui.put(rect.shrink2(Vec2::new(10.0, 4.0)), edit)
 }
@@ -518,10 +527,11 @@ impl Settings {
             self.wizard_step = 2;
         }
         let (n, total) = match self.wizard_step {
-            0 => (1, 4),
-            2 => (2, 4),
-            3 => (3, 4),
-            _ => (4, 4),
+            0 => (1, 5),
+            2 => (2, 5),
+            3 => (3, 5),
+            4 => (4, 5),
+            _ => (5, 5),
         };
         if self.logo.is_none() {
             let img = egui::ColorImage::from_rgba_unmultiplied([64, 64], APP_ICON_64);
@@ -535,7 +545,8 @@ impl Settings {
             0 => (tr("Bienvenue dans Traverse"), tr("Une souris et un clavier pour tous tes ordinateurs. Quelques réglages et c'est parti.")),
             2 => (tr("Trouve ton autre ordinateur"), tr("Installe Traverse sur l'autre ordinateur (même Wi-Fi ou même box), puis clique sur Connecter et accepte là-bas.")),
             3 => (tr("Où est-il ?"), tr("Clique sur le côté de ton écran où se trouve chaque ordinateur. La souris passera par ce bord.")),
-            _ => (tr("Tes options"), tr("Choisis ce que Traverse partage. Tout reste modifiable dans les réglages.")),
+            4 => (tr("Tes options"), tr("Choisis ce que Traverse partage. Tout reste modifiable dans les réglages.")),
+            _ => (tr("Dernières touches"), tr("Déjà réglé pour toi : change ce que tu veux, ou clique sur Terminer.")),
         };
 
         // En-tête fixe.
@@ -622,6 +633,7 @@ impl Settings {
                         });
                     }
                     4 => self.sharing_card(ui, p, st, true),
+                    5 => self.last_touches(ui, p),
                     _ => {
                         if st.peers.is_empty() {
                             ui.vertical_centered(|ui| {
@@ -649,7 +661,7 @@ impl Settings {
 
         // Boutons fixes, toujours au même endroit.
         ui.add_space(14.0);
-        let last = self.wizard_step >= 4;
+        let last = self.wizard_step >= 5;
         let label = if last {
             tr("Terminer")
         } else if self.wizard_step == 2 && st.peers.is_empty() {
@@ -676,6 +688,73 @@ impl Settings {
             }
             if !last && text_link(ui, r, Align2::RIGHT_CENTER, tr("Plus tard"), p.sub, "later") {
                 cmd("setup-done");
+            }
+        });
+    }
+
+    /// Dernière étape de l'assistant : le son, le micro, ton adresse pour `;mail`, le dossier
+    /// partagé et les versions expérimentales. Tout est déjà réglé : on peut juste continuer.
+    fn last_touches(&mut self, ui: &mut Ui, p: &Pal) {
+        card(ui, p, |ui| {
+            card_header(ui, p, tr("Dans ton casque, tu entends"), tr("Le son des autres ordinateurs arrive dans celui-ci."));
+            ui.add_space(4.0);
+            let mut pick = None;
+            for (key, label) in [("follow", tr("L'ordinateur que je pilote")), ("always", tr("Tous en même temps")), ("never", tr("Seulement le son d'ici"))] {
+                if choice_row(ui, p, label, self.cfg.sound_in == key) {
+                    pick = Some(key);
+                }
+                ui.add_space(4.0);
+            }
+            if let Some(k) = pick {
+                self.cfg.sound_in = k.into();
+                self.save(tr("Réglage enregistré"));
+            }
+            let mut flip_mic = false;
+            row(ui, p, tr("Mon micro sert sur l'ordinateur piloté"), None, |ui| flip_mic = toggle(ui, p, self.cfg.mic_share));
+            if flip_mic {
+                self.cfg.mic_share = !self.cfg.mic_share;
+                self.save(tr("Réglage enregistré"));
+            }
+            ui.add_space(4.0);
+        });
+        card(ui, p, |ui| {
+            card_header(ui, p, tr("Raccourci ;mail"), tr("Tape ;mail puis espace : ton adresse s'écrit toute seule. Facultatif."));
+            ui.add_space(4.0);
+            let path = config::dir().join(crate::extras::SNIPPETS);
+            let snips = self.snips.get_or_insert_with(|| {
+                let _ = crate::extras::snippets(); // crée le fichier par défaut
+                std::fs::read_to_string(&path)
+                    .unwrap_or_default()
+                    .lines()
+                    .filter_map(|l| l.split_once('\t').map(|(k, v)| (k.to_string(), v.replace("\\n", "\n"))))
+                    .collect()
+            });
+            if !snips.iter().any(|(k, _)| k == "mail") {
+                snips.insert(0, ("mail".into(), String::new()));
+            }
+            let mail = &mut snips.iter_mut().find(|(k, _)| k == "mail").unwrap().1;
+            let w = ui.available_width() - 4.0;
+            if field(ui, p, mail, w, tr("ton.adresse@exemple.fr"), false).lost_focus() {
+                let text: String = snips.iter().map(|(k, v)| format!("{k}\t{}\n", v.replace('\n', "\\n"))).collect();
+                let _ = std::fs::write(&path, text);
+            }
+            ui.add_space(8.0);
+        });
+        card(ui, p, |ui| {
+            let mut flip = false;
+            row(ui, p, tr("Dossier partagé"), Some(tr("« Traverse partagé » identique sur tous tes ordinateurs.")), |ui| flip = toggle(ui, p, self.cfg.shared_folder));
+            if flip {
+                self.cfg.shared_folder = !self.cfg.shared_folder;
+                self.save(tr("Réglage enregistré"));
+            }
+            separator(ui, p);
+            let mut flip_beta = false;
+            row(ui, p, tr("Versions expérimentales"), Some(tr("Reçois les nouveautés avant tout le monde. Elles peuvent avoir des bugs.")), |ui| {
+                flip_beta = toggle(ui, p, self.cfg.beta)
+            });
+            if flip_beta {
+                self.cfg.beta = !self.cfg.beta;
+                self.save(tr("Réglage enregistré"));
             }
         });
     }
@@ -916,7 +995,8 @@ impl Settings {
             ui.label(RichText::new("Traverse").family(semibold()).size(15.0));
         });
         ui.add_space(14.0);
-        for page in Page::ALL {
+        let has_news = !crate::news::read().is_empty();
+        for page in std::iter::once(Page::News).filter(|_| has_news).chain(Page::ALL) {
             let w = ui.available_width();
             let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 32.0), Sense::click());
             let selected = self.page == page;
@@ -995,6 +1075,40 @@ impl Settings {
             });
         }
         match self.page {
+            Page::News => {
+                let items = crate::news::read();
+                if items.is_empty() {
+                    self.page = Page::General;
+                }
+                ui.label(RichText::new(crate::i18n::trf("Traverse {} : voici ce qui a changé.", &[env!("CARGO_PKG_VERSION")])).color(p.sub));
+                ui.add_space(8.0);
+                let mut go = None;
+                for (title, text, page) in &items {
+                    card(ui, p, |ui| {
+                        row(ui, p, title, Some(text), |ui| {
+                            if !page.is_empty() && button(ui, p, tr("Régler"), false).clicked() {
+                                go = Some(page.clone());
+                            }
+                        });
+                    });
+                }
+                ui.add_space(6.0);
+                if wide_button(ui, p, tr("J'ai compris")) {
+                    crate::news::dismiss();
+                    self.page = Page::General;
+                }
+                if let Some(pg) = go {
+                    self.page = match pg.as_str() {
+                        "devices" => Page::Devices,
+                        "passage" => Page::Passage,
+                        "snippets" => Page::Snippets,
+                        "sound" => Page::Sound,
+                        "update" => Page::Update,
+                        "about" => Page::About,
+                        _ => Page::General,
+                    };
+                }
+            }
             Page::General => {
                 card(ui, p, |ui| {
                     let mut flip = false;
@@ -1440,12 +1554,18 @@ impl Settings {
                 let mut remove = None;
                 card(ui, p, |ui| {
                     ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        ui.add_sized([116.0, 16.0], egui::Label::new(RichText::new(tr("Mot-clé")).color(p.sub).size(12.0)));
+                        ui.label(RichText::new(tr("Texte (vide = désactivé)")).color(p.sub).size(12.0));
+                    });
+                    ui.add_space(4.0);
                     for (i, (k, v)) in snips.iter_mut().enumerate() {
                         ui.horizontal(|ui| {
-                            save |= field_id(ui, p, k, 110.0, tr("mot-clé"), true, egui::Id::new(("snip-k", i))).lost_focus();
+                            // Pas de texte d'aide dans les champs de la liste : il débordait.
+                            save |= field_id(ui, p, k, 110.0, "", true, egui::Id::new(("snip-k", i))).changed();
                             ui.add_space(6.0);
                             let w = (ui.available_width() - 46.0).max(120.0);
-                            save |= field_id(ui, p, v, w, tr("texte (vide = désactivé)"), false, egui::Id::new(("snip-v", i))).lost_focus();
+                            save |= field_id(ui, p, v, w, "", false, egui::Id::new(("snip-v", i))).changed();
                             ui.add_space(6.0);
                             if button(ui, p, "×", false).clicked() {
                                 remove = Some(i);
@@ -1471,7 +1591,6 @@ impl Settings {
                         .map(|(k, v)| format!("{}\t{}\n", k.trim().to_lowercase().replace(['\t', ' '], ""), v.replace('\n', "\\n")))
                         .collect();
                     let _ = std::fs::write(&path, text);
-                    self.flash = Some((tr("Raccourcis enregistrés (aussi sur tes autres ordinateurs)").into(), Instant::now()));
                 }
             }
             Page::Sound => {
@@ -1505,8 +1624,10 @@ impl Settings {
                         (tr("Micro"), tr("Celui qui part vers l'ordinateur que tu pilotes."), &self.cfg.mic_dev, &st.in_devs, "indev", 1),
                     ] {
                         row(ui, p, label, Some(sub), |ui| {
-                            let shown = if current.is_empty() { default.to_string() } else { current.clone() };
-                            egui::ComboBox::from_id_salt(id).selected_text(shown).width(220.0).show_ui(ui, |ui| {
+                            let full = if current.is_empty() { default.to_string() } else { current.clone() };
+                            // Noms d'appareils souvent très longs : raccourcis pour ne pas déborder.
+                            let shown = if full.chars().count() > 24 { full.chars().take(23).collect::<String>() + "…" } else { full };
+                            egui::ComboBox::from_id_salt(id).selected_text(shown).width(190.0).truncate().show_ui(ui, |ui| {
                                 if ui.selectable_label(current.is_empty(), default).clicked() {
                                     if slot == 0 { out_pick = Some(String::new()) } else { mic_pick = Some(String::new()) }
                                 }
@@ -2181,7 +2302,13 @@ pub fn run() {
     };
     let st = status.clone();
     let setup_done = cfg.setup_done;
-    let start_page = if std::env::args().any(|a| a == "--devices") { Page::Devices } else { Page::General };
+    let start_page = if std::env::args().any(|a| a == "--devices") {
+        Page::Devices
+    } else if !crate::news::read().is_empty() {
+        Page::News
+    } else {
+        Page::General
+    };
     let r = eframe::run_native(
         "Traverse",
         options,

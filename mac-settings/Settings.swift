@@ -79,6 +79,27 @@ final class Model: ObservableObject {
     @Published var recording = false
     @Published var panicError = ""
     @Published var page: Page? = .general
+    /// Nouveautés après une mise à jour (titre, texte, page), lues dans news.txt.
+    @Published var news: [(title: String, text: String, page: String)] = []
+
+    var newsURL: URL { configURL.deletingLastPathComponent().appendingPathComponent("news.txt") }
+
+    func loadNews() {
+        let text = (try? String(contentsOf: newsURL, encoding: .utf8)) ?? ""
+        var list: [(title: String, text: String, page: String)] = []
+        for line in text.split(separator: "\n") {
+            let p = line.split(separator: "\t", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
+            if p.count >= 2 { list.append((title: p[0], text: p[1], page: p.count > 2 ? p[2] : "")) }
+        }
+        news = list
+        if !list.isEmpty { page = .news }
+    }
+
+    func dismissNews() {
+        try? FileManager.default.removeItem(at: newsURL)
+        news = []
+        page = .general
+    }
     @Published var clipboard = true
     @Published var lockSync = true
     @Published var peerIP = ""
@@ -143,6 +164,7 @@ final class Model: ObservableObject {
 
     init() {
         load()
+        loadNews()
         poll()
         timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in self?.poll() }
     }
@@ -360,6 +382,21 @@ final class Model: ObservableObject {
             guard parts.count == 2 else { return nil }
             return Snip(key: parts[0], text: parts[1].replacingOccurrences(of: "\\n", with: "\n"))
         }
+    }
+
+    /// Enregistre sans message (saisie au fil de l'eau).
+    func saveSnipsQuietly() {
+        if snips.isEmpty || !FileManager.default.fileExists(atPath: snipsURL.path) {
+            let defaults = ["mail", "phone", "addr", "sig", "date", "time"]
+            for k in defaults where !snips.contains(where: { $0.key == k }) {
+                snips.append(Snip(key: k, text: k == "date" ? "{date}" : (k == "time" ? "{time}" : "")))
+            }
+        }
+        let text = snips
+            .filter { !$0.key.trimmingCharacters(in: .whitespaces).isEmpty }
+            .map { $0.key.lowercased() + "\t" + $0.text.replacingOccurrences(of: "\n", with: "\\n") + "\n" }
+            .joined()
+        try? text.write(to: snipsURL, atomically: true, encoding: .utf8)
     }
 
     func saveSnips() {
@@ -605,12 +642,12 @@ struct WizardView: View {
                 .resizable()
                 .frame(width: 64, height: 64)
                 .padding(.top, 28)
-            Text(T("Étape {} sur {}", String(m.wizardStep + 1), "5"))
+            Text(T("Étape {} sur {}", String(m.wizardStep + 1), "6"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .padding(.top, 10)
             HStack(spacing: 6) {
-                ForEach(0..<5) { i in
+                ForEach(0..<6) { i in
                     Capsule().fill(i <= m.wizardStep ? Color.accentColor : Color.secondary.opacity(0.25)).frame(width: 22, height: 5)
                 }
             }
@@ -623,7 +660,8 @@ struct WizardView: View {
                     case 1: permissions
                     case 2: find
                     case 3: place
-                    default: options
+                    case 4: options
+                    default: lastTouches
                     }
                 }
                 .padding(.horizontal, 32)
@@ -634,9 +672,9 @@ struct WizardView: View {
             // Bas : grand bouton, puis Retour / Plus tard.
             VStack(spacing: 10) {
                 Button {
-                    if m.wizardStep < 4 { m.wizardStep += 1 } else { _ = control("setup-done") }
+                    if m.wizardStep < 5 { m.wizardStep += 1 } else { _ = control("setup-done") }
                 } label: {
-                    Text(m.wizardStep == 4 ? T("Terminer") : (m.wizardStep == 2 && m.peers.isEmpty ? T("Passer") : T("Suivant")))
+                    Text(m.wizardStep == 5 ? T("Terminer") : (m.wizardStep == 2 && m.peers.isEmpty ? T("Passer") : T("Suivant")))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 4)
                 }
@@ -648,7 +686,7 @@ struct WizardView: View {
                         Button(T("Retour")) { m.wizardStep -= 1 }.buttonStyle(.link)
                     }
                     Spacer()
-                    if m.wizardStep < 4 {
+                    if m.wizardStep < 5 {
                         Button(T("Plus tard")) { _ = control("setup-done") }.buttonStyle(.link).foregroundStyle(.secondary)
                     }
                 }
@@ -772,6 +810,37 @@ struct WizardView: View {
         .background(RoundedRectangle(cornerRadius: 10).fill(Color.secondary.opacity(0.08)))
     }
 
+    /// Dernière étape : son, micro, adresse pour ;mail, dossier partagé, versions expérimentales.
+    /// Tout est déjà réglé : on peut juste cliquer sur Terminer.
+    var lastTouches: some View {
+        VStack(spacing: 8) {
+            header(T("Dernières touches"), T("Déjà réglé pour toi : change ce que tu veux, ou clique sur Terminer."))
+            groupTitle(T("Dans ton casque, tu entends"), T("Le son des autres ordinateurs arrive dans celui-ci."))
+            Picker("", selection: Binding(get: { m.soundIn }, set: { m.soundIn = $0; m.save(T("Réglage enregistré")) })) {
+                Text(T("L'ordinateur que je pilote")).tag("follow")
+                Text(T("Tous en même temps")).tag("always")
+                Text(T("Seulement le son d'ici")).tag("never")
+            }
+            .pickerStyle(.radioGroup)
+            .labelsHidden()
+            .frame(maxWidth: .infinity, alignment: .leading)
+            option(T("Mon micro sert sur l'ordinateur piloté"), "",
+                   Binding(get: { m.micShare }, set: { m.micShare = $0; m.save(T("Réglage enregistré")) }))
+            groupTitle(T("Raccourci ;mail"), T("Tape ;mail puis espace : ton adresse s'écrit toute seule. Facultatif."))
+            TextField(T("ton.adresse@exemple.fr"), text: Binding(
+                get: { m.snips.first(where: { $0.key == "mail" })?.text ?? "" },
+                set: { v in
+                    if let i = m.snips.firstIndex(where: { $0.key == "mail" }) { m.snips[i].text = v } else { m.snips.insert(Snip(key: "mail", text: v), at: 0) }
+                    m.saveSnipsQuietly()
+                }))
+                .textFieldStyle(.roundedBorder)
+            option(T("Dossier partagé"), T("« Traverse partagé » identique sur tous tes ordinateurs."),
+                   Binding(get: { m.sharedFolder }, set: { m.sharedFolder = $0; m.save(T("Réglage enregistré")) }))
+            option(T("Versions expérimentales"), T("Reçois les nouveautés avant tout le monde. Elles peuvent avoir des bugs."),
+                   Binding(get: { m.beta }, set: { m.beta = $0; m.save(T("Réglage enregistré")) }))
+        }
+    }
+
     var options: some View {
         VStack(spacing: 8) {
             header(T("Tes options"), T("Choisis ce que Traverse partage. Tout reste modifiable dans les réglages."))
@@ -887,6 +956,7 @@ struct EdgePicker: View {
 // MARK: - Pages
 
 enum Page: String, CaseIterable, Identifiable {
+    case news = "Nouveautés"
     case general = "Général"
     case devices = "Appareils"
     case passage = "Passage"
@@ -899,6 +969,7 @@ enum Page: String, CaseIterable, Identifiable {
 
     var symbol: String {
         switch self {
+        case .news: return "sparkles"
         case .general: return "gearshape.fill"
         case .devices: return "laptopcomputer.and.iphone"
         case .passage: return "arrow.right.to.line"
@@ -911,6 +982,7 @@ enum Page: String, CaseIterable, Identifiable {
 
     var tint: Color {
         switch self {
+        case .news: return .orange
         case .general: return .gray
         case .devices: return .blue
         case .passage: return .green
@@ -956,7 +1028,7 @@ struct ContentView: View {
 
     var mainView: some View {
         NavigationSplitView {
-            List(Page.allCases, selection: $m.page) { p in
+            List(Page.allCases.filter { $0 != .news || !m.news.isEmpty }, selection: $m.page) { p in
                 Label { Text(T(p.rawValue)) } icon: { Tile(page: p) }
                     .tag(p)
             }
@@ -992,6 +1064,7 @@ struct ContentView: View {
                 }
             }
             switch p {
+            case .news: newsPage
             case .general: general
             case .devices: devices
             case .passage: passage
@@ -1304,6 +1377,43 @@ struct ContentView: View {
                     Text(m.localIP.isEmpty ? T("Facultatif, si les ordinateurs ne se trouvent pas tout seuls.") : T("Facultatif, si les ordinateurs ne se trouvent pas tout seuls. Cet ordinateur : {}", m.localIP))
                 }
             }
+        }
+    }
+
+    var newsPage: some View {
+        Group {
+            Section {
+                Text(T("Traverse {} : voici ce qui a changé.", Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""))
+                    .foregroundStyle(.secondary)
+            }
+            Section {
+                ForEach(Array(m.news.enumerated()), id: \.offset) { _, n in
+                    LabeledContent {
+                        if let target = Page.allCases.first(where: { pageKey($0) == n.page }) {
+                            Button(T("Régler")) { m.page = target }
+                        }
+                    } label: {
+                        Text(n.title)
+                        Text(n.text)
+                    }
+                }
+            }
+            Section {
+                Button(T("J'ai compris")) { m.dismissNews() }.buttonStyle(.borderedProminent)
+            }
+        }
+    }
+
+    func pageKey(_ p: Page) -> String {
+        switch p {
+        case .general: return "general"
+        case .devices: return "devices"
+        case .passage: return "passage"
+        case .snippets: return "snippets"
+        case .sound: return "sound"
+        case .update: return "update"
+        case .about: return "about"
+        default: return "-"
         }
     }
 

@@ -49,6 +49,10 @@ pub fn start_control() {
                 config::log(&format!("mis à jour {before} → {now}"));
                 ctl::STATUS.lock().unwrap().update = msg.clone();
                 platform::notify(&msg);
+                // Ce qui a changé depuis : page « Nouveautés » des réglages.
+                if crate::proto::version_code(&before).is_some_and(crate::news::write_since) {
+                    platform::open_settings();
+                }
             }
         }
         if let Some(t) = rt.tray.as_mut() {

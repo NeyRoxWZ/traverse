@@ -267,14 +267,15 @@ mod tests {
         cfg.snippets_on = true;
         cfg.snippet_prefix = ";".into();
         cfg.snippet_trigger = "space".into();
-        let _ = snippets(); // crée le fichier par défaut si besoin
+        let list = vec![("date".to_string(), "{date}".to_string())];
+        let typed = |c| on_typed_with(c, &cfg, &list);
         for c in "ab ;dat".chars() {
-            assert_eq!(on_typed(c, &cfg), None);
+            assert_eq!(typed(c), None);
         }
-        assert_eq!(on_typed('\u{8}', &cfg), None); // effacement : « ;da »
-        assert_eq!(on_typed('t', &cfg), None);
-        assert_eq!(on_typed('e', &cfg), None);
-        let (erase, text) = on_typed(' ', &cfg).expect("remplacé après l'espace");
+        assert_eq!(typed('\u{8}'), None); // effacement : « ;da »
+        assert_eq!(typed('t'), None);
+        assert_eq!(typed('e'), None);
+        let (erase, text) = typed(' ').expect("remplacé après l'espace");
         assert_eq!(erase, 6);
         assert!(text.ends_with(' ') && text.chars().filter(|c| *c == '/').count() == 2, "{text}");
     }
@@ -667,6 +668,13 @@ static EXPANDING: Mutex<Option<Instant>> = Mutex::new(None);
 /// \u{0} = autre chose : flèche, clic… qui coupe le mot en cours). Renvoie, s'il faut
 /// remplacer : (nombre de caractères à effacer, texte à taper).
 pub fn on_typed(c: char, cfg: &Config) -> Option<(usize, String)> {
+    if !cfg.snippets_on || !cfg.enabled || c == '\u{1}' {
+        return None;
+    }
+    on_typed_with(c, cfg, &snippets())
+}
+
+fn on_typed_with(c: char, cfg: &Config, list: &[(String, String)]) -> Option<(usize, String)> {
     if !cfg.snippets_on || !cfg.enabled {
         return None;
     }
@@ -698,7 +706,6 @@ pub fn on_typed(c: char, cfg: &Config) -> Option<(usize, String)> {
         }
     }
     let prefix = &cfg.snippet_prefix;
-    let list = snippets();
     let found = list.iter().find(|(k, _)| {
         let needle = format!("{prefix}{k}");
         typed.to_lowercase().ends_with(&needle)

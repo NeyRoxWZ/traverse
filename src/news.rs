@@ -1,0 +1,75 @@
+//! Nouveautés : après une mise à jour, la fenêtre des réglages montre ce qui a changé depuis
+//! la version d'avant, avec un bouton vers le bon réglage. Liste commune au Mac et à Windows :
+//! l'appli écrit `news.txt` (déjà traduit), les deux fenêtres de réglages l'affichent.
+
+use crate::config;
+
+/// (version où c'est arrivé, titre, texte, page des réglages : "" = aucune).
+const ITEMS: &[(u16, &str, &str, &str)] = &[
+    (618, "Page Nouveautés", "Après une mise à jour, voici ce qui a changé, avec un raccourci vers chaque réglage.", ""),
+    (618, "Première configuration plus complète", "Une dernière étape rapide : le son, le micro, ton adresse pour ;mail, le dossier partagé.", ""),
+    (617, "Fenêtres de navigateur plus fiables", "Tire une fenêtre de navigateur contre le bord : sa page s'ouvre sur l'autre ordinateur.", "passage"),
+    (616, "Son : seulement l'ordinateur piloté", "Les applis de l'ordinateur où tu es se taisent pendant que tu en pilotes un autre.", "sound"),
+    (616, "Choix de la sortie son et du micro", "Choisis où arrive le son des autres et quel micro est envoyé.", "sound"),
+    (616, "Pomodoro en direct et réglable", "Temps restant visible en direct, durées et son de fin au choix.", "general"),
+    (615, "Raccourcis texte", "Tape ;mail puis espace : remplacé par ton texte, dans toutes les applis.", "snippets"),
+    (615, "Envoyer au téléphone", "Menu de l'icône : des fichiers ou le presse-papier, avec un QR code à scanner.", ""),
+    (615, "Dossier partagé", "« Traverse partagé » est identique sur tous tes ordinateurs.", "general"),
+    (615, "Voir l'écran d'un autre ordinateur", "Menu de l'icône › Autres ordinateurs : une petite fenêtre en direct.", ""),
+    (614, "Pomodoro, statistiques, mode jeu", "Un minuteur commun, tes chiffres d'utilisation, et le mode jeu en plein écran.", "general"),
+    (614, "Capture et applis à distance", "Menu de l'icône › Autres ordinateurs : capture d'écran ou ouvrir une de ses applis.", ""),
+    (613, "Batterie et réveil", "La batterie de chaque ordinateur, et un bouton pour réveiller celui qui dort.", "devices"),
+    (613, "Thème synchronisé", "Passe un ordinateur en sombre : les autres suivent.", "general"),
+    (613, "Presse-papier récent et note partagée", "Dans le menu de l'icône : tes dernières copies et une note commune.", ""),
+    (613, "Exporter et importer les réglages", "Garde une copie de tes réglages, ou reprends ceux d'un autre ordinateur.", "about"),
+    (612, "Son partagé et micro", "Le son d'un ordinateur dans le casque branché sur l'autre, et ton micro avec.", "sound"),
+    (611, "Fenêtres d'un écran à l'autre", "Fenêtres de navigateur et documents passent sur l'autre ordinateur.", "passage"),
+    (609, "Versions expérimentales", "Reçois les nouveautés avant tout le monde.", "update"),
+];
+
+fn file() -> std::path::PathBuf {
+    config::dir().join("news.txt")
+}
+
+/// Mise à jour depuis la version `from` : écrit ce qui est nouveau. Renvoie vrai s'il y a
+/// quelque chose à montrer.
+pub fn write_since(from: u16) -> bool {
+    let lines: Vec<String> = ITEMS
+        .iter()
+        .filter(|(v, ..)| *v > from && *v <= crate::proto::app_version_code())
+        .map(|(_, t, x, page)| format!("{}\t{}\t{page}", crate::i18n::tr(t), crate::i18n::tr(x)))
+        .collect();
+    if lines.is_empty() {
+        return false;
+    }
+    std::fs::write(file(), lines.join("\n") + "\n").is_ok()
+}
+
+/// (titre, texte, page) à afficher ; vide s'il n'y a rien de nouveau.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn read() -> Vec<(String, String, String)> {
+    std::fs::read_to_string(file())
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| {
+            let mut it = l.splitn(3, '\t');
+            Some((it.next()?.to_string(), it.next()?.to_string(), it.next().unwrap_or("").to_string()))
+        })
+        .collect()
+}
+
+/// « J'ai compris » : on ne les montre plus.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn dismiss() {
+    let _ = std::fs::remove_file(file());
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn only_newer_items() {
+        assert!(super::ITEMS.iter().all(|(v, ..)| *v <= crate::proto::app_version_code() + 1));
+        let n = super::ITEMS.iter().filter(|(v, ..)| *v > 615).count();
+        assert!(n >= 4);
+    }
+}

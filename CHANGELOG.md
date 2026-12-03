@@ -2,6 +2,12 @@
 
 All notable changes to Traverse. Versions follow [semantic versioning](https://semver.org).
 
+## 0.6.18 (experimental)
+- **What's new page.** After an update, the settings open on what changed since your version, each with a **Set up** button that goes straight to the right setting. No setup to redo.
+- **First-time setup**: one quick last step, already filled in: what you hear in your headset, the microphone, your address for `;mail`, the shared folder, experimental versions.
+- Fixed (Windows): text shortcuts weren't saved unless you left the field, so `;mail` did nothing. They're saved as you type now, and the list no longer overlaps.
+- Fixed (Windows): long sound device names overlapped the text in *Settings › Sound*.
+
 ## 0.6.17 (experimental)
 - Fixed (Windows): dragging a browser window to the other computer didn't open the page. The address is now read directly from the browser's address bar (Windows accessibility), without simulated keys; the old way stays as a fallback. The log says what happened at each step.
 
