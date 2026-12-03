@@ -2,6 +2,9 @@
 
 All notable changes to Traverse. Versions follow [semantic versioning](https://semver.org).
 
+## 0.6.19 (experimental)
+- Fixed (Mac): the settings window opened in the bottom-right corner, half hidden. It now opens centered, in front.
+
 ## 0.6.18 (experimental)
 - **What's new page.** After an update, the settings open on what changed since your version, each with a **Set up** button that goes straight to the right setting. No setup to redo.
 - **First-time setup**: one quick last step, already filled in: what you hear in your headset, the microphone, your address for `;mail`, the shared folder, experimental versions.

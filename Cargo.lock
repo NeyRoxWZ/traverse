@@ -2678,7 +2678,7 @@ checksum = "db97caf9d906fbde555dd62fa95ddba9eecfd14cb388e4f491a66d74cd5fb79a"
 
 [[package]]
 name = "traverse"
-version = "0.6.18"
+version = "0.6.19"
 dependencies = [
  "chacha20poly1305",
  "cpal",

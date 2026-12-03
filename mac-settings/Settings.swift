@@ -1949,6 +1949,16 @@ struct TransferView: View {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+
+    // La fenêtre des transferts (en bas à droite) partage cette fenêtre : macOS en gardait la
+    // place. Les réglages, le QR code et l'aperçu s'ouvrent au centre, devant.
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        guard !transfersMode else { return }
+        DispatchQueue.main.async {
+            NSApp.windows.first?.center()
+            NSApp.activate(ignoringOtherApps: true)
+        }
+    }
 }
 
 @main
