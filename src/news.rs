@@ -6,6 +6,14 @@ use crate::config;
 
 /// (version où c'est arrivé, titre, texte, page des réglages : "" = aucune).
 const ITEMS: &[(u16, &str, &str, &str)] = &[
+    (622, "Appli du téléphone", "Une page sur l'écran d'accueil du téléphone : envoie photos, fichiers et texte à cet ordinateur.", "general"),
+    (622, "Profils", "Enregistre tes réglages actuels sous un nom, puis reviens-y d'un clic.", "about"),
+    (622, "Déposer là où je lâche", "Un fichier glissé arrive dans le dossier ou sur le bureau où tu le lâches.", "general"),
+    (622, "Chercher un fichier sur l'autre ordinateur", "Menu de l'icône › Autres ordinateurs : cherche par nom, puis récupère.", ""),
+    (622, "Imprimer sur l'autre ordinateur", "Menu de l'icône › Autres ordinateurs › Imprimer un fichier ici.", ""),
+    (622, "Étagère", "Pose des fichiers sur le côté de l'écran, envoie-les quand tu veux.", ""),
+    (622, "Alignement des écrans", "Choisis quelle partie du bord mène à chaque ordinateur.", "passage"),
+    (622, "Le son suit le casque", "Branche ou débranche un casque : le son des autres ordinateurs et le micro suivent.", "sound"),
     (621, "Les bons caractères, quel que soit le clavier", "- _ @ # { } [ ] | et les autres signes tapent enfin le bon caractère entre clavier PC et clavier Mac.", ""),
     (621, "Plus de raccourcis traduits", "Ctrl+Tab, Win+Tab, Win+L, Win+↓, Ctrl+Win+← →, F5, Ctrl+molette… et leurs équivalents Mac.", "passage"),
     (621, "Gestes du trackpad sur le PC", "Pincer pour zoomer, glisser à plusieurs doigts pour changer de bureau ou voir les fenêtres.", ""),

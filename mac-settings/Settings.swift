@@ -81,6 +81,8 @@ final class Model: ObservableObject {
     @Published var recordingSwitch = false
     @Published var switchOn = false
     @Published var locateMouse = true
+    @Published var dropHere = true
+    @Published var phoneApp = false
     @Published var switchMods = 3
     @Published var switchKey = 0x4F
     @Published var panicError = ""
@@ -145,6 +147,27 @@ final class Model: ObservableObject {
     @Published var snips: [Snip] = []
     @Published var statsText = ""
     @Published var usageText = ""
+    @Published var newProfile = ""
+
+    /// Profils enregistrés (fichiers de profiles/), et celui appliqué en dernier.
+    var profiles: [String] {
+        let dir = configURL.deletingLastPathComponent().appendingPathComponent("profiles")
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
+        return names.filter { $0.hasSuffix(".txt") }.map { String($0.dropLast(4)) }.sorted { $0.lowercased() < $1.lowercased() }
+    }
+    var currentProfile: String {
+        let f = configURL.deletingLastPathComponent().appendingPathComponent("profiles/.current")
+        return ((try? String(contentsOf: f, encoding: .utf8)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Commande de profil puis relecture (l'appli écrit les fichiers).
+    func profileCommand(_ c: String) {
+        _ = control(c)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+            self.load()
+            self.objectWillChange.send()
+        }
+    }
     @Published var myBattery = ""
     /// Par code d'ordinateur : (batterie en texte, réveil possible).
     @Published var peerInfo: [String: (battery: String, wake: Bool)] = [:]
@@ -193,6 +216,8 @@ final class Model: ObservableObject {
         if panic.count == 2 { panicMods = panic[0]; panicKey = panic[1] }
         switchOn = (values["switch"] ?? "0") == "1"
         locateMouse = (values["locate_mouse"] ?? "1") != "0"
+        dropHere = (values["drop_here"] ?? "1") != "0"
+        phoneApp = (values["phone_app"] ?? "0") == "1"
         let sw = (values["switch_key"] ?? "3:79").split(separator: ":").compactMap { Int($0) }
         if sw.count == 2 { switchMods = sw[0]; switchKey = sw[1] }
         clipboard = (values["clipboard"] ?? "1") != "0"
@@ -234,6 +259,8 @@ final class Model: ObservableObject {
         values["panic"] = "\(panicMods):\(panicKey)"
         values["switch"] = switchOn ? "1" : "0"
         values["locate_mouse"] = locateMouse ? "1" : "0"
+        values["drop_here"] = dropHere ? "1" : "0"
+        values["phone_app"] = phoneApp ? "1" : "0"
         values["switch_key"] = "\(switchMods):\(switchKey)"
         values["clipboard"] = clipboard ? "1" : "0"
         values["lock_sync"] = lockSync ? "1" : "0"
@@ -262,7 +289,7 @@ final class Model: ObservableObject {
         values["snippet_prefix"] = pre.isEmpty ? ";" : String(pre.prefix(3))
         values["snippet_trigger"] = snippetTrigger
         values["drop_dir"] = dropDir
-        let order = ["id", "name", "code", "pair", "edge", "hold", "theme", "panic", "enabled", "clipboard", "lock_sync", "peer_ip", "exclude", "block_fullscreen", "drop_files", "drop_links", "shortcuts", "drop_dir", "never_sleep", "beta", "sound_in", "sound_share", "mic_share", "theme_sync", "wake", "game_mode", "snippets", "snippet_prefix", "snippet_trigger", "shared_folder", "sound_out_dev", "mic_dev", "sound_mute", "pomo_work", "pomo_break", "pomo_sound", "switch", "switch_key", "locate_mouse"]
+        let order = ["id", "name", "code", "pair", "edge", "hold", "theme", "panic", "enabled", "clipboard", "lock_sync", "peer_ip", "exclude", "block_fullscreen", "drop_files", "drop_links", "shortcuts", "drop_dir", "never_sleep", "beta", "sound_in", "sound_share", "mic_share", "theme_sync", "wake", "game_mode", "snippets", "snippet_prefix", "snippet_trigger", "shared_folder", "sound_out_dev", "mic_dev", "sound_mute", "pomo_work", "pomo_break", "pomo_sound", "switch", "switch_key", "locate_mouse", "drop_here", "phone_app"]
         // Clés connues dans l'ordre, puis celles ajoutées par une version plus récente.
         let keys = order + values.keys.filter { !order.contains($0) }.sorted()
         let text = (keys.compactMap { k in values[k].map { "\(k)=\($0)" } } + peerLines).joined(separator: "\n") + "\n"
@@ -448,6 +475,33 @@ final class Model: ObservableObject {
 
     /// Côtés choisis à l'instant : affichés tels quels le temps que l'appli confirme.
     private var edgeChoices: [String: (edge: String, at: Date)] = [:]
+
+    /// Partie du bord en cours de réglage (poignée tenue), par code.
+    @Published var spanDrafts: [String: (Double, Double)] = [:]
+
+    /// Partie du bord qui mène à cet ordinateur (ligne peer=bord|code|nom|début|fin).
+    func span(_ code: String) -> (Double, Double) {
+        if let d = spanDrafts[code] { return d }
+        let n = Model.normalize(code)
+        for line in peerLines {
+            let f = line.dropFirst(5).split(separator: "|", omittingEmptySubsequences: false).map(String.init)
+            if f.count >= 5, Model.normalize(f[1]) == n, let a = Double(f[3]), let b = Double(f[4]) { return (a, b) }
+        }
+        return (0, 1)
+    }
+
+    func setSpan(_ code: String, _ s: (Double, Double)) {
+        spanDrafts[code] = nil
+        let n = Model.normalize(code)
+        peerLines = peerLines.map { line in
+            var f = line.dropFirst(5).split(separator: "|", omittingEmptySubsequences: false).map(String.init)
+            guard f.count >= 3, Model.normalize(f[1]) == n else { return line }
+            f = Array(f.prefix(3)) + [String(format: "%.3f", s.0), String(format: "%.3f", s.1)]
+            return "peer=" + f.joined(separator: "|")
+        }
+        _ = control(String(format: "peer-span=%@|%.3f|%.3f", code, s.0, s.1))
+        show(T("Alignement enregistré"))
+    }
 
     func setEdge(_ code: String, _ edge: String) {
         edgeChoices[code] = (edge, Date())
@@ -898,6 +952,11 @@ struct WizardView: View {
                    Binding(get: { m.neverSleep }, set: { m.neverSleep = $0; m.save(T("Réglage enregistré")) }))
             if m.dropFiles {
                 VStack(alignment: .leading, spacing: 8) {
+                    Toggle(isOn: Binding(get: { m.dropHere }, set: { m.dropHere = $0; m.save(T("Réglage enregistré")) })) {
+                        Text(T("Déposer là où je lâche"))
+                        Text(T("Dans la fenêtre de l'Explorateur ou du Finder, ou sur le bureau, sous la souris. Sinon : le dossier ci-dessous.")).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Divider()
                     Text(T("Dossier des fichiers reçus"))
                     Text(m.dropDirShown).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                     HStack(spacing: 8) {
@@ -1080,6 +1139,13 @@ struct ContentView: View {
     }
 
     @ViewBuilder
+    func saveProfile() {
+        let name = m.newProfile.trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty else { return }
+        m.newProfile = ""
+        m.profileCommand("profile-save=\(name)")
+    }
+
     func detail(_ p: Page) -> some View {
         Form {
             ForEach(Array(m.outdated.enumerated()), id: \.offset) { _, o in
@@ -1243,6 +1309,13 @@ struct ContentView: View {
                 Toggle(isOn: Binding(get: { m.gameMode }, set: { m.gameMode = $0; m.save(T("Réglage enregistré")) })) {
                     Text(T("Mode jeu automatique"))
                     Text(T("Jeu ou vidéo en plein écran : presse-papier partagé et bulles en pause."))
+                }
+                HStack {
+                    Toggle(isOn: Binding(get: { m.phoneApp }, set: { m.phoneApp = $0; m.save(T("Réglage enregistré")) })) {
+                        Text(T("Appli du téléphone"))
+                        Text(T("Une page sur l'écran d'accueil du téléphone : envoie photos, fichiers et texte à cet ordinateur."))
+                    }
+                    Button(T("QR code")) { _ = control("phone-app-qr") }
                 }
                 HStack {
                     Toggle(isOn: Binding(get: { m.sharedFolder }, set: { m.sharedFolder = $0; m.save(T("Réglage enregistré")) })) {
@@ -1588,6 +1661,14 @@ struct ContentView: View {
                         Text(T("Côté de chaque ordinateur"))
                     }
                     .pickerStyle(.segmented)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(T("Alignement : tire les poignées pour choisir la partie du bord qui mène à cet ordinateur."))
+                            .font(.caption).foregroundStyle(.secondary)
+                        SpanEditor(edge: p.edge, span: m.span(p.code),
+                                   change: { m.spanDrafts[p.code] = $0 },
+                                   done: { m.setSpan(p.code, $0) })
+                            .frame(height: 150)
+                    }
                 }
                 LabeledContent {
                     HStack(spacing: 10) {
@@ -1748,6 +1829,31 @@ struct ContentView: View {
         Section {
             LabeledContent {
                 HStack {
+                    TextField(T("Nom du profil"), text: Binding(get: { m.newProfile }, set: { m.newProfile = $0 }))
+                        .frame(width: 150)
+                        .onSubmit { saveProfile() }
+                    Button(T("Enregistrer")) { saveProfile() }
+                        .disabled(m.newProfile.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            } label: {
+                Text(T("Profils"))
+                Text(T("Enregistre tes réglages actuels sous un nom, puis reviens-y d'un clic."))
+            }
+            ForEach(m.profiles, id: \.self) { name in
+                LabeledContent {
+                    HStack {
+                        Button(T("Supprimer")) { m.profileCommand("profile-delete=\(name)") }
+                        Button(T("Appliquer")) { m.profileCommand("profile-apply=\(name)") }
+                    }
+                } label: {
+                    Text(name)
+                    if name == m.currentProfile { Text(T("Appliqué en dernier")) }
+                }
+            }
+        }
+        Section {
+            LabeledContent {
+                HStack {
                     Button(T("Importer…")) { _ = control("import-settings") }
                     Button(T("Exporter")) { _ = control("export-settings") }
                 }
@@ -1848,6 +1954,8 @@ func qrImage(_ text: String) -> NSImage? {
 
 /// Ouverture de la fenêtre = début du partage (fermé au bout de 10 minutes).
 let qrOpened = Date()
+/// Appli du téléphone : adresse permanente, pas de compte à rebours.
+let qrApp = CommandLine.arguments.contains("--app")
 
 struct QRView: View {
     let url: String
@@ -1856,9 +1964,11 @@ struct QRView: View {
         VStack(spacing: 14) {
             Text(T("Scanne avec l'appareil photo du téléphone")).font(.title3.weight(.semibold))
             TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                let left = max(0, 600 - Int(ctx.date.timeIntervalSince(qrOpened)))
+                let left = qrApp ? 1 : max(0, 600 - Int(ctx.date.timeIntervalSince(qrOpened)))
                 VStack(spacing: 14) {
-                    if left > 0 {
+                    if qrApp {
+                        Text(T("Ouvre la page, puis Partager › Sur l'écran d'accueil. Même Wi-Fi que cet ordinateur.")).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    } else if left > 0 {
                         Text(T("Même Wi-Fi que cet ordinateur. Encore {}.", String(format: "%d:%02d", left / 60, left % 60)))
                             .foregroundStyle(.secondary).monospacedDigit()
                     } else {
@@ -1883,6 +1993,245 @@ struct QRView: View {
         .navigationTitle(T("Envoyer au téléphone"))
     }
 }
+
+// MARK: - Éditeur de disposition (partie du bord qui mène à un ordinateur)
+
+struct SpanEditor: View {
+    let edge: String
+    let span: (Double, Double)
+    let change: ((Double, Double)) -> Void
+    let done: ((Double, Double)) -> Void
+
+    var body: some View {
+        GeometryReader { geo in
+            let screen = CGRect(x: geo.size.width / 2 - 85, y: geo.size.height / 2 - 50, width: 170, height: 100)
+            let vertical = edge == "left" || edge == "right"
+            let at: (Double) -> CGPoint = { f in
+                switch edge {
+                case "right": return CGPoint(x: screen.maxX, y: screen.minY + f * screen.height)
+                case "left": return CGPoint(x: screen.minX, y: screen.minY + f * screen.height)
+                case "top": return CGPoint(x: screen.minX + f * screen.width, y: screen.minY)
+                default: return CGPoint(x: screen.minX + f * screen.width, y: screen.maxY)
+                }
+            }
+            let a = at(span.0), b = at(span.1)
+            let other: CGRect = {
+                switch edge {
+                case "right": return CGRect(x: a.x + 6, y: a.y, width: 40, height: b.y - a.y)
+                case "left": return CGRect(x: a.x - 46, y: a.y, width: 40, height: b.y - a.y)
+                case "top": return CGRect(x: a.x, y: a.y - 46, width: b.x - a.x, height: 40)
+                default: return CGRect(x: a.x, y: a.y + 6, width: b.x - a.x, height: 40)
+                }
+            }()
+            ZStack(alignment: .topLeading) {
+                RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.12))
+                    .frame(width: screen.width, height: screen.height).position(x: screen.midX, y: screen.midY)
+                Text(T("Cet écran")).font(.caption).foregroundStyle(.secondary).position(x: screen.midX, y: screen.midY)
+                RoundedRectangle(cornerRadius: 6).fill(Color.accentColor.opacity(0.25))
+                    .frame(width: other.width, height: other.height).position(x: other.midX, y: other.midY)
+                Path { p in p.move(to: a); p.addLine(to: b) }.stroke(Color.accentColor, lineWidth: 4)
+                ForEach(0..<2, id: \.self) { i in
+                    let c = i == 0 ? a : b
+                    Circle().fill(Color.accentColor).frame(width: 15, height: 15).position(c)
+                        .gesture(DragGesture(minimumDistance: 0)
+                            .onChanged { g in change(moved(i, g.location, screen, vertical)) }
+                            .onEnded { g in done(moved(i, g.location, screen, vertical)) })
+                }
+            }
+        }
+    }
+
+    func moved(_ i: Int, _ loc: CGPoint, _ screen: CGRect, _ vertical: Bool) -> (Double, Double) {
+        let f = min(1, max(0, vertical ? (loc.y - screen.minY) / screen.height : (loc.x - screen.minX) / screen.width))
+        return i == 0 ? (min(f, span.1 - 0.1), span.1) : (span.0, max(f, span.0 + 0.1))
+    }
+}
+
+// MARK: - Étagère
+
+let shelfMode = CommandLine.arguments.contains("--shelf")
+
+final class ShelfModel: ObservableObject {
+    @Published var items: [URL] = []
+    @Published var peers: [(code: String, name: String)] = []
+    let file = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent("Library/Application Support/Traverse/shelf.txt")
+    var timer: Timer?
+
+    init() {
+        let text = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
+        items = text.split(separator: "\n").map { URL(fileURLWithPath: String($0)) }
+            .filter { FileManager.default.fileExists(atPath: $0.path) }
+        poll()
+        timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.poll() }
+    }
+
+    func poll() {
+        DispatchQueue.global(qos: .utility).async {
+            let reply = control("status", wantReply: true) ?? ""
+            var list: [(code: String, name: String)] = []
+            for line in reply.split(separator: "\n") where line.hasPrefix("peer=") {
+                let d = line.dropFirst(5).split(separator: "|", maxSplits: 3).map(String.init)
+                if d.count == 4 && d[2] == "1" { list.append((code: d[1], name: d[3])) }
+            }
+            DispatchQueue.main.async {
+                if list.map({ $0.code }) != self.peers.map({ $0.code }) { self.peers = list }
+            }
+        }
+    }
+
+    func save() {
+        try? items.map { $0.path }.joined(separator: "\n").write(to: file, atomically: true, encoding: .utf8)
+    }
+
+    func add(_ url: URL) {
+        if !items.contains(url) { items.append(url); save() }
+    }
+
+    func remove(_ url: URL) {
+        items.removeAll { $0 == url }
+        save()
+    }
+}
+
+struct ShelfView: View {
+    @ObservedObject var s: ShelfModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if s.items.isEmpty {
+                Spacer()
+                Text(T("Glisse des fichiers ici pour les garder sous la main."))
+                    .foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: .infinity)
+                Spacer()
+            } else {
+                List(s.items, id: \.self) { url in
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable().frame(width: 22, height: 22)
+                            Text(url.lastPathComponent).lineLimit(1).truncationMode(.middle)
+                        }
+                        .onDrag { NSItemProvider(contentsOf: url) ?? NSItemProvider() }
+                        HStack {
+                            ForEach(s.peers, id: \.code) { p in
+                                Button(T("Vers {}", p.name)) { _ = control("shelf-send=\(p.code)|\(url.path)") }
+                            }
+                            Button(T("Ouvrir")) { NSWorkspace.shared.open(url) }
+                            Button(T("Retirer")) { s.remove(url) }
+                        }
+                        .controlSize(.small)
+                    }
+                    .padding(.vertical, 4)
+                }
+            }
+        }
+        .padding(12)
+        .frame(width: 300, height: 420)
+        .onDrop(of: [UTType.fileURL], isTargeted: nil) { providers in
+            for p in providers {
+                _ = p.loadObject(ofClass: URL.self) { url, _ in
+                    if let url { DispatchQueue.main.async { s.add(url) } }
+                }
+            }
+            return true
+        }
+        .navigationTitle(T("Étagère"))
+    }
+}
+
+let shelfModel: ShelfModel? = shelfMode ? ShelfModel() : nil
+
+// MARK: - Chercher un fichier sur un autre ordinateur
+
+let searchArgs: (String, String)? = {
+    let a = CommandLine.arguments
+    guard let i = a.firstIndex(of: "--search"), i + 2 < a.count else { return nil }
+    return (a[i + 1], a[i + 2])
+}()
+
+final class SearchModel: ObservableObject {
+    @Published var query = ""
+    @Published var asked = false
+    @Published var searching = false
+    @Published var found: [String] = []
+    @Published var fetched: Set<String> = []
+    let id: String
+    var timer: Timer?
+
+    init(id: String) {
+        self.id = id
+        timer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: true) { [weak self] _ in self?.poll() }
+    }
+
+    func poll() {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let reply = control("status", wantReply: true) ?? ""
+            var busy = false
+            var list: [String] = []
+            for line in reply.split(separator: "\n") {
+                let parts = line.split(separator: "=", maxSplits: 1).map(String.init)
+                guard parts.count == 2 else { continue }
+                if parts[0] == "searching" { busy = parts[1] == "1" }
+                if parts[0] == "found" { list.append(parts[1]) }
+            }
+            DispatchQueue.main.async {
+                if self.searching != busy { self.searching = busy }
+                if self.found != list { self.found = list }
+            }
+        }
+    }
+
+    func search() {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { return }
+        _ = control("search=\(id)|\(q)")
+        asked = true
+        searching = true
+        found = []
+    }
+
+    func fetch(_ path: String) {
+        _ = control("fetch=\(id)|\(path)")
+        fetched.insert(path)
+    }
+}
+
+struct SearchView: View {
+    @ObservedObject var s: SearchModel
+    let name: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                TextField(T("Nom du fichier"), text: Binding(get: { s.query }, set: { s.query = $0 }))
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit { s.search() }
+                Button(T("Chercher")) { s.search() }.keyboardShortcut(.defaultAction)
+            }
+            Text(!s.asked ? T("Tape une partie du nom, puis Entrée.")
+                 : s.searching ? T("Recherche…")
+                 : s.found.isEmpty ? T("Aucun fichier trouvé.")
+                 : T("Clique sur Récupérer : le fichier arrive dans Téléchargements."))
+                .font(.caption).foregroundStyle(.secondary)
+            List(s.found, id: \.self) { path in
+                HStack {
+                    VStack(alignment: .leading) {
+                        Text((path as NSString).lastPathComponent)
+                        Text((path as NSString).deletingLastPathComponent).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    }
+                    Spacer()
+                    Button(s.fetched.contains(path) ? T("Demandé") : T("Récupérer")) { s.fetch(path) }
+                        .disabled(s.fetched.contains(path))
+                }
+            }
+        }
+        .padding(20)
+        .frame(width: 540, height: 480)
+        .navigationTitle(T("Chercher sur {}", name))
+    }
+}
+
+let searchModel: SearchModel? = searchArgs.map { SearchModel(id: $0.0) }
 
 // MARK: - Fenêtre de transfert
 
@@ -2029,6 +2378,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // place. Les réglages, le QR code et l'aperçu s'ouvrent au centre, devant.
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard !transfersMode else { return }
+        if shelfMode {
+            DispatchQueue.main.async {
+                if let w = NSApp.windows.first, let sc = NSScreen.main?.visibleFrame {
+                    w.level = .floating
+                    w.setFrameOrigin(NSPoint(x: sc.maxX - w.frame.width - 12, y: sc.midY - w.frame.height / 2))
+                }
+                NSApp.activate(ignoringOtherApps: true)
+            }
+            return
+        }
         DispatchQueue.main.async {
             NSApp.windows.first?.center()
             NSApp.activate(ignoringOtherApps: true)
@@ -2045,6 +2404,10 @@ struct TraverseSettingsApp: App {
         Window("Réglages Traverse", id: "settings") {
             if let (path, name) = viewerArgs {
                 ViewerView(path: path, name: name)
+            } else if let sh = shelfModel {
+                ShelfView(s: sh)
+            } else if let (_, name) = searchArgs, let sm = searchModel {
+                SearchView(s: sm, name: name)
             } else if let url = qrArg {
                 QRView(url: url)
             } else if transfersMode {

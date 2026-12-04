@@ -173,6 +173,12 @@ pub enum Msg {
     /// caractère (tapé tel quel si la disposition d'ici le place ailleurs) ; sinon c'est un
     /// raccourci (Ctrl/Cmd + lettre), joué avec la touche qui porte cette lettre ici.
     KeyChar { hid: u16, ch: char, text: bool },
+    /// Chercher des fichiers par nom chez celui qui reçoit.
+    Search(String),
+    /// Réponse : chemins trouvés (25 au plus).
+    Found(Vec<String>),
+    /// Envoie-moi ce fichier (un de ceux que tu viens de trouver).
+    Fetch(String),
 }
 
 impl Msg {
@@ -265,6 +271,26 @@ impl Msg {
             }
             Msg::PreviewStop => out.push(33),
             Msg::Unlock => out.push(35),
+            Msg::Search(ref q) => {
+                out.push(37);
+                out.extend_from_slice(q.as_bytes());
+            }
+            Msg::Found(ref list) => {
+                out.push(38);
+                let mut text = String::new();
+                for n in list {
+                    if text.len() + n.len() > 7_000 {
+                        break;
+                    }
+                    text.push_str(n);
+                    text.push('\n');
+                }
+                out.extend_from_slice(text.as_bytes());
+            }
+            Msg::Fetch(ref p) => {
+                out.push(39);
+                out.extend_from_slice(p.as_bytes());
+            }
             Msg::KeyChar { hid, ch, text } => {
                 out.push(36);
                 out.extend_from_slice(&hid.to_le_bytes());
@@ -367,6 +393,9 @@ impl Msg {
             34 => Msg::Pins { ts: u64::from_le_bytes(r.get(..8)?.try_into().ok()?), text: String::from_utf8(r.get(8..)?.to_vec()).ok()? },
             33 => Msg::PreviewStop,
             35 => Msg::Unlock,
+            37 => Msg::Search(String::from_utf8(r.to_vec()).ok()?),
+            38 => Msg::Found(String::from_utf8(r.to_vec()).ok()?.lines().filter(|l| !l.is_empty()).map(String::from).collect()),
+            39 => Msg::Fetch(String::from_utf8(r.to_vec()).ok()?),
             36 => Msg::KeyChar {
                 hid: i16_at(0)? as u16,
                 ch: char::from_u32(u32::from_le_bytes(r.get(2..6)?.try_into().ok()?))?,
@@ -628,6 +657,9 @@ mod tests {
             Msg::Clipboard("copié → collé ✓".into()),
             Msg::Lock,
             Msg::Unlock,
+            Msg::Search("rapport".into()),
+            Msg::Found(vec!["/Users/a/Rapport.pdf".into(), "C:\\x\\rapport.docx".into()]),
+            Msg::Fetch("/Users/a/Rapport.pdf".into()),
             Msg::KeyChar { hid: 0x27, ch: '@', text: true },
             Msg::KeyChar { hid: 0x14, ch: 'a', text: false },
             Msg::Sleep,

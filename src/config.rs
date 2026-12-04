@@ -13,6 +13,16 @@ pub struct PeerCfg {
     pub code: String,
     pub edge: Edge,
     pub name: String,
+    /// Partie du bord (0 → 1, de haut en bas ou de gauche à droite) qui mène à cet ordinateur,
+    /// pour aligner des écrans de tailles différentes. (0, 1) = tout le bord.
+    pub span: (f32, f32),
+}
+
+/// Partie de bord valable (au moins 10 % du bord, dans l'ordre).
+pub fn clean_span(a: f32, b: f32) -> (f32, f32) {
+    let (a, b) = (a.clamp(0.0, 1.0), b.clamp(0.0, 1.0));
+    let (a, b) = if a <= b { (a, b) } else { (b, a) };
+    if b - a < 0.1 { (a.min(0.9), a.min(0.9) + 0.1) } else { (a, b) }
 }
 
 #[derive(Clone, Debug)]
@@ -30,6 +40,11 @@ pub struct Config {
     pub panic_key: u16,
     /// « Où est ma souris ? » : secouer la souris fait apparaître un anneau autour du curseur.
     pub locate_mouse: bool,
+    /// Fichier glissé : déposé dans le dossier (Finder, Explorateur, bureau) où on le lâche,
+    /// sinon dans le dossier des fichiers reçus.
+    pub drop_here: bool,
+    /// Appli du téléphone (page sur l'écran d'accueil) ouverte sur le réseau local.
+    pub phone_app: bool,
     /// Raccourci pour passer sur l'autre ordinateur (et revenir) : activé, modificateurs, touche.
     pub switch_on: bool,
     pub switch_mods: u8,
@@ -170,6 +185,8 @@ impl Config {
             panic_key: 0x29,
             switch_on: false,
             locate_mouse: true,
+            drop_here: true,
+            phone_app: false,
             switch_mods: 3,
             switch_key: 0x4F, // Ctrl+Alt+→
             enabled: true,
@@ -223,14 +240,18 @@ impl Config {
                     "pair" => legacy_pair = v.into(),
                     "edge" => legacy_edge = Edge::parse(v).unwrap_or(legacy_edge),
                     "peer" => {
-                        // peer=bord|code|nom
-                        let p: Vec<&str> = v.splitn(3, '|').collect();
-                        if let [edge, code, name] = p[..] {
+                        // peer=bord|code|nom[|début|fin]
+                        let p: Vec<&str> = v.splitn(5, '|').collect();
+                        let span = match p.get(3..5) {
+                            Some([a, b]) => clean_span(a.parse().unwrap_or(0.0), b.parse().unwrap_or(1.0)),
+                            _ => (0.0, 1.0),
+                        };
+                        if let [edge, code, name, ..] = p[..] {
                             if let Some(edge) = Edge::parse(edge) {
                                 let n = crate::proto::normalize_code(code);
                                 let dup = c.peers.iter().any(|p| crate::proto::normalize_code(&p.code) == n || p.edge == edge);
                                 if n.len() >= 4 && c.peers.len() < MAX_PEERS && !dup {
-                                    c.peers.push(PeerCfg { code: code.into(), edge, name: name.into() });
+                                    c.peers.push(PeerCfg { code: code.into(), edge, name: name.into(), span });
                                 }
                             }
                         }
@@ -238,6 +259,8 @@ impl Config {
                     "hold" => c.hold = v.parse().unwrap_or(c.hold),
                     "switch" => c.switch_on = v == "1",
                     "locate_mouse" => c.locate_mouse = v != "0",
+                    "drop_here" => c.drop_here = v != "0",
+                    "phone_app" => c.phone_app = v == "1",
                     "switch_key" => {
                         if let Some((m, k)) = v.split_once(':') {
                             if let (Ok(m), Ok(k)) = (m.parse::<u8>(), k.parse::<u16>()) {
@@ -295,7 +318,7 @@ impl Config {
             }
         }
         if c.peers.is_empty() && crate::proto::normalize_code(&legacy_pair).len() >= 4 {
-            c.peers.push(PeerCfg { code: legacy_pair, edge: legacy_edge, name: String::new() });
+            c.peers.push(PeerCfg { code: legacy_pair, edge: legacy_edge, name: String::new(), span: (0.0, 1.0) });
         }
         // Déjà appairé (ancienne version) : pas besoin de la configuration du premier lancement.
         if !c.peers.is_empty() {
@@ -311,7 +334,7 @@ impl Config {
     pub fn save(&self) {
         let _ = std::fs::create_dir_all(dir());
         let mut text = format!(
-            "id={}\nname={}\ncode={}\nhold={}\ntheme={}\npanic={}:{}\nenabled={}\nclipboard={}\nlock_sync={}\npeer_ip={}\nexclude={}\nblock_fullscreen={}\ndrop_files={}\ndrop_links={}\nshortcuts={}\nlang={}\nsetup={}\ndrop_dir={}\nlast_version={}\nnever_sleep={}\nbeta={}\nsound_in={}\nsound_share={}\nmic_share={}\ntheme_sync={}\nwake={}\ngame_mode={}\nsnippets={}\nsnippet_prefix={}\nsnippet_trigger={}\nshared_folder={}\nsound_out_dev={}\nmic_dev={}\nsound_mute={}\npomo_work={}\npomo_break={}\npomo_sound={}\nswitch={}\nswitch_key={}:{}\nlocate_mouse={}\n",
+            "id={}\nname={}\ncode={}\nhold={}\ntheme={}\npanic={}:{}\nenabled={}\nclipboard={}\nlock_sync={}\npeer_ip={}\nexclude={}\nblock_fullscreen={}\ndrop_files={}\ndrop_links={}\nshortcuts={}\nlang={}\nsetup={}\ndrop_dir={}\nlast_version={}\nnever_sleep={}\nbeta={}\nsound_in={}\nsound_share={}\nmic_share={}\ntheme_sync={}\nwake={}\ngame_mode={}\nsnippets={}\nsnippet_prefix={}\nsnippet_trigger={}\nshared_folder={}\nsound_out_dev={}\nmic_dev={}\nsound_mute={}\npomo_work={}\npomo_break={}\npomo_sound={}\nswitch={}\nswitch_key={}:{}\nlocate_mouse={}\ndrop_here={}\nphone_app={}\n",
             self.id,
             self.name,
             self.code,
@@ -354,9 +377,11 @@ impl Config {
             self.switch_mods,
             self.switch_key,
             self.locate_mouse as u8,
+            self.drop_here as u8,
+            self.phone_app as u8,
         );
         for p in &self.peers {
-            text.push_str(&format!("peer={}|{}|{}\n", p.edge.name(), p.code, p.name.replace(['|', '\n'], " ")));
+            text.push_str(&format!("peer={}|{}|{}|{:.3}|{:.3}\n", p.edge.name(), p.code, p.name.replace(['|', '\n'], " "), p.span.0, p.span.1));
         }
         let _ = std::fs::write(path(), text);
     }
@@ -403,13 +428,21 @@ impl Config {
                 if self.peers.len() >= MAX_PEERS {
                     self.peers.retain(|p| p.edge != target);
                 }
-                self.peers.push(PeerCfg { code: display_code(code), edge: target, name: name.to_string() });
+                self.peers.push(PeerCfg { code: display_code(code), edge: target, name: name.to_string(), span: (0.0, 1.0) });
             }
         }
         target
     }
 
     /// Place un appareil sur un bord ; celui qui y était prend l'ancien bord du premier.
+    /// Partie du bord qui mène à cet ordinateur (éditeur de disposition).
+    pub fn set_peer_span(&mut self, code: &str, a: f32, b: f32) {
+        let n = crate::proto::normalize_code(code);
+        if let Some(p) = self.peers.iter_mut().find(|p| crate::proto::normalize_code(&p.code) == n) {
+            p.span = clean_span(a, b);
+        }
+    }
+
     pub fn set_peer_edge(&mut self, code: &str, edge: Edge) {
         let n = crate::proto::normalize_code(code);
         let Some(i) = self.peers.iter().position(|p| crate::proto::normalize_code(&p.code) == n) else { return };

@@ -73,6 +73,8 @@ pub fn start_control() {
 
 /// Presse-papier partagé : dernier compteur de copie vu et empreinte du dernier texte
 /// échangé (envoyé ou reçu), pour ne pas renvoyer en boucle ce qu'on vient de recevoir.
+/// Derniers fichiers trouvés pour un autre ordinateur : lui seul peut en demander un.
+static FETCHABLE: Mutex<(u64, Vec<String>)> = Mutex::new((0, Vec::new()));
 static CLIP_SEQ: AtomicU64 = AtomicU64::new(u64::MAX);
 static CLIP_LAST: Mutex<Option<u64>> = Mutex::new(None);
 
@@ -226,6 +228,16 @@ impl<B: Backend> Runtime<B> {
             let due = CHECKED.lock().unwrap().is_none_or(|t| t.elapsed() > std::time::Duration::from_secs(1));
             if due {
             *CHECKED.lock().unwrap() = Some(std::time::Instant::now());
+            static PROFILES: Mutex<Option<(Vec<String>, String)>> = Mutex::new(None);
+            let profiles = (crate::extras::profile_names(), crate::extras::current_profile());
+            let mut shown_p = PROFILES.lock().unwrap();
+            if shown_p.as_ref() != Some(&profiles) {
+                if let Some(t) = self.tray.as_mut() {
+                    t.set_profiles(&profiles.0, &profiles.1);
+                }
+                *shown_p = Some(profiles);
+            }
+            drop(shown_p);
             let labels: Vec<String> = crate::extras::pins().iter().map(|t| crate::extras::short_label(t)).collect();
             let mut shown = SHOWN.lock().unwrap();
             if shown.as_ref() != Some(&labels) {
@@ -511,6 +523,39 @@ impl<B: Backend> Runtime<B> {
                         config::log("capture d'écran impossible");
                     }
                 });
+                return;
+            }
+            NetEvent::Msg(from, Msg::Search(q)) => {
+                if !self.engine.cfg.enabled {
+                    return;
+                }
+                config::log(&format!("recherche de fichiers demandée : « {q} »"));
+                std::thread::spawn(move || {
+                    let found = platform::search_files(&q);
+                    *FETCHABLE.lock().unwrap() = (from, found.clone());
+                    platform::run_on_main(move || {
+                        platform::with_rt(|rt| {
+                            if let Some(n) = &rt.engine.net {
+                                n.send_to(from, Msg::Found(found));
+                            }
+                        });
+                    });
+                });
+                return;
+            }
+            NetEvent::Msg(_, Msg::Found(list)) => {
+                let mut st = ctl::STATUS.lock().unwrap();
+                st.searching = false;
+                st.found = list;
+                return;
+            }
+            NetEvent::Msg(from, Msg::Fetch(path)) => {
+                // Seulement un fichier qu'on vient de lui trouver.
+                let ok = { FETCHABLE.lock().unwrap().clone() };
+                if self.engine.cfg.enabled && ok.0 == from && ok.1.contains(&path) {
+                    config::log(&format!("fichier demandé par l'autre ordinateur : {path}"));
+                    self.send_dropped(from, vec![std::path::PathBuf::from(path)], false);
+                }
                 return;
             }
             NetEvent::Msg(from, Msg::Apps(list)) => {
@@ -856,6 +901,7 @@ impl<B: Backend> Runtime<B> {
         }
         self.refresh_details();
         self.count_usage();
+        crate::phone::set_app(self.engine.cfg.phone_app);
         let Some(n) = &self.engine.net else { return };
         // Versions différentes : on le dit (une fois par ordinateur et par version).
         static WARNED: Mutex<Vec<(u64, u16)>> = Mutex::new(Vec::new());
@@ -1035,22 +1081,54 @@ impl<B: Backend> Runtime<B> {
                     platform::open_path(p);
                 }
             }
+            Incoming::Printed(paths) => {
+                if !self.engine.cfg.enabled {
+                    return;
+                }
+                for p in paths.iter().filter(|p| p.is_file()) {
+                    config::log(&format!("impression demandée par l'autre ordinateur : {}", p.display()));
+                    platform::print_file(p);
+                }
+                let first = paths.first().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                platform::notify(&crate::i18n::trf("Impression de {}…", &[&first]));
+            }
             Incoming::Dropped(paths) => {
                 if !self.engine.cfg.enabled || !self.engine.cfg.drop_files {
                     config::log("fichiers glissés refusés (désactivé dans les réglages)");
                     return;
                 }
-                config::log(&format!("{} élément(s) déposé(s) dans {}", paths.len(), bulk::downloads_dir().display()));
-                let first = paths.first().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                platform::notify(&if paths.len() == 1 {
-                    crate::i18n::trf("Reçu : {}", &[&first])
-                } else {
-                    crate::i18n::trf("{} éléments reçus", &[&paths.len().to_string()])
-                });
-                if let Some(p) = paths.first() {
-                    platform::reveal(p);
+                if self.engine.cfg.drop_here {
+                    // Déplacés dans le dossier sous le point où le fichier a été lâché (hors du
+                    // fil principal : demander au Finder ou à l'Explorateur prend un moment).
+                    let at = self.engine.drop_point(&self.backend);
+                    std::thread::spawn(move || {
+                        let paths = match platform::folder_at(at) {
+                            Some(dir) if dir != bulk::downloads_dir() => crate::extras::move_into(&paths, &dir),
+                            _ => paths,
+                        };
+                        platform::run_on_main(move || {
+                            platform::with_rt(|rt| rt.announce_dropped(&paths));
+                        });
+                    });
+                    return;
                 }
+                self.announce_dropped(&paths);
             }
+        }
+    }
+
+    /// Fichiers glissés arrivés (et rangés) : on le dit et on les montre.
+    pub fn announce_dropped(&mut self, paths: &[std::path::PathBuf]) {
+        let dir = paths.first().and_then(|p| p.parent()).map(|d| d.display().to_string()).unwrap_or_default();
+        config::log(&format!("{} élément(s) déposé(s) dans {dir}", paths.len()));
+        let first = paths.first().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        platform::notify(&if paths.len() == 1 {
+            crate::i18n::trf("Reçu : {}", &[&first])
+        } else {
+            crate::i18n::trf("{} éléments reçus", &[&paths.len().to_string()])
+        });
+        if let Some(p) = paths.first() {
+            platform::reveal(p);
         }
     }
 
@@ -1130,6 +1208,20 @@ impl<B: Backend> Runtime<B> {
                 platform::notify(&crate::i18n::trf("Envoi de {} élément(s) à {}…", &[&paths.len().to_string(), &name]));
                 bulk::send_drop(t, paths.clone(), false);
             }
+        }
+    }
+
+    /// Fichiers à imprimer sur l'imprimante d'un autre ordinateur.
+    pub fn print_on(&mut self, to: u64, paths: Vec<std::path::PathBuf>) {
+        if paths.is_empty() {
+            return;
+        }
+        match self.engine.net.as_ref().and_then(|n| n.bulk_target(to)) {
+            Some(t) => {
+                config::log(&format!("impression à distance : {} fichier(s)", paths.len()));
+                bulk::send_print(t, paths);
+            }
+            None => platform::notify(crate::i18n::tr("Aucun ordinateur connecté")),
         }
     }
 
@@ -1260,6 +1352,23 @@ impl<B: Backend> Runtime<B> {
                     });
                 });
             }
+            Some(Action::PhoneApp) => self.on_control("phone-app-qr"),
+            Some(Action::Shelf) => platform::show_shelf(),
+            Some(Action::Search(id)) => {
+                let name = self.engine.peers().iter().find(|p| p.id == id).map(|p| p.name.clone()).unwrap_or_default();
+                ctl::STATUS.lock().unwrap().found.clear();
+                platform::show_search(id, &name);
+            }
+            Some(Action::Profile(i)) => {
+                if let Some(name) = crate::extras::profile_names().get(i).cloned() {
+                    self.on_control(&format!("profile-apply={name}"));
+                }
+            }
+            Some(Action::Print(id)) => platform::pick_files(move |paths| {
+                platform::run_on_main(move || {
+                    platform::with_rt(|rt| rt.print_on(id, paths));
+                })
+            }),
             Some(Action::Shot(id)) => {
                 if let Some(n) = &self.engine.net {
                     n.send_to(id, Msg::Shot);
@@ -1361,6 +1470,63 @@ impl<B: Backend> Runtime<B> {
                     }
                 });
             }),
+            c if c.starts_with("shelf-send=") => {
+                let Some((code, path)) = c["shelf-send=".len()..].split_once('|') else { return };
+                let n = crate::proto::normalize_code(code);
+                let id = self.engine.peers().iter().find(|p| p.code.as_deref().map(crate::proto::normalize_code) == Some(n.clone())).map(|p| p.id);
+                match id {
+                    Some(id) => self.send_dropped(id, vec![std::path::PathBuf::from(path)], false),
+                    None => platform::notify(crate::i18n::tr("Aucun ordinateur connecté")),
+                }
+            }
+            "phone-app-qr" => {
+                if !self.engine.cfg.phone_app {
+                    self.engine.cfg.phone_app = true;
+                    self.engine.cfg.save();
+                    crate::phone::set_app(true);
+                }
+                match crate::phone::app_url() {
+                    Some(url) => platform::show_qr_app(&url),
+                    None => platform::notify(crate::i18n::tr("Pas de réseau local")),
+                }
+            }
+            c if c.starts_with("search=") => {
+                let Some((id, q)) = c["search=".len()..].split_once('|') else { return };
+                let Ok(id) = id.parse::<u64>() else { return };
+                {
+                    let mut st = ctl::STATUS.lock().unwrap();
+                    st.found.clear();
+                    st.searching = true;
+                }
+                if let Some(n) = &self.engine.net {
+                    n.send_to(id, Msg::Search(q.to_string()));
+                }
+            }
+            c if c.starts_with("fetch=") => {
+                let Some((id, path)) = c["fetch=".len()..].split_once('|') else { return };
+                let Ok(id) = id.parse::<u64>() else { return };
+                if let Some(n) = &self.engine.net {
+                    n.send_to(id, Msg::Fetch(path.to_string()));
+                    let name = std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                    platform::notify(&crate::i18n::trf("Récupération de {}…", &[&name]));
+                }
+            }
+            c if c.starts_with("profile-apply=") => {
+                let name = &c["profile-apply=".len()..];
+                match crate::extras::profile_apply(name) {
+                    Ok(()) => {
+                        self.on_control("reload");
+                        platform::notify(&crate::i18n::trf("Profil « {} » appliqué", &[name]));
+                    }
+                    Err(e) => platform::notify(&crate::i18n::trf("Profil impossible à appliquer : {}", &[&e])),
+                }
+            }
+            c if c.starts_with("profile-save=") => {
+                if let Ok(name) = crate::extras::profile_save(&c["profile-save=".len()..]) {
+                    platform::notify(&crate::i18n::trf("Profil « {} » enregistré", &[&name]));
+                }
+            }
+            c if c.starts_with("profile-delete=") => crate::extras::profile_delete(&c["profile-delete=".len()..]),
             c if c.starts_with("wake=") => {
                 let code = &c[5..];
                 match crate::extras::mac_for(&self.engine.cfg, code) {
@@ -1431,6 +1597,15 @@ impl<B: Backend> Runtime<B> {
                         for (id, c) in online {
                             self.introduce(id, &c, true);
                         }
+                    }
+                }
+            }
+            _ if cmd.starts_with("peer-span=") => {
+                let v: Vec<&str> = cmd["peer-span=".len()..].split('|').collect();
+                if let [code, a, b] = v[..] {
+                    if let (Ok(a), Ok(b)) = (a.parse::<f32>(), b.parse::<f32>()) {
+                        self.engine.cfg.set_peer_span(code, a, b);
+                        self.engine.cfg.save();
                     }
                 }
             }

@@ -165,6 +165,8 @@ pub enum Purpose {
     Folder,
     /// Image d'aperçu de l'écran de l'autre (remplace la précédente).
     Preview,
+    /// À imprimer sur l'imprimante de l'ordinateur qui reçoit.
+    Print,
 }
 
 /// Ce qui arrive de l'autre appareil.
@@ -174,6 +176,8 @@ pub enum Incoming {
     Dropped(Vec<PathBuf>),
     /// Document dont la fenêtre est passée sur cet écran : à ouvrir.
     Opened(Vec<PathBuf>),
+    /// Fichiers à imprimer ici.
+    Printed(Vec<PathBuf>),
 }
 
 const HELLO: u8 = 1;
@@ -298,6 +302,7 @@ fn send_files(w: &mut Writer, paths: &[PathBuf], purpose: Purpose, max: Option<u
         Purpose::Open => 2,
         Purpose::Folder => 3,
         Purpose::Preview => 4,
+        Purpose::Print => 5,
     }];
     head.extend_from_slice(&total.to_le_bytes());
     if purpose == Purpose::Folder {
@@ -411,13 +416,22 @@ pub fn send_preview(target: Target, path: &Path) -> bool {
 
 /// Envoie des fichiers glissés vers l'autre appareil (en arrière-plan).
 pub fn send_drop(target: Target, paths: Vec<PathBuf>, open: bool) {
+    send_with(target, paths, if open { Purpose::Open } else { Purpose::Drop });
+}
+
+/// Envoie des fichiers à imprimer sur l'imprimante de l'autre ordinateur.
+pub fn send_print(target: Target, paths: Vec<PathBuf>) {
+    send_with(target, paths, Purpose::Print);
+}
+
+fn send_with(target: Target, paths: Vec<PathBuf>, purpose: Purpose) {
     std::thread::Builder::new()
         .name("bulk-drop".into())
         .spawn(move || {
             let id = xfer_start(true, label_for(&paths), paths.len(), 0);
             let r = (|| -> std::io::Result<()> {
                 let mut w = Writer::connect(target)?;
-                send_files(&mut w, &paths, if open { Purpose::Open } else { Purpose::Drop }, None, Some(id))?;
+                send_files(&mut w, &paths, purpose, None, Some(id))?;
                 w.finish()
             })();
             xfer_end(id, r.is_ok(), None);
@@ -618,6 +632,7 @@ fn handle_inner(
                     Some(&2) => Purpose::Open,
                     Some(&3) => Purpose::Folder,
                     Some(&4) => Purpose::Preview,
+                    Some(&5) => Purpose::Print,
                     _ => Purpose::Clipboard,
                 };
                 let mut folder_mtime = 0;
@@ -629,11 +644,12 @@ fn handle_inner(
                         crate::shared::dest_dir(&sub).ok_or("dossier partagé : chemin refusé")?
                     }
                     Purpose::Preview => std::env::temp_dir(),
+                    Purpose::Print => std::env::temp_dir().join("traverse-print"),
                     _ => downloads_dir(),
                 };
                 std::fs::create_dir_all(&dest).map_err(|e| e.to_string())?;
                 let total = data.get(1..9).map(|b| u64::from_le_bytes(b.try_into().unwrap())).unwrap_or(0);
-                let xfer = matches!(purpose, Purpose::Drop | Purpose::Open).then(|| xfer_start(false, String::new(), 0, total));
+                let xfer = matches!(purpose, Purpose::Drop | Purpose::Open | Purpose::Print).then(|| xfer_start(false, String::new(), 0, total));
                 *current = xfer;
                 rx = Some(Receive { dest, purpose, tops: Vec::new(), file: None, xfer, folder_mtime });
             }
@@ -686,6 +702,7 @@ fn handle_inner(
                             Purpose::Clipboard => Incoming::Clip(Clip::Files(paths)),
                             Purpose::Drop => Incoming::Dropped(paths),
                             Purpose::Open => Incoming::Opened(paths),
+                            Purpose::Print => Incoming::Printed(paths),
                             Purpose::Preview => return Ok(()),
                             Purpose::Folder => {
                                 for p in &paths {

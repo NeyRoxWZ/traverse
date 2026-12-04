@@ -430,6 +430,8 @@ struct Settings {
     panic_err: Option<String>,
     /// Enregistrement du raccourci « changer d'ordinateur » en cours.
     recording_switch: bool,
+    /// Nom du profil à enregistrer.
+    new_profile: String,
     /// Raccourcis texte en cours d'édition (mot-clé, texte), chargés à l'ouverture de la page.
     snips: Option<Vec<(String, String)>>,
 }
@@ -839,6 +841,20 @@ impl Settings {
                 self.save(tr("Réglage enregistré"));
             }
             separator(ui, p);
+            let (mut flip_phone, mut qr_phone) = (false, false);
+            row(ui, p, tr("Appli du téléphone"), Some(tr("Une page sur l'écran d'accueil du téléphone : envoie photos, fichiers et texte à cet ordinateur.")), |ui| {
+                flip_phone = toggle(ui, p, self.cfg.phone_app);
+                ui.add_space(6.0);
+                qr_phone = button(ui, p, tr("QR code"), false).clicked();
+            });
+            if flip_phone {
+                self.cfg.phone_app = !self.cfg.phone_app;
+                self.save(tr("Réglage enregistré"));
+            }
+            if qr_phone {
+                cmd("phone-app-qr");
+            }
+            separator(ui, p);
             let (mut flip_shared, mut open_shared) = (false, false);
             row(ui, p, tr("Dossier partagé"), Some(tr("Ce que tu ranges dans « Traverse partagé » (ton dossier personnel) est copié sur tes autres ordinateurs.")), |ui| {
                 flip_shared = toggle(ui, p, self.cfg.shared_folder);
@@ -853,6 +869,15 @@ impl Settings {
                 crate::platform::open_path(&crate::shared::root());
             }
             if self.cfg.drop_files {
+                separator(ui, p);
+                let mut flip_here = false;
+                row(ui, p, tr("Déposer là où je lâche"), Some(tr("Dans la fenêtre de l'Explorateur ou du Finder, ou sur le bureau, sous la souris. Sinon : le dossier ci-dessous.")), |ui| {
+                    flip_here = toggle(ui, p, self.cfg.drop_here)
+                });
+                if flip_here {
+                    self.cfg.drop_here = !self.cfg.drop_here;
+                    self.save(tr("Réglage enregistré"));
+                }
                 separator(ui, p);
                 row(ui, p, tr("Dossier des fichiers reçus"), Some(&st.drop_dir), |_| {});
                 let mut choice = None;
@@ -911,6 +936,50 @@ impl Settings {
         self.cfg.lock_sync = disk.lock_sync;
         self.cfg.drop_files = disk.drop_files;
         self.cfg.drop_links = disk.drop_links;
+    }
+
+    /// Profils : enregistrer les réglages actuels sous un nom, appliquer, supprimer.
+    fn profiles_rows(&mut self, ui: &mut Ui, p: &Pal) {
+        let mut save = false;
+        row(ui, p, tr("Profils"), Some(tr("Enregistre tes réglages actuels sous un nom, puis reviens-y d'un clic.")), |ui| {
+            save = button(ui, p, tr("Enregistrer"), false).clicked();
+            ui.add_space(6.0);
+            let r = field(ui, p, &mut self.new_profile, 150.0, tr("Nom du profil"), false);
+            save |= r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        });
+        if save && !self.new_profile.trim().is_empty() {
+            if let Ok(name) = crate::extras::profile_save(&self.new_profile) {
+                self.new_profile.clear();
+                self.flash = Some((crate::i18n::trf("Profil « {} » enregistré", &[&name]), Instant::now()));
+            }
+        }
+        let current = crate::extras::current_profile();
+        let (mut apply, mut delete) = (None, None);
+        for name in crate::extras::profile_names() {
+            let sub = (name == current).then_some(tr("Appliqué en dernier"));
+            row(ui, p, &name, sub, |ui| {
+                if button(ui, p, tr("Supprimer"), false).clicked() {
+                    delete = Some(name.clone());
+                }
+                ui.add_space(6.0);
+                if button(ui, p, tr("Appliquer"), true).clicked() {
+                    apply = Some(name.clone());
+                }
+            });
+        }
+        if let Some(name) = delete {
+            crate::extras::profile_delete(&name);
+        }
+        if let Some(name) = apply {
+            if crate::extras::profile_apply(&name).is_ok() {
+                let (id, peers, enabled, setup, lang) = (self.cfg.id, self.cfg.peers.clone(), self.cfg.enabled, self.cfg.setup_done, self.cfg.lang.clone());
+                self.cfg = Config::load();
+                (self.cfg.id, self.cfg.peers, self.cfg.enabled, self.cfg.setup_done, self.cfg.lang) = (id, peers, enabled, setup, lang);
+                self.cfg_mtime = std::fs::metadata(config::dir().join("config.txt")).and_then(|m| m.modified()).ok();
+                cmd("reload");
+                self.flash = Some((crate::i18n::trf("Profil « {} » appliqué", &[&name]), Instant::now()));
+            }
+        }
     }
 
     /// Raccourci « changer d'ordinateur » : interrupteur et combinaison.
@@ -1491,6 +1560,17 @@ impl Settings {
                         if let Some(e) = edge_line(ui, p, edge) {
                             set_edge = Some((code.clone(), e));
                         }
+                        // Éditeur de disposition : quelle partie du bord mène à cet ordinateur.
+                        let n = crate::proto::normalize_code(code);
+                        if let (Some(e), Some(i)) = (Edge::parse(edge), self.cfg.peers.iter().position(|c| crate::proto::normalize_code(&c.code) == n)) {
+                            ui.add_space(4.0);
+                            ui.label(RichText::new(tr("Alignement : tire les poignées pour choisir la partie du bord qui mène à cet ordinateur.")).color(p.sub).size(12.0));
+                            if let Some(s) = span_editor(ui, p, e, self.cfg.peers[i].span, code) {
+                                self.cfg.peers[i].span = s;
+                                cmd(&format!("peer-span={code}|{:.3}|{:.3}", s.0, s.1));
+                                self.flash = Some((tr("Alignement enregistré").into(), Instant::now()));
+                            }
+                        }
                     }
                     if let Some((code, edge)) = set_edge {
                         cmd(&format!("peer-edge={code}|{edge}"));
@@ -1802,6 +1882,8 @@ impl Settings {
                         row(ui, p, tr("Temps passé sur chaque ordinateur"), Some(&st.usage), |_| {});
                         separator(ui, p);
                     }
+                    self.profiles_rows(ui, p);
+                    separator(ui, p);
                     let (mut exp, mut imp) = (false, false);
                     row(ui, p, tr("Réglages"), Some(tr("Garde une copie de tes réglages, ou reprends ceux d'un autre ordinateur.")), |ui| {
                         imp = button(ui, p, tr("Importer…"), false).clicked();
@@ -2051,6 +2133,63 @@ fn wide_button(ui: &mut Ui, p: &Pal, text: &str) -> bool {
 }
 
 /// Schéma cliquable : l'écran de cet ordinateur au centre, l'autre autour.
+/// Éditeur de disposition : cet écran, et la partie du bord (entre deux poignées) qui mène à
+/// l'autre ordinateur. Renvoie la nouvelle partie quand on lâche une poignée.
+fn span_editor(ui: &mut Ui, p: &Pal, edge: Edge, span: (f32, f32), id: &str) -> Option<(f32, f32)> {
+    let key = egui::Id::new(("span", id));
+    let mut cur: (f32, f32) = ui.data(|d| d.get_temp(key)).unwrap_or(span);
+    let (area, _) = ui.allocate_exact_size(Vec2::new(ui.available_width().min(360.0), 150.0), Sense::hover());
+    let screen = Rect::from_center_size(area.center(), Vec2::new(170.0, 100.0));
+    let painter = ui.painter().clone();
+    painter.rect_filled(screen, 8.0, p.sub.gamma_multiply(0.12));
+    painter.text(screen.center(), egui::Align2::CENTER_CENTER, tr("Cet écran"), FontId::proportional(12.0), p.sub);
+    let vertical = matches!(edge, Edge::Left | Edge::Right);
+    let at = |f: f32| -> Pos2 {
+        match edge {
+            Edge::Right => Pos2::new(screen.right(), screen.top() + f * screen.height()),
+            Edge::Left => Pos2::new(screen.left(), screen.top() + f * screen.height()),
+            Edge::Top => Pos2::new(screen.left() + f * screen.width(), screen.top()),
+            Edge::Bottom => Pos2::new(screen.left() + f * screen.width(), screen.bottom()),
+        }
+    };
+    // L'autre écran, collé à la partie choisie.
+    let (a, b) = (at(cur.0), at(cur.1));
+    let out = match edge {
+        Edge::Right => Vec2::new(6.0, 0.0),
+        Edge::Left => Vec2::new(-46.0, 0.0),
+        Edge::Top => Vec2::new(0.0, -46.0),
+        Edge::Bottom => Vec2::new(0.0, 6.0),
+    };
+    let thick = if vertical { Vec2::new(40.0, 0.0) } else { Vec2::new(0.0, 40.0) };
+    painter.rect_filled(Rect::from_min_max(a + out, b + out + thick), 6.0, p.accent.gamma_multiply(0.25));
+    painter.line_segment([a, b], Stroke::new(4.0, p.accent));
+    let mut done = false;
+    for (i, f) in [cur.0, cur.1].into_iter().enumerate() {
+        let c = at(f);
+        let r = ui.interact(Rect::from_center_size(c, Vec2::splat(22.0)), key.with(i), Sense::drag());
+        painter.circle_filled(c, if r.hovered() || r.dragged() { 8.0 } else { 6.5 }, p.accent);
+        if r.dragged() {
+            if let Some(pos) = r.interact_pointer_pos() {
+                let f = if vertical { (pos.y - screen.top()) / screen.height() } else { (pos.x - screen.left()) / screen.width() };
+                let f = f.clamp(0.0, 1.0);
+                if i == 0 {
+                    cur.0 = f.min(cur.1 - 0.1);
+                } else {
+                    cur.1 = f.max(cur.0 + 0.1);
+                }
+                cur = crate::config::clean_span(cur.0, cur.1);
+            }
+        }
+        done |= r.drag_stopped();
+    }
+    if done {
+        ui.data_mut(|d| d.remove::<(f32, f32)>(key));
+        return Some(cur);
+    }
+    ui.data_mut(|d| d.insert_temp(key, cur));
+    None
+}
+
 fn edge_picker(ui: &mut Ui, p: &Pal, current: Edge, label: &str, id: &str, here: &str) -> Option<Edge> {
     let w = ui.available_width();
     let (area, _) = ui.allocate_exact_size(Vec2::new(w, 200.0), Sense::hover());
@@ -2415,6 +2554,7 @@ pub fn run() {
                 recording: false,
                 panic_err: None,
                 recording_switch: false,
+                new_profile: String::new(),
                 snips: None,
             }))
         }),
@@ -2882,6 +3022,8 @@ struct QrWin {
     styled: bool,
     /// Ouverture de la fenêtre = début du partage (fermé au bout de 10 minutes).
     opened: std::time::Instant,
+    /// Appli du téléphone : adresse permanente, pas de compte à rebours.
+    app: bool,
 }
 
 /// Temps restant avant la fermeture de l'adresse du téléphone (« 9:42 »), None si expirée.
@@ -2890,7 +3032,7 @@ fn qr_left(opened: std::time::Instant) -> Option<String> {
     (left > 0).then(|| format!("{}:{:02}", left / 60, left % 60))
 }
 
-pub fn run_qr(url: &str) {
+pub fn run_qr(url: &str, app: bool) {
     let cfg = Config::load();
     crate::i18n::set_lang(&cfg.lang);
     let Ok(code) = qrcode::QrCode::new(url.as_bytes()) else { return };
@@ -2914,7 +3056,7 @@ pub fn run_qr(url: &str) {
         options,
         Box::new(move |cc| {
             setup_fonts(&cc.egui_ctx);
-            Ok(Box::new(QrWin { url: u, modules, width, styled: false, opened: std::time::Instant::now() }))
+            Ok(Box::new(QrWin { url: u, modules, width, styled: false, opened: std::time::Instant::now(), app }))
         }),
     );
 }
@@ -2941,8 +3083,9 @@ impl eframe::App for QrWin {
                     ui.label(RichText::new(tr("Scanne avec l'appareil photo du téléphone")).family(semibold()).size(16.0));
                     ui.add_space(4.0);
                     ctx.request_repaint_after(std::time::Duration::from_secs(1));
-                    let left = qr_left(self.opened);
+                    let left = if self.app { Some(String::new()) } else { qr_left(self.opened) };
                     let (text, color) = match &left {
+                        Some(_) if self.app => (tr("Ouvre la page, puis Partager › Sur l'écran d'accueil. Même Wi-Fi que cet ordinateur.").to_string(), p.sub),
                         Some(t) => (crate::i18n::trf("Même Wi-Fi que cet ordinateur. Encore {}.", &[t]), p.sub),
                         None => (tr("Expiré : renvoie depuis le menu de l'icône.").to_string(), p.accent),
                     };
@@ -3172,6 +3315,232 @@ impl eframe::App for Clock {
                 ui.painter().rect_filled(bar, 1.5, p.ctrl);
                 let done = 1.0 - left as f32 / total as f32;
                 ui.painter().rect_filled(Rect::from_min_size(bar.min, Vec2::new(bar.width() * done.clamp(0.0, 1.0), bar.height())), 1.5, color);
+            });
+    }
+}
+
+// ---------------------------------------------------------------- chercher un fichier sur un autre ordinateur
+
+struct SearchWin {
+    id: u64,
+    title: String,
+    query: String,
+    asked: bool,
+    snap: (bool, Vec<String>),
+    polled: Option<Instant>,
+    fetched: Vec<String>,
+    styled: bool,
+}
+
+pub fn run_search(id: u64, name: &str) {
+    let cfg = Config::load();
+    crate::i18n::set_lang(&cfg.lang);
+    let title = crate::i18n::trf("Chercher sur {}", &[name]);
+    let icon = egui::IconData { rgba: APP_ICON_64.to_vec(), width: 64, height: 64 };
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title(title.clone())
+            .with_inner_size([560.0, 520.0])
+            .with_min_inner_size([420.0, 300.0])
+            .with_decorations(false)
+            .with_resizable(true)
+            .with_icon(Arc::new(icon)),
+        centered: true,
+        ..Default::default()
+    };
+    let _ = eframe::run_native(
+        "Traverse recherche",
+        options,
+        Box::new(move |cc| {
+            setup_fonts(&cc.egui_ctx);
+            Ok(Box::new(SearchWin { id, title, query: String::new(), asked: false, snap: (false, Vec::new()), polled: None, fetched: Vec::new(), styled: false }))
+        }),
+    );
+}
+
+impl eframe::App for SearchWin {
+    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        let dark = ctx.system_theme() != Some(egui::Theme::Light);
+        let p = pal(dark);
+        apply_style(&ctx, &p);
+        if !self.styled {
+            self.styled = style_window(&self.title, dark, p.bg, p.text);
+        }
+        ctx.request_repaint_after(Duration::from_millis(400));
+        if self.polled.is_none_or(|t| t.elapsed() > Duration::from_millis(350)) {
+            self.polled = Some(Instant::now());
+            if let Some(s) = ctl::request("status") {
+                let st = ctl::Snapshot::decode(&s);
+                self.snap = (st.searching, st.found);
+            }
+        }
+        egui::Panel::top("titlebar")
+            .exact_size(TITLE_H)
+            .resizable(false)
+            .show_separator_line(false)
+            .frame(Frame::NONE)
+            .show(ui, |ui| title_bar_with(ui, &p, false, &self.title));
+        egui::CentralPanel::default()
+            .frame(Frame::default().fill(p.bg).inner_margin(Margin { left: 22, right: 22, top: 8, bottom: 18 }))
+            .show(ui, |ui| {
+                let mut go = false;
+                ui.horizontal(|ui| {
+                    let r = field(ui, &p, &mut self.query, ui.available_width() - 110.0, tr("Nom du fichier"), false);
+                    if !self.asked {
+                        r.request_focus();
+                    }
+                    go = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                    ui.add_space(8.0);
+                    go |= button(ui, &p, tr("Chercher"), true).clicked();
+                });
+                if go && !self.query.trim().is_empty() {
+                    cmd(&format!("search={}|{}", self.id, self.query.trim()));
+                    self.asked = true;
+                    self.snap = (true, Vec::new());
+                }
+                ui.add_space(12.0);
+                let (searching, found) = self.snap.clone();
+                let note = if !self.asked {
+                    tr("Tape une partie du nom, puis Entrée.").to_string()
+                } else if searching {
+                    tr("Recherche…").to_string()
+                } else if found.is_empty() {
+                    tr("Aucun fichier trouvé.").to_string()
+                } else {
+                    tr("Clique sur Récupérer : le fichier arrive dans Téléchargements.").to_string()
+                };
+                ui.label(RichText::new(note).color(p.sub).size(12.5));
+                ui.add_space(8.0);
+                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                    for path in found.iter() {
+                        let (dir, name) = match path.rfind(['\\', '/']) {
+                            Some(i) => (&path[..i], &path[i + 1..]),
+                            None => ("", path.as_str()),
+                        };
+                        let done = self.fetched.contains(path);
+                        let mut get = false;
+                        row(ui, &p, name, Some(dir), |ui| {
+                            get = button(ui, &p, if done { tr("Demandé") } else { tr("Récupérer") }, !done).clicked();
+                        });
+                        if get && !done {
+                            cmd(&format!("fetch={}|{path}", self.id));
+                            self.fetched.push(path.clone());
+                        }
+                    }
+                });
+            });
+    }
+}
+
+// ---------------------------------------------------------------- étagère
+
+struct ShelfWin {
+    items: Vec<std::path::PathBuf>,
+    peers: Vec<(String, String)>,
+    polled: Option<Instant>,
+    styled: bool,
+}
+
+pub fn run_shelf() {
+    let cfg = Config::load();
+    crate::i18n::set_lang(&cfg.lang);
+    let icon = egui::IconData { rgba: APP_ICON_64.to_vec(), width: 64, height: 64 };
+    let (sw, sh) = unsafe {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN};
+        (GetSystemMetrics(SM_CXSCREEN) as f32, GetSystemMetrics(SM_CYSCREEN) as f32)
+    };
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title(tr("Étagère"))
+            .with_inner_size([300.0, 420.0])
+            .with_position([sw - 320.0, (sh - 420.0) / 2.0])
+            .with_decorations(false)
+            .with_resizable(true)
+            .with_always_on_top()
+            .with_drag_and_drop(true)
+            .with_icon(Arc::new(icon)),
+        ..Default::default()
+    };
+    let _ = eframe::run_native(
+        "Traverse étagère",
+        options,
+        Box::new(|cc| {
+            setup_fonts(&cc.egui_ctx);
+            Ok(Box::new(ShelfWin { items: crate::extras::shelf(), peers: Vec::new(), polled: None, styled: false }))
+        }),
+    );
+}
+
+impl eframe::App for ShelfWin {
+    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        let dark = ctx.system_theme() != Some(egui::Theme::Light);
+        let p = pal(dark);
+        apply_style(&ctx, &p);
+        if !self.styled {
+            self.styled = style_window(tr("Étagère"), dark, p.bg, p.text);
+        }
+        ctx.request_repaint_after(Duration::from_secs(1));
+        if self.polled.is_none_or(|t| t.elapsed() > Duration::from_secs(2)) {
+            self.polled = Some(Instant::now());
+            if let Some(s) = ctl::request("status") {
+                let st = ctl::Snapshot::decode(&s);
+                self.peers = st.peers.iter().filter(|(_, _, online, _)| *online).map(|(_, code, _, name)| (code.clone(), name.clone())).collect();
+            }
+        }
+        // Fichiers lâchés sur la fenêtre : posés sur l'étagère.
+        let dropped: Vec<std::path::PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).filter(|p| !p.as_os_str().is_empty()).collect());
+        if !dropped.is_empty() {
+            for d in dropped {
+                if !self.items.contains(&d) {
+                    self.items.push(d);
+                }
+            }
+            crate::extras::set_shelf(&self.items);
+        }
+        egui::Panel::top("titlebar")
+            .exact_size(TITLE_H)
+            .resizable(false)
+            .show_separator_line(false)
+            .frame(Frame::NONE)
+            .show(ui, |ui| title_bar_with(ui, &p, false, tr("Étagère")));
+        egui::CentralPanel::default()
+            .frame(Frame::default().fill(p.bg).inner_margin(Margin { left: 14, right: 14, top: 6, bottom: 14 }))
+            .show(ui, |ui| {
+                if self.items.is_empty() {
+                    ui.add_space(40.0);
+                    ui.vertical_centered(|ui| {
+                        ui.label(RichText::new(tr("Glisse des fichiers ici pour les garder sous la main.")).color(p.sub).size(13.0));
+                    });
+                    return;
+                }
+                let mut remove = None;
+                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                    for (i, path) in self.items.iter().enumerate() {
+                        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                        ui.label(RichText::new(&name).color(p.text).size(13.5));
+                        ui.horizontal_wrapped(|ui| {
+                            for (code, peer) in &self.peers {
+                                if button(ui, &p, &crate::i18n::trf("Vers {}", &[peer]), true).clicked() {
+                                    cmd(&format!("shelf-send={code}|{}", path.display()));
+                                    self.polled = None;
+                                }
+                            }
+                            if button(ui, &p, tr("Ouvrir"), false).clicked() {
+                                crate::platform::open_path(path);
+                            }
+                            if button(ui, &p, tr("Retirer"), false).clicked() {
+                                remove = Some(i);
+                            }
+                        });
+                        separator(ui, &p);
+                    }
+                });
+                if let Some(i) = remove {
+                    self.items.remove(i);
+                    crate::extras::set_shelf(&self.items);
+                }
             });
     }
 }

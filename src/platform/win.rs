@@ -882,6 +882,41 @@ pub fn pick_with(title: &str, folder: bool) -> Vec<PathBuf> {
 }
 
 /// QR code à scanner avec le téléphone.
+/// Fenêtre « Chercher un fichier » sur un autre ordinateur.
+pub fn show_search(id: u64, name: &str) {
+    run_self(&["--search", &id.to_string(), name], false);
+}
+
+/// Fichiers de l'utilisateur dont le nom contient `q` (index Windows Search, sinon parcours
+/// du Bureau, des Documents et des Téléchargements), 25 au plus.
+pub fn search_files(q: &str) -> Vec<String> {
+    use std::os::windows::process::CommandExt;
+    let q: String = q.chars().filter(|c| !"'%\"[]*?`$;".contains(*c)).collect();
+    let q = q.trim();
+    if q.is_empty() {
+        return Vec::new();
+    }
+    let script = format!(
+        "$ErrorActionPreference='SilentlyContinue'; $o=@(); try {{ $c=New-Object -ComObject ADODB.Connection; $c.Open(\"Provider=Search.CollatorDSO;Extended Properties='Application=Windows';\"); $r=$c.Execute(\"SELECT TOP 25 System.ItemPathDisplay FROM SYSTEMINDEX WHERE System.FileName LIKE '%{q}%' AND SCOPE='file:$env:USERPROFILE'\"); while(-not $r.EOF){{ $o+=$r.Fields.Item(0).Value; $r.MoveNext() }} }} catch {{}}; if($o.Count -eq 0){{ $o=Get-ChildItem -Path \"$env:USERPROFILE\\Desktop\",\"$env:USERPROFILE\\Documents\",\"$env:USERPROFILE\\Downloads\" -Recurse -Filter '*{q}*' | Select-Object -First 25 -ExpandProperty FullName }}; $o"
+    );
+    let out = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", &script])
+        .creation_flags(0x0800_0000)
+        .output();
+    let text = out.map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
+    text.lines().map(str::trim).filter(|l| !l.is_empty()).take(25).map(String::from).collect()
+}
+
+/// QR code de l'appli du téléphone (adresse permanente, à ajouter à l'écran d'accueil).
+/// Étagère au bord de l'écran.
+pub fn show_shelf() {
+    run_self(&["--shelf"], false);
+}
+
+pub fn show_qr_app(url: &str) {
+    run_self(&["--qr", url, "--app"], false);
+}
+
 pub fn show_qr(url: &str) {
     run_self(&["--qr", url], false);
 }
@@ -1324,6 +1359,44 @@ pub fn show_clock() {
 }
 
 /// Ouvre un fichier avec l'appli par défaut.
+/// Dossier où se trouve ce point de l'écran : fenêtre de l'Explorateur, ou bureau. None
+/// au-dessus d'une autre appli. À appeler hors du fil principal (demande à l'Explorateur).
+pub fn folder_at(at: (i32, i32)) -> Option<PathBuf> {
+    use std::os::windows::process::CommandExt;
+    let (root, class) = unsafe {
+        let w = WindowFromPoint(POINT { x: at.0, y: at.1 });
+        let root = GetAncestor(w, GA_ROOT);
+        let mut buf = [0u16; 64];
+        let n = GetClassNameW(root, buf.as_mut_ptr(), buf.len() as i32);
+        (root, String::from_utf16_lossy(&buf[..n.max(0) as usize]))
+    };
+    let script = match class.as_str() {
+        "Progman" | "WorkerW" => "[Environment]::GetFolderPath('Desktop')".to_string(),
+        "CabinetWClass" => format!(
+            "(New-Object -ComObject Shell.Application).Windows() | Where-Object {{ $_.HWND -eq {} }} | Select-Object -First 1 | ForEach-Object {{ $_.Document.Folder.Self.Path }}",
+            root as isize
+        ),
+        _ => return None,
+    };
+    let out = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", &script])
+        .creation_flags(0x0800_0000)
+        .output()
+        .ok()?;
+    let p = PathBuf::from(String::from_utf8_lossy(&out.stdout).trim());
+    p.is_dir().then_some(p)
+}
+
+/// Imprime avec l'appli associée au type de fichier (verbe « print » de l'Explorateur).
+pub fn print_file(path: &Path) {
+    use std::os::windows::ffi::OsStrExt;
+    let file: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+    let verb: Vec<u16> = "print\0".encode_utf16().collect();
+    unsafe {
+        windows_sys::Win32::UI::Shell::ShellExecuteW(null_mut(), verb.as_ptr(), file.as_ptr(), null(), null(), 0);
+    }
+}
+
 pub fn open_path(path: &Path) {
     let _ = std::process::Command::new("rundll32").arg("url.dll,FileProtocolHandler").arg(path).spawn();
 }
@@ -2619,8 +2692,17 @@ pub fn main() {
             crate::settings::run_viewer(std::path::Path::new(&get(2)), &get(3));
             return;
         }
+        Some("--shelf") => {
+            crate::settings::run_shelf();
+            return;
+        }
+        Some("--search") => {
+            let get = |i: usize| args.get(i).cloned().unwrap_or_default();
+            crate::settings::run_search(get(2).parse().unwrap_or(0), &get(3));
+            return;
+        }
         Some("--qr") => {
-            crate::settings::run_qr(&args.get(2).cloned().unwrap_or_default());
+            crate::settings::run_qr(&args.get(2).cloned().unwrap_or_default(), args.get(3).is_some_and(|a| a == "--app"));
             return;
         }
         Some("--clock") => {

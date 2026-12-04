@@ -168,6 +168,8 @@ pub struct Engine {
     /// Receiving : touches jouées en texte (leur relâchement est ignoré), et touches jouées
     /// sur une autre position (lettre d'un raccourci) : position d'ici, 0 sinon.
     text_keys: [bool; 256],
+    /// Receiving : où et quand le bouton gauche a été relâché (fichier déposé là).
+    last_release: Option<((i32, i32), Instant)>,
     remap: [u16; 256],
     /// Zoom en cours (pincement ou Ctrl + molette), en attente d'un cran entier.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -237,6 +239,16 @@ pub fn frac_along(edge: Edge, r: &Rect, p: (i32, i32)) -> f32 {
     f.clamp(0.0, 1.0)
 }
 
+/// Position le long de notre bord → position le long du bord de l'autre (partie `s` seulement).
+pub fn span_out(s: (f32, f32), f: f32) -> f32 {
+    ((f - s.0) / (s.1 - s.0).max(0.05)).clamp(0.0, 1.0)
+}
+
+/// Position le long du bord de l'autre → position le long de notre bord.
+pub fn span_in(s: (f32, f32), f: f32) -> f32 {
+    s.0 + f.clamp(0.0, 1.0) * (s.1 - s.0)
+}
+
 pub fn point_on_edge(edge: Edge, r: &Rect, f: f32, inset: i32) -> (i32, i32) {
     let ax = r.l + (f * (r.r - r.l - 1) as f32) as i32;
     let ay = r.t + (f * (r.b - r.t - 1) as f32) as i32;
@@ -277,6 +289,7 @@ impl Engine {
             held_keys: [false; 256],
             held_buttons: [false; 5],
             text_keys: [false; 256],
+            last_release: None,
             remap: [0; 256],
             pinch: 0.0,
             wheel_zoom: 0,
@@ -337,9 +350,24 @@ impl Engine {
         self.peers.iter().find(|p| p.edge == Some(edge))
     }
 
+    /// Où lâcher un fichier qui arrive : là où le bouton a été relâché il y a peu, sinon le curseur.
+    pub fn drop_point(&self, b: &dyn Backend) -> (i32, i32) {
+        match self.last_release {
+            Some((at, t)) if t.elapsed().as_secs() < 60 => at,
+            _ => b.cursor(),
+        }
+    }
+
     /// Nom de l'ordinateur piloté en ce moment (vide sinon).
     pub fn target_name(&self) -> String {
         self.name_of(self.target())
+    }
+
+    /// Partie de notre bord qui mène à cet ordinateur (éditeur de disposition).
+    fn span_of(&self, id: Option<u64>) -> (f32, f32) {
+        let Some(code) = id.and_then(|id| self.peers.iter().find(|p| p.id == id)).and_then(|p| p.code.as_deref()) else { return (0.0, 1.0) };
+        let n = crate::proto::normalize_code(code);
+        self.cfg.peers.iter().find(|c| crate::proto::normalize_code(&c.code) == n).map_or((0.0, 1.0), |c| c.span)
     }
 
     fn name_of(&self, id: Option<u64>) -> String {
@@ -425,7 +453,7 @@ impl Engine {
                         // "J'arrive" perdu ? On le renvoie.
                         self.enter_tries += 1;
                         config::log("passage non confirmé : nouvel envoi");
-                        self.send(Msg::Enter { edge: self.send_edge, frac: self.depart_frac });
+                        self.send(Msg::Enter { edge: self.send_edge, frac: span_out(self.span_of(self.target), self.depart_frac) });
                     }
                 }
                 if v2 && since_start > SILENCE && last.is_none_or(|s| s > SILENCE) {
@@ -564,6 +592,12 @@ impl Engine {
             return;
         };
         if !self.passage_allowed(b) {
+            return;
+        }
+        // Hors de la partie du bord qui mène à cet ordinateur : c'est un mur.
+        let s = self.span_of(self.peer_at(edge).map(|p| p.id));
+        let f = frac_along(edge, &b.screen_at(pt), pt);
+        if f < s.0 - 0.002 || f > s.1 + 0.002 {
             return;
         }
         if self.push_edge != Some(edge) {
@@ -1014,7 +1048,7 @@ impl Engine {
         self.carry_drag(b, target);
         self.mode = Mode::Sending;
         b.set_capture(true);
-        self.send(Msg::Enter { edge, frac: self.depart_frac });
+        self.send(Msg::Enter { edge, frac: span_out(self.span_of(Some(target)), self.depart_frac) });
         self.enter_at = Some(Instant::now());
         self.enter_tries = 0;
         self.session_at = Instant::now();
@@ -1035,7 +1069,7 @@ impl Engine {
         self.pressure.reset();
         self.approach = None;
         let edge = self.send_edge;
-        let f = frac.unwrap_or(self.depart_frac);
+        let f = frac.map(|f| span_in(self.span_of(self.target), f)).unwrap_or(self.depart_frac);
         b.warp(point_on_edge(edge, &self.home, f, ENTRY_INSET));
         let at = point_on_edge(edge, &self.home, f, 0);
         self.start_anim(b, Fx::Enter, ENTER_SECS, edge, at);
@@ -1077,7 +1111,7 @@ impl Engine {
         }
         let r = b.screen_at(self.anchor);
         let f = frac_along(self.ret_edge(), &r, self.anchor);
-        self.send(Msg::Leave { frac: f });
+        self.send(Msg::Leave { frac: span_out(self.span_of(self.controller), f) });
         self.end_receiving(b);
         // Le curseur local reste un peu en retrait, pour ne pas re-déclencher.
         b.warp(point_on_edge(self.ret_edge(), &r, f, ENTRY_INSET));
@@ -1233,6 +1267,7 @@ impl Engine {
                 // On entre (et on repart) par le côté où cet ordinateur est réglé chez nous ;
                 // à défaut, en face du bord par lequel il est sorti.
                 self.return_edge = self.peers.iter().find(|p| p.id == from).and_then(|p| p.edge).unwrap_or(edge.opposite());
+                let frac = span_in(self.span_of(Some(from)), frac);
                 let d = b.desktop();
                 let rough = point_on_edge(self.return_edge, &d, frac, 0);
                 let screen = b.screen_at(rough);
@@ -1285,6 +1320,11 @@ impl Engine {
                     }
                 }
             }
+            Msg::Button { button: 0, down: false } if self.mode == Mode::Receiving => {
+                self.last_release = Some((b.cursor(), Instant::now()));
+                self.held_buttons[0] = false;
+                b.inject_button(0, false);
+            }
             Msg::Button { button, down } => {
                 if (button as usize) < 5 {
                     self.held_buttons[button as usize] = down;
@@ -1308,7 +1348,7 @@ impl Engine {
             Msg::KeyChar { hid, ch, text } => self.on_key_char(b, hid, ch, text),
             // Traités par app::Runtime::on_net.
             Msg::Clipboard(_) | Msg::Lock | Msg::Sleep | Msg::Enabled(_) | Msg::OpenUrl(_) | Msg::Introduce { .. } | Msg::Shared(_) => {}
-            Msg::Ping | Msg::Forget { .. } | Msg::AudioHello { .. } | Msg::Audio { .. } | Msg::Status(_) | Msg::Theme(_) | Msg::Note { .. } | Msg::Pomodoro { .. } | Msg::Shot | Msg::Apps(_) | Msg::Launch(_) | Msg::Snippets { .. } | Msg::FolderList(_) | Msg::FolderWant(_) | Msg::FolderDelete(_) | Msg::PreviewStart | Msg::PreviewStop | Msg::Pins { .. } | Msg::Unlock => {}
+            Msg::Ping | Msg::Forget { .. } | Msg::AudioHello { .. } | Msg::Audio { .. } | Msg::Status(_) | Msg::Theme(_) | Msg::Note { .. } | Msg::Pomodoro { .. } | Msg::Shot | Msg::Apps(_) | Msg::Launch(_) | Msg::Snippets { .. } | Msg::FolderList(_) | Msg::FolderWant(_) | Msg::FolderDelete(_) | Msg::PreviewStart | Msg::PreviewStop | Msg::Pins { .. } | Msg::Unlock | Msg::Search(_) | Msg::Found(_) | Msg::Fetch(_) => {}
         }
     }
 }
@@ -1731,6 +1771,17 @@ mod tests {
         assert!(e.on_captured_key(&mut b, 0x4F, true));
         e.on_tick(&mut b);
         assert_eq!(e.mode(), Mode::Idle, "raccourci : retour");
+    }
+
+    #[test]
+    fn edge_span_maps_both_ways() {
+        let s = (0.25, 0.75);
+        assert_eq!(span_out(s, 0.5), 0.5);
+        assert_eq!(span_out(s, 0.25), 0.0);
+        assert_eq!(span_in(s, 1.0), 0.75);
+        assert!((span_in(s, span_out(s, 0.4)) - 0.4).abs() < 1e-6);
+        assert_eq!(crate::config::clean_span(0.9, 0.2), (0.2, 0.9));
+        assert_eq!(crate::config::clean_span(0.5, 0.52), (0.5, 0.6));
     }
 
     #[test]

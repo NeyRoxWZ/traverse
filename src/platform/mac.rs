@@ -1179,6 +1179,64 @@ pub fn play_sound(path: &Path) {
 pub fn show_clock() {}
 
 /// Ouvre un fichier avec l'appli par défaut.
+/// Dossier où se trouve ce point de l'écran : fenêtre du Finder, ou bureau. None au-dessus
+/// d'une autre appli (le fichier reste alors dans le dossier des fichiers reçus).
+/// À appeler hors du fil principal (demande au Finder).
+pub fn folder_at(at: (i32, i32)) -> Option<PathBuf> {
+    let owner = objc2::rc::autoreleasepool(|_| unsafe {
+        // Fenêtres visibles de devant vers derrière (1 = à l'écran, 16 = sans le bureau).
+        let list = CGWindowListCopyWindowInfo(1 | 16, 0) as *mut AnyObject;
+        if list.is_null() {
+            return None;
+        }
+        let num = |d: *mut AnyObject, k: &str| -> f64 {
+            let v: *mut AnyObject = msg_send![d, objectForKey: nsstring(k)];
+            if v.is_null() { f64::NAN } else { msg_send![v, doubleValue] }
+        };
+        let count: usize = msg_send![list, count];
+        let mut found = Some(String::new());
+        for i in 0..count {
+            let w: *mut AnyObject = msg_send![list, objectAtIndex: i];
+            if num(w, "kCGWindowLayer") != 0.0 {
+                continue;
+            }
+            let b: *mut AnyObject = msg_send![w, objectForKey: nsstring("kCGWindowBounds")];
+            if b.is_null() {
+                continue;
+            }
+            let (x, y, wd, ht) = (num(b, "X"), num(b, "Y"), num(b, "Width"), num(b, "Height"));
+            let (px, py) = (at.0 as f64, at.1 as f64);
+            if px >= x && px < x + wd && py >= y && py < y + ht {
+                let o: *mut AnyObject = msg_send![w, objectForKey: nsstring("kCGWindowOwnerName")];
+                found = nsstring_to(o);
+                break;
+            }
+        }
+        CFRelease(list as CFTypeRef);
+        found
+    })?;
+    let desktop = crate::config::home().join("Desktop");
+    match owner.as_str() {
+        // Rien sous le point : c'est le bureau.
+        "" => Some(desktop),
+        "Finder" => {
+            let script = format!(
+                "tell application \"Finder\"\nrepeat with w in Finder windows\nset b to bounds of w\nif {x} ≥ item 1 of b and {x} ≤ item 3 of b and {y} ≥ item 2 of b and {y} ≤ item 4 of b then return POSIX path of (target of w as alias)\nend repeat\nend tell",
+                x = at.0,
+                y = at.1
+            );
+            let p = osa(&script);
+            Some(if p.is_empty() { desktop } else { PathBuf::from(p) }).filter(|d| d.is_dir())
+        }
+        _ => None,
+    }
+}
+
+/// Imprime sur l'imprimante par défaut (CUPS : PDF, images, texte).
+pub fn print_file(path: &Path) {
+    let _ = std::process::Command::new("lp").arg(path).spawn();
+}
+
 pub fn open_path(path: &Path) {
     let _ = std::process::Command::new("open").arg(path).spawn();
 }
@@ -1274,6 +1332,40 @@ pub fn handoff_window(w: crate::engine::WindowGrab, done: impl FnOnce(crate::eng
 }
 
 /// QR code à scanner avec le téléphone (fenêtre de l'aide SwiftUI).
+/// Fenêtre « Chercher un fichier » sur un autre ordinateur (aide SwiftUI).
+pub fn show_search(id: u64, name: &str) {
+    let Some(app) = app_bundle() else { return };
+    let helper = app.join("Contents/Helpers/TraverseSettings.app");
+    let _ = std::process::Command::new("/usr/bin/open").arg("-n").arg(helper).args(["--args", "--search", &id.to_string(), name]).spawn();
+}
+
+/// Fichiers de l'utilisateur dont le nom contient `q` (Spotlight), 25 au plus.
+pub fn search_files(q: &str) -> Vec<String> {
+    let q = q.trim();
+    if q.is_empty() {
+        return Vec::new();
+    }
+    let home = crate::config::home();
+    let out = std::process::Command::new("mdfind").arg("-onlyin").arg(&home).arg("-name").arg(q).output();
+    let text = out.map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
+    let lib = home.join("Library").display().to_string();
+    text.lines().filter(|l| !l.starts_with(&lib) && !l.contains("/.")).take(25).map(String::from).collect()
+}
+
+/// QR code de l'appli du téléphone (adresse permanente, à ajouter à l'écran d'accueil).
+/// Étagère au bord de l'écran (aide SwiftUI).
+pub fn show_shelf() {
+    let Some(app) = app_bundle() else { return };
+    let helper = app.join("Contents/Helpers/TraverseSettings.app");
+    let _ = std::process::Command::new("/usr/bin/open").arg("-n").arg(helper).args(["--args", "--shelf"]).spawn();
+}
+
+pub fn show_qr_app(url: &str) {
+    let Some(app) = app_bundle() else { return };
+    let helper = app.join("Contents/Helpers/TraverseSettings.app");
+    let _ = std::process::Command::new("/usr/bin/open").arg("-n").arg(helper).args(["--args", "--qr", url, "--app"]).spawn();
+}
+
 pub fn show_qr(url: &str) {
     let Some(app) = app_bundle() else { return };
     let helper = app.join("Contents/Helpers/TraverseSettings.app");

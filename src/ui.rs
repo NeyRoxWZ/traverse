@@ -39,6 +39,16 @@ pub enum Action {
     Shot(u64),
     /// Voir l'écran de cet ordinateur (petite fenêtre).
     Preview(u64),
+    /// Choisir des fichiers à imprimer sur cet ordinateur.
+    Print(u64),
+    /// Appliquer ce profil (rang dans la liste).
+    Profile(usize),
+    /// Chercher un fichier sur cet ordinateur.
+    Search(u64),
+    /// QR code de l'appli du téléphone.
+    PhoneApp,
+    /// Ouvrir l'étagère.
+    Shelf,
     /// Ouvrir cette appli sur cet ordinateur.
     Launch(u64, String),
 }
@@ -56,6 +66,9 @@ pub struct Tray {
     pins: Submenu,
     pins_items: Vec<MenuItem>,
     pins_edit: MenuItem,
+    profiles: Submenu,
+    profile_items: Vec<MenuItem>,
+    profiles_manage: MenuItem,
     pomo: Submenu,
     pomo_status: MenuItem,
     pomo_work: MenuItem,
@@ -63,6 +76,8 @@ pub struct Tray {
     pomo_stop: MenuItem,
     remote: Submenu,
     phone_files: MenuItem,
+    phone_app: MenuItem,
+    shelf: MenuItem,
     shared: MenuItem,
     phone_clip: MenuItem,
     remote_items: Vec<(MenuId, Action)>,
@@ -148,6 +163,9 @@ impl Tray {
         let pins = Submenu::new(crate::i18n::tr("Épinglés"), true);
         let pins_edit = MenuItem::new(crate::i18n::tr("Modifier la liste…"), true, None);
         pins.append_items(&[&PredefinedMenuItem::separator(), &pins_edit]).map_err(|e| e.to_string())?;
+        let profiles = Submenu::new(crate::i18n::tr("Profils"), true);
+        let profiles_manage = MenuItem::new(crate::i18n::tr("Gérer les profils…"), true, None);
+        profiles.append_items(&[&PredefinedMenuItem::separator(), &profiles_manage]).map_err(|e| e.to_string())?;
         let pomo = Submenu::new(crate::i18n::tr("Pomodoro"), true);
         let pomo_status = MenuItem::new(crate::i18n::tr("Minuteur arrêté"), false, None);
         let pomo_work = MenuItem::new(crate::i18n::tr("Concentration (25 min)"), true, None);
@@ -156,14 +174,16 @@ impl Tray {
         pomo.append_items(&[&pomo_status, &PredefinedMenuItem::separator(), &pomo_work, &pomo_break, &pomo_stop]).map_err(|e| e.to_string())?;
         let remote = Submenu::new(crate::i18n::tr("Autres ordinateurs"), false);
         let shared = MenuItem::new(crate::i18n::tr("Dossier partagé"), true, None);
+        let shelf = MenuItem::new(crate::i18n::tr("Étagère"), true, None);
         let phone = Submenu::new(crate::i18n::tr("Envoyer au téléphone"), true);
         let phone_files = MenuItem::new(crate::i18n::tr("Des fichiers…"), true, None);
         let phone_clip = MenuItem::new(crate::i18n::tr("Le presse-papier"), true, None);
-        phone.append_items(&[&phone_files, &phone_clip]).map_err(|e| e.to_string())?;
+        let phone_app = MenuItem::new(crate::i18n::tr("Appli du téléphone…"), true, None);
+        phone.append_items(&[&phone_files, &phone_clip, &PredefinedMenuItem::separator(), &phone_app]).map_err(|e| e.to_string())?;
         let settings = MenuItem::new(crate::i18n::tr("Réglages…"), true, None);
         let quit = MenuItem::new(crate::i18n::tr("Quitter Traverse"), true, None);
         let menu = Menu::new();
-        menu.append_items(&[&status, &PredefinedMenuItem::separator(), &send, &phone, &shared, &remote, &history, &pins, &note, &pomo, &PredefinedMenuItem::separator(), &toggle, &settings, &quit])
+        menu.append_items(&[&status, &PredefinedMenuItem::separator(), &send, &phone, &shared, &shelf, &remote, &history, &pins, &note, &pomo, &profiles, &PredefinedMenuItem::separator(), &toggle, &settings, &quit])
             .map_err(|e| e.to_string())?;
 
         let (icon, _template) = make_icon(Light::Off);
@@ -190,6 +210,9 @@ impl Tray {
             pins,
             pins_items: Vec::new(),
             pins_edit,
+            profiles,
+            profile_items: Vec::new(),
+            profiles_manage,
             pomo,
             pomo_status,
             pomo_work,
@@ -197,6 +220,8 @@ impl Tray {
             pomo_stop,
             remote,
             phone_files,
+            phone_app,
+            shelf,
             phone_clip,
             shared,
             remote_items: Vec::new(),
@@ -232,6 +257,10 @@ impl Tray {
             Some(Action::PhoneFiles)
         } else if id == self.phone_clip.id() {
             Some(Action::PhoneClip)
+        } else if id == self.phone_app.id() {
+            Some(Action::PhoneApp)
+        } else if id == self.shelf.id() {
+            Some(Action::Shelf)
         } else if let Some((_, a)) = self.remote_items.iter().find(|(i, _)| i == id) {
             Some(a.clone())
         } else {
@@ -240,6 +269,12 @@ impl Tray {
             }
             if id == self.pins_edit.id() {
                 return Some(Action::EditPins);
+            }
+            if id == self.profiles_manage.id() {
+                return Some(Action::Settings);
+            }
+            if let Some(i) = self.profile_items.iter().position(|i| i.id() == id) {
+                return Some(Action::Profile(i));
             }
             if let Some(i) = self.pins_items.iter().position(|i| i.id() == id) {
                 return Some(Action::Pinned(i));
@@ -274,10 +309,16 @@ impl Tray {
             let sub = Submenu::new(name, true);
             let view = MenuItem::new(crate::i18n::tr("Voir son écran"), true, None);
             let shot = MenuItem::new(crate::i18n::tr("Capture d'écran"), true, None);
+            let print = MenuItem::new(crate::i18n::tr("Imprimer un fichier ici…"), true, None);
+            let search = MenuItem::new(crate::i18n::tr("Chercher un fichier…"), true, None);
+            let _ = sub.append(&search);
+            self.remote_items.push((search.id().clone(), Action::Search(*id)));
             let _ = sub.append(&view);
             let _ = sub.append(&shot);
+            let _ = sub.append(&print);
             self.remote_items.push((view.id().clone(), Action::Preview(*id)));
             self.remote_items.push((shot.id().clone(), Action::Shot(*id)));
+            self.remote_items.push((print.id().clone(), Action::Print(*id)));
             if !apps.is_empty() {
                 let _ = sub.append(&PredefinedMenuItem::separator());
                 let open = Submenu::new(crate::i18n::tr("Ouvrir une appli"), true);
@@ -321,6 +362,19 @@ impl Tray {
             self.history_items.push(item);
         }
         self.history.set_enabled(true);
+    }
+
+    /// Profils (en tête du sous-menu) ; celui appliqué en dernier est coché.
+    pub fn set_profiles(&mut self, names: &[String], current: &str) {
+        for i in self.profile_items.drain(..) {
+            let _ = self.profiles.remove(&i);
+        }
+        for (n, name) in names.iter().enumerate() {
+            let label = if name == current { format!("✓ {name}") } else { name.clone() };
+            let item = MenuItem::new(label, true, None);
+            let _ = self.profiles.insert(&item, n);
+            self.profile_items.push(item);
+        }
     }
 
     /// Textes épinglés (en tête du sous-menu, avant « Modifier la liste… »).

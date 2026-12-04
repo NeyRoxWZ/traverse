@@ -249,11 +249,14 @@ fn audio_thread() {
     let mut silencer: Option<cpal::Stream> = None;
     let mut silenced_at: Option<Instant> = None;
     let mut last_scan = Instant::now() - Duration::from_secs(60);
+    // Sortie et micro du système (changent quand on branche ou débranche un casque) : le son
+    // des autres et le micro envoyé les suivent.
+    let (mut default_out, mut default_in) = (String::new(), String::new());
     let mut failed: HashMap<&'static str, Instant> = HashMap::new();
     let can_retry = |failed: &HashMap<&str, Instant>, k: &str| failed.get(k).is_none_or(|t| t.elapsed() > Duration::from_secs(15));
     loop {
         std::thread::sleep(Duration::from_millis(100));
-        if last_scan.elapsed() > Duration::from_secs(5) {
+        if last_scan.elapsed() > Duration::from_secs(2) {
             last_scan = Instant::now();
             let here = mic_sink_device().is_some();
             let host = cpal::default_host();
@@ -263,6 +266,15 @@ fn audio_thread() {
             };
             let outs: Vec<String> = host.output_devices().map(|d| d.map(|x| name_of(&x)).filter(|n| !n.is_empty() && !virt(n)).collect()).unwrap_or_default();
             let ins: Vec<String> = host.input_devices().map(|d| d.map(|x| name_of(&x)).filter(|n| !n.is_empty() && !virt(n)).collect()).unwrap_or_default();
+            let def_out = host.default_output_device().map(|d| name_of(&d)).unwrap_or_default();
+            let def_in = host.default_input_device().map(|d| name_of(&d)).unwrap_or_default();
+            if def_out != default_out && !default_out.is_empty() {
+                config::log(&format!("son : sortie du système changée → {def_out}"));
+            }
+            if def_in != default_in && !default_in.is_empty() {
+                config::log(&format!("son : micro du système changé → {def_in}"));
+            }
+            (default_out, default_in) = (def_out, def_in);
             let mut s = S.lock().unwrap();
             s.mic_sink_here = here;
             s.out_list = outs;
@@ -320,8 +332,12 @@ fn audio_thread() {
             opened.insert(key, now);
         };
         reopen(&mut sound_in, "capture", format!("{mute}"));
-        reopen(&mut mic_in, "micro", mic_dev.clone());
-        reopen(&mut out, "lecture", out_dev.clone());
+        // « Celui du système » (ou l'appareil choisi débranché) : on suit le système.
+        let (outs_now, ins_now) = device_lists();
+        let out_key = if out_dev.is_empty() || !outs_now.contains(&out_dev) { format!("={default_out}") } else { out_dev.clone() };
+        let mic_key = if mic_dev.is_empty() || !ins_now.contains(&mic_dev) { format!("={default_in}") } else { mic_dev.clone() };
+        reopen(&mut mic_in, "micro", mic_key);
+        reopen(&mut out, "lecture", out_key);
         // Son d'ici coupé pendant qu'il part dans le casque d'un autre (Windows ; le Mac le
         // fait à la capture).
         let want_mute = want_sound_in && mute;

@@ -2,6 +2,16 @@
 
 All notable changes to Traverse. Versions follow [semantic versioning](https://semver.org).
 
+## 0.6.22 (experimental)
+- **Phone app** (*Settings › General*, off by default): a page you add to your phone's home screen. Send photos, files and text to the computer, copy its clipboard, get the files it shared. Works with each computer on its own, no pairing needed. Same Wi-Fi.
+- **Profiles** (*Settings › About* and the icon menu): save your current settings under a name, apply them in one click.
+- **Drop where you release**: a file dragged to the other computer lands in the Finder/Explorer window or on the desktop under the mouse (can be turned off: then the received-files folder).
+- **Find a file on the other computer** (icon menu › Other computers): search by name, then get it.
+- **Print on the other computer** (icon menu › Other computers › Print a file here).
+- **Shelf** (icon menu): set files aside on the edge of the screen, send them to another computer when you like. On Mac you can also drag them back out.
+- **Screen alignment** (*Settings › Switching*): choose which part of the edge leads to each computer, for screens of different sizes.
+- **Sound follows the headset**: plug or unplug a headset and the other computers' sound and the mic follow the system's output and input.
+
 ## 0.6.21 (experimental)
 - **The right characters, whatever the keyboard.** Keys used to be sent by position, so between a PC keyboard and a Mac keyboard `- _ @ # { } [ ] |` and AltGr/Option symbols came out wrong. Each key now carries the character it types on your keyboard; the other computer types that character when its own layout puts it elsewhere. Ctrl/Cmd + letter shortcuts use the letter, not the position.
 - **More shortcuts translated**: Ctrl+Tab stays Ctrl+Tab (it used to become Cmd+Tab or Win+Tab), Win+Tab ↔ Ctrl+↑, Ctrl+Win+← → ↔ Ctrl+← →, Win+L ↔ Ctrl+Cmd+Q, Win+↓ ↔ Cmd+M, Win+R → Spotlight, F5 → Cmd+R, Win+Print Screen → Cmd+Shift+3, Cmd+Shift+Z → Ctrl+Y, Ctrl+wheel → Cmd+= / -.

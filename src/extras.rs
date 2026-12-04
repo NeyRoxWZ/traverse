@@ -844,3 +844,144 @@ pub fn usage_text() -> String {
     let day = if day.is_empty() { "—".to_string() } else { day };
     crate::i18n::trf("Aujourd'hui : {} — 7 jours : {}", &[&day, &week])
 }
+
+// ---------------------------------------------------------------- profils
+
+/// Profils : jeux de réglages enregistrés (un fichier chacun), à appliquer d'un clic.
+pub fn profiles_dir() -> std::path::PathBuf {
+    config::dir().join("profiles")
+}
+
+/// Nom de fichier sûr pour un profil (vide si rien d'utilisable).
+pub fn profile_name(raw: &str) -> String {
+    raw.chars().filter(|c| !"/\\:*?\"<>|\n\r\t".contains(*c)).collect::<String>().trim().trim_matches('.').chars().take(40).collect()
+}
+
+pub fn profile_names() -> Vec<String> {
+    let mut v: Vec<String> = std::fs::read_dir(profiles_dir())
+        .map(|d| d.flatten().filter_map(|e| e.file_name().to_string_lossy().strip_suffix(".txt").map(String::from)).collect())
+        .unwrap_or_default();
+    v.sort_by_key(|n| n.to_lowercase());
+    v
+}
+
+/// Profil appliqué en dernier (vide : aucun).
+pub fn current_profile() -> String {
+    std::fs::read_to_string(profiles_dir().join(".current")).unwrap_or_default().trim().to_string()
+}
+
+/// Enregistre les réglages actuels sous ce nom (sans ce qui est propre à cet ordinateur).
+pub fn profile_save(raw: &str) -> Result<String, String> {
+    let name = profile_name(raw);
+    if name.is_empty() {
+        return Err("nom vide".into());
+    }
+    let text = std::fs::read_to_string(config::dir().join("config.txt")).map_err(|e| e.to_string())?;
+    let keep: Vec<&str> = text
+        .lines()
+        .filter(|l| {
+            let k = l.split('=').next().unwrap_or("");
+            l.contains('=') && k != "peer" && !LOCAL_KEYS.contains(&k)
+        })
+        .collect();
+    std::fs::create_dir_all(profiles_dir()).map_err(|e| e.to_string())?;
+    std::fs::write(profiles_dir().join(format!("{name}.txt")), keep.join("\n") + "\n").map_err(|e| e.to_string())?;
+    let _ = std::fs::write(profiles_dir().join(".current"), &name);
+    config::log(&format!("profil enregistré : {name}"));
+    Ok(name)
+}
+
+/// Applique un profil (remplace les préférences, garde l'identité et les ordinateurs).
+pub fn profile_apply(raw: &str) -> Result<(), String> {
+    let name = profile_name(raw);
+    import_settings(&profiles_dir().join(format!("{name}.txt")))?;
+    let _ = std::fs::write(profiles_dir().join(".current"), &name);
+    Ok(())
+}
+
+pub fn profile_delete(raw: &str) {
+    let name = profile_name(raw);
+    let _ = std::fs::remove_file(profiles_dir().join(format!("{name}.txt")));
+    if current_profile() == name {
+        let _ = std::fs::remove_file(profiles_dir().join(".current"));
+    }
+}
+
+#[cfg(test)]
+mod profile_tests {
+    #[test]
+    fn names_are_safe() {
+        assert_eq!(super::profile_name(" ../Jeux: soir "), "Jeux soir");
+        assert_eq!(super::profile_name("a/b\\c"), "abc");
+        assert_eq!(super::profile_name("..."), "");
+    }
+}
+
+/// Déplace des fichiers reçus dans `dir` (nom libre trouvé si déjà pris). Renvoie les
+/// nouveaux chemins ; un fichier impossible à déplacer reste où il est.
+pub fn move_into(paths: &[std::path::PathBuf], dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    paths
+        .iter()
+        .map(|p| {
+            let Some(name) = p.file_name() else { return p.clone() };
+            let mut dest = dir.join(name);
+            let (stem, ext) = (
+                p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
+                p.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default(),
+            );
+            let mut n = 2;
+            while dest.exists() && n < 1000 {
+                dest = dir.join(format!("{stem} ({n}){ext}"));
+                n += 1;
+            }
+            if std::fs::rename(p, &dest).is_ok() {
+                return dest;
+            }
+            // Autre disque : copie puis suppression (fichiers seulement).
+            if p.is_file() && std::fs::copy(p, &dest).is_ok() {
+                let _ = std::fs::remove_file(p);
+                return dest;
+            }
+            p.clone()
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod move_tests {
+    #[test]
+    fn moves_and_renames_on_clash() {
+        let base = std::env::temp_dir().join(format!("traverse-move-{}", std::process::id()));
+        let (from, to) = (base.join("from"), base.join("to"));
+        std::fs::create_dir_all(&from).unwrap();
+        std::fs::create_dir_all(&to).unwrap();
+        std::fs::write(from.join("a.txt"), "1").unwrap();
+        std::fs::write(to.join("a.txt"), "old").unwrap();
+        let out = super::move_into(&[from.join("a.txt")], &to);
+        assert_eq!(out, [to.join("a (2).txt")]);
+        assert_eq!(std::fs::read_to_string(&out[0]).unwrap(), "1");
+        let _ = std::fs::remove_dir_all(base);
+    }
+}
+
+// ---------------------------------------------------------------- étagère
+
+/// Étagère : fichiers posés de côté (chemins, un par ligne), à envoyer ou reprendre plus tard.
+pub const SHELF: &str = "shelf.txt";
+
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn shelf() -> Vec<std::path::PathBuf> {
+    std::fs::read_to_string(config::dir().join(SHELF))
+        .unwrap_or_default()
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(std::path::PathBuf::from)
+        .filter(|p| p.exists())
+        .collect()
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn set_shelf(list: &[std::path::PathBuf]) {
+    let text: String = list.iter().map(|p| format!("{}\n", p.display())).collect();
+    let _ = std::fs::write(config::dir().join(SHELF), text);
+}
