@@ -2,6 +2,10 @@
 
 All notable changes to Traverse. Versions follow [semantic versioning](https://semver.org).
 
+## 0.6.25 (experimental)
+- Fixed (Mac): notifications still showed the Script Editor icon (macOS refuses system notifications for self-signed apps). They're now Traverse-style bubbles with the Traverse logo, top right, like on Windows.
+- Fixed (Mac): *System Settings › General › Login Items* showed a generic "exec" icon for Traverse. It now shows Traverse with its logo.
+
 ## 0.6.24 (experimental)
 - Fixed (Mac): notifications showed the Script Editor icon. They now come from Traverse itself, with its icon (macOS asks once to allow them).
 

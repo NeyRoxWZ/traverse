@@ -2099,6 +2099,39 @@ struct SpanEditor: View {
     }
 }
 
+// MARK: - Bulle de notification (au style de Traverse, avec son logo)
+
+let toastText: String? = {
+    let a = CommandLine.arguments
+    guard let i = a.firstIndex(of: "--toast"), i + 1 < a.count else { return nil }
+    return a[i + 1]
+}()
+
+struct ToastView: View {
+    let text: String
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            Image(nsImage: NSApp.applicationIconImage)
+                .resizable()
+                .frame(width: 38, height: 38)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Traverse").font(.system(size: 13, weight: .semibold))
+                Text(text).font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(3)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .frame(width: 350, alignment: .leading)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.primary.opacity(0.08)))
+        .contentShape(Rectangle())
+        .onTapGesture { NSApp.terminate(nil) }
+    }
+}
+
 // MARK: - Étagère
 
 let shelfMode = CommandLine.arguments.contains("--shelf")
@@ -2426,10 +2459,36 @@ struct TransferView: View {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        // Bulle : pas d'icône dans le Dock, et on ne prend pas la main.
+        if toastText != nil { NSApp.setActivationPolicy(.accessory) }
+    }
+
     // La fenêtre des transferts (en bas à droite) partage cette fenêtre : macOS en gardait la
     // place. Les réglages, le QR code et l'aperçu s'ouvrent au centre, devant.
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard !transfersMode else { return }
+        if toastText != nil {
+            DispatchQueue.main.async {
+                guard let w = NSApp.windows.first, let sc = NSScreen.main?.visibleFrame else { return }
+                w.styleMask = [.borderless]
+                w.isOpaque = false
+                w.backgroundColor = .clear
+                w.hasShadow = true
+                w.level = .statusBar
+                w.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
+                w.setFrameOrigin(NSPoint(x: sc.maxX - w.frame.width - 10, y: sc.maxY - w.frame.height - 10))
+                w.alphaValue = 0
+                w.orderFrontRegardless()
+                NSAnimationContext.runAnimationGroup { $0.duration = 0.2; w.animator().alphaValue = 1 }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 4.5) {
+                    NSAnimationContext.runAnimationGroup({ $0.duration = 0.35; w.animator().alphaValue = 0 }) {
+                        NSApp.terminate(nil)
+                    }
+                }
+            }
+            return
+        }
         if shelfMode {
             DispatchQueue.main.async {
                 if let w = NSApp.windows.first, let sc = NSScreen.main?.visibleFrame {
@@ -2454,7 +2513,9 @@ struct TraverseSettingsApp: App {
 
     var body: some Scene {
         Window("Réglages Traverse", id: "settings") {
-            if let (path, name) = viewerArgs {
+            if let t = toastText {
+                ToastView(text: t)
+            } else if let (path, name) = viewerArgs {
                 ViewerView(path: path, name: name)
             } else if let sh = shelfModel {
                 ShelfView(s: sh)
