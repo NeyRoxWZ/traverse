@@ -25,6 +25,10 @@ pub enum Action {
     Note,
     /// Élément n° i de l'historique du presse-papier.
     History(usize),
+    PinLatest,
+    /// Texte épinglé n° i.
+    Pinned(usize),
+    EditPins,
     PomoWork,
     PomoBreak,
     PomoStop,
@@ -41,11 +45,17 @@ pub enum Action {
 
 pub struct Tray {
     icon: TrayIcon,
+    menu: Menu,
     status: MenuItem,
+    details: Vec<MenuItem>,
     toggle: MenuItem,
     note: MenuItem,
     history: Submenu,
     history_items: Vec<MenuItem>,
+    pin_latest: MenuItem,
+    pins: Submenu,
+    pins_items: Vec<MenuItem>,
+    pins_edit: MenuItem,
     pomo: Submenu,
     pomo_status: MenuItem,
     pomo_work: MenuItem,
@@ -62,6 +72,16 @@ pub struct Tray {
     settings: MenuItem,
     quit: MenuItem,
     light: Option<Light>,
+}
+
+/// Le menu prend la largeur de sa plus longue ligne : on garde les lignes d'état courtes.
+fn short(text: &str) -> String {
+    const MAX: usize = 46;
+    if text.chars().count() > MAX {
+        text.chars().take(MAX - 1).collect::<String>().trim_end().to_string() + "…"
+    } else {
+        text.to_string()
+    }
 }
 
 /// Logo unicolore 32×32 (noir + transparence), recoloré à la volée.
@@ -123,6 +143,11 @@ impl Tray {
         let send = MenuItem::new(crate::i18n::tr("Envoyer des fichiers…"), true, None);
         let note = MenuItem::new(crate::i18n::tr("Note partagée…"), true, None);
         let history = Submenu::new(crate::i18n::tr("Presse-papier récent"), false);
+        let pin_latest = MenuItem::new(crate::i18n::tr("Épingler la dernière copie"), true, None);
+        history.append_items(&[&pin_latest, &PredefinedMenuItem::separator()]).map_err(|e| e.to_string())?;
+        let pins = Submenu::new(crate::i18n::tr("Épinglés"), true);
+        let pins_edit = MenuItem::new(crate::i18n::tr("Modifier la liste…"), true, None);
+        pins.append_items(&[&PredefinedMenuItem::separator(), &pins_edit]).map_err(|e| e.to_string())?;
         let pomo = Submenu::new(crate::i18n::tr("Pomodoro"), true);
         let pomo_status = MenuItem::new(crate::i18n::tr("Minuteur arrêté"), false, None);
         let pomo_work = MenuItem::new(crate::i18n::tr("Concentration (25 min)"), true, None);
@@ -138,7 +163,7 @@ impl Tray {
         let settings = MenuItem::new(crate::i18n::tr("Réglages…"), true, None);
         let quit = MenuItem::new(crate::i18n::tr("Quitter Traverse"), true, None);
         let menu = Menu::new();
-        menu.append_items(&[&status, &PredefinedMenuItem::separator(), &send, &phone, &shared, &remote, &history, &note, &pomo, &PredefinedMenuItem::separator(), &toggle, &settings, &quit])
+        menu.append_items(&[&status, &PredefinedMenuItem::separator(), &send, &phone, &shared, &remote, &history, &pins, &note, &pomo, &PredefinedMenuItem::separator(), &toggle, &settings, &quit])
             .map_err(|e| e.to_string())?;
 
         let (icon, _template) = make_icon(Light::Off);
@@ -147,18 +172,24 @@ impl Tray {
         #[cfg(not(target_os = "macos"))]
         let builder = TrayIconBuilder::new().with_icon(icon);
         let icon = builder
-            .with_menu(Box::new(menu))
+            .with_menu(Box::new(menu.clone()))
             .with_menu_on_left_click(true)
             .with_tooltip("Traverse")
             .build()
             .map_err(|e| e.to_string())?;
         Ok(Tray {
             icon,
+            menu,
             status,
+            details: Vec::new(),
             toggle,
             note,
             history,
             history_items: Vec::new(),
+            pin_latest,
+            pins,
+            pins_items: Vec::new(),
+            pins_edit,
             pomo,
             pomo_status,
             pomo_work,
@@ -204,6 +235,15 @@ impl Tray {
         } else if let Some((_, a)) = self.remote_items.iter().find(|(i, _)| i == id) {
             Some(a.clone())
         } else {
+            if id == self.pin_latest.id() {
+                return Some(Action::PinLatest);
+            }
+            if id == self.pins_edit.id() {
+                return Some(Action::EditPins);
+            }
+            if let Some(i) = self.pins_items.iter().position(|i| i.id() == id) {
+                return Some(Action::Pinned(i));
+            }
             self.history_items.iter().position(|i| i.id() == id).map(Action::History)
         }
     }
@@ -280,18 +320,35 @@ impl Tray {
             let _ = self.history.append(&item);
             self.history_items.push(item);
         }
-        self.history.set_enabled(!labels.is_empty());
+        self.history.set_enabled(true);
+    }
+
+    /// Textes épinglés (en tête du sous-menu, avant « Modifier la liste… »).
+    pub fn set_pins(&mut self, labels: &[String]) {
+        for i in self.pins_items.drain(..) {
+            let _ = self.pins.remove(&i);
+        }
+        for (n, l) in labels.iter().enumerate() {
+            let item = MenuItem::new(l.replace('\t', " "), true, None);
+            let _ = self.pins.insert(&item, n);
+            self.pins_items.push(item);
+        }
+    }
+
+    /// Lignes d'état sous la première (batteries, son, minuteur, transferts), non cliquables.
+    pub fn set_details(&mut self, lines: &[String]) {
+        for i in self.details.drain(..) {
+            let _ = self.menu.remove(&i);
+        }
+        for (n, l) in lines.iter().enumerate() {
+            let item = MenuItem::new(short(l), false, None);
+            let _ = self.menu.insert(&item, n + 1);
+            self.details.push(item);
+        }
     }
 
     pub fn set_status(&mut self, text: &str, light: Light) {
-        // Le menu prend la largeur de sa plus longue ligne : on garde l'état court.
-        const MAX: usize = 46;
-        let short: String = if text.chars().count() > MAX {
-            text.chars().take(MAX - 1).collect::<String>().trim_end().to_string() + "…"
-        } else {
-            text.to_string()
-        };
-        self.status.set_text(&short);
+        self.status.set_text(short(text));
         let _ = self.icon.set_tooltip(Some(format!("Traverse
 {text}")));
         if self.light != Some(light) {

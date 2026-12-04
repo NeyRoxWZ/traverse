@@ -2,6 +2,14 @@
 
 All notable changes to Traverse. Versions follow [semantic versioning](https://semver.org).
 
+## 0.6.20 (experimental)
+- **Shortcut to switch computer** (*Settings › Switching*, off by default): a key combination of your choice. Press once to go to the other computer, again to come back.
+- **Pinned clipboard**: icon menu › History › *Pin latest copy*. Pinned texts are in the *Pinned* submenu, the same on all your computers.
+- **Where's my mouse?**: shake the mouse and a ring closes in on the cursor (can be turned off).
+- **Everything in the icon menu**: battery of each computer, shared sound, timer and transfers in progress, right under the status line.
+- **Time spent on each computer**, today and over 7 days, in *About*.
+- **Unlocking wakes the other screens** (with "lock together"). Unlocking itself stays on each computer: the system requires it.
+
 ## 0.6.19 (experimental)
 - Fixed (Mac): the settings window opened in the bottom-right corner, half hidden. It now opens centered, in front.
 

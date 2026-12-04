@@ -28,6 +28,12 @@ pub struct Config {
     /// Touche panique : modificateurs (1 Ctrl, 2 Alt/Option, 4 Maj, 8 Win/Cmd) + touche HID.
     pub panic_mods: u8,
     pub panic_key: u16,
+    /// « Où est ma souris ? » : secouer la souris fait apparaître un anneau autour du curseur.
+    pub locate_mouse: bool,
+    /// Raccourci pour passer sur l'autre ordinateur (et revenir) : activé, modificateurs, touche.
+    pub switch_on: bool,
+    pub switch_mods: u8,
+    pub switch_key: u16,
     /// Interrupteur général : faux = on reste connecté mais plus rien ne passe.
     pub enabled: bool,
     /// Presse-papier partagé (texte, images, fichiers).
@@ -162,6 +168,10 @@ impl Config {
             theme: "system".into(),
             panic_mods: 3,
             panic_key: 0x29,
+            switch_on: false,
+            locate_mouse: true,
+            switch_mods: 3,
+            switch_key: 0x4F, // Ctrl+Alt+→
             enabled: true,
             clipboard: true,
             lock_sync: true,
@@ -226,6 +236,18 @@ impl Config {
                         }
                     }
                     "hold" => c.hold = v.parse().unwrap_or(c.hold),
+                    "switch" => c.switch_on = v == "1",
+                    "locate_mouse" => c.locate_mouse = v != "0",
+                    "switch_key" => {
+                        if let Some((m, k)) = v.split_once(':') {
+                            if let (Ok(m), Ok(k)) = (m.parse::<u8>(), k.parse::<u16>()) {
+                                if m != 0 && k != 0 {
+                                    c.switch_mods = m;
+                                    c.switch_key = k;
+                                }
+                            }
+                        }
+                    }
                     "panic" => {
                         if let Some((m, k)) = v.split_once(':') {
                             if let (Ok(m), Ok(k)) = (m.parse::<u8>(), k.parse::<u16>()) {
@@ -289,7 +311,7 @@ impl Config {
     pub fn save(&self) {
         let _ = std::fs::create_dir_all(dir());
         let mut text = format!(
-            "id={}\nname={}\ncode={}\nhold={}\ntheme={}\npanic={}:{}\nenabled={}\nclipboard={}\nlock_sync={}\npeer_ip={}\nexclude={}\nblock_fullscreen={}\ndrop_files={}\ndrop_links={}\nshortcuts={}\nlang={}\nsetup={}\ndrop_dir={}\nlast_version={}\nnever_sleep={}\nbeta={}\nsound_in={}\nsound_share={}\nmic_share={}\ntheme_sync={}\nwake={}\ngame_mode={}\nsnippets={}\nsnippet_prefix={}\nsnippet_trigger={}\nshared_folder={}\nsound_out_dev={}\nmic_dev={}\nsound_mute={}\npomo_work={}\npomo_break={}\npomo_sound={}\n",
+            "id={}\nname={}\ncode={}\nhold={}\ntheme={}\npanic={}:{}\nenabled={}\nclipboard={}\nlock_sync={}\npeer_ip={}\nexclude={}\nblock_fullscreen={}\ndrop_files={}\ndrop_links={}\nshortcuts={}\nlang={}\nsetup={}\ndrop_dir={}\nlast_version={}\nnever_sleep={}\nbeta={}\nsound_in={}\nsound_share={}\nmic_share={}\ntheme_sync={}\nwake={}\ngame_mode={}\nsnippets={}\nsnippet_prefix={}\nsnippet_trigger={}\nshared_folder={}\nsound_out_dev={}\nmic_dev={}\nsound_mute={}\npomo_work={}\npomo_break={}\npomo_sound={}\nswitch={}\nswitch_key={}:{}\nlocate_mouse={}\n",
             self.id,
             self.name,
             self.code,
@@ -328,6 +350,10 @@ impl Config {
             self.pomo_work,
             self.pomo_break,
             self.pomo_sound.replace('\n', ""),
+            self.switch_on as u8,
+            self.switch_mods,
+            self.switch_key,
+            self.locate_mouse as u8,
         );
         for p in &self.peers {
             text.push_str(&format!("peer={}|{}|{}\n", p.edge.name(), p.code, p.name.replace(['|', '\n'], " ")));

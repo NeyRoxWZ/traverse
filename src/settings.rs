@@ -428,6 +428,8 @@ struct Settings {
     /// Enregistrement de la touche panique en cours (+ erreur éventuelle).
     recording: bool,
     panic_err: Option<String>,
+    /// Enregistrement du raccourci « changer d'ordinateur » en cours.
+    recording_switch: bool,
     /// Raccourcis texte en cours d'édition (mot-clé, texte), chargés à l'ouverture de la page.
     snips: Option<Vec<(String, String)>>,
 }
@@ -909,6 +911,54 @@ impl Settings {
         self.cfg.lock_sync = disk.lock_sync;
         self.cfg.drop_files = disk.drop_files;
         self.cfg.drop_links = disk.drop_links;
+    }
+
+    /// Raccourci « changer d'ordinateur » : interrupteur et combinaison.
+    fn switch_row(&mut self, ui: &mut Ui, p: &Pal) {
+        let current = crate::keymap::shortcut_name(self.cfg.switch_mods, self.cfg.switch_key);
+        let recording = self.recording_switch;
+        let sub = if recording {
+            tr("Appuie sur la nouvelle combinaison… (Échap seul pour annuler)").to_string()
+        } else {
+            tr("Une fois : tu passes sur l'autre ordinateur. Encore : tu reviens.").to_string()
+        };
+        let (mut flip, mut clicked) = (false, false);
+        row_colored(ui, p, tr("Raccourci pour changer d'ordinateur"), Some(&sub), if recording { p.accent } else { p.sub }, |ui| {
+            flip = toggle(ui, p, self.cfg.switch_on);
+            ui.add_space(6.0);
+            clicked = button(ui, p, if recording { tr("Annuler") } else { tr("Modifier") }, false).clicked();
+            ui.add_space(4.0);
+            ui.label(RichText::new(if recording { "…".to_string() } else { current }).color(p.text).size(14.0));
+        });
+        if flip {
+            self.cfg.switch_on = !self.cfg.switch_on;
+            self.save(tr("Réglage enregistré"));
+        }
+        if clicked {
+            self.recording_switch = !self.recording_switch;
+        }
+        if !self.recording_switch || clicked {
+            return;
+        }
+        let pressed = ui.input(|i| {
+            i.events.iter().find_map(|e| match e {
+                egui::Event::Key { key, pressed: true, modifiers, .. } => Some((*key, *modifiers)),
+                _ => None,
+            })
+        });
+        let Some((key, m)) = pressed else { return };
+        let mods = (m.ctrl as u8) | (m.alt as u8) << 1 | (m.shift as u8) << 2 | (m.mac_cmd as u8) << 3;
+        if key == egui::Key::Escape && mods == 0 {
+            self.recording_switch = false;
+            return;
+        }
+        if let (Some(hid), true) = (egui_key_hid(key), mods != 0) {
+            self.cfg.switch_mods = mods;
+            self.cfg.switch_key = hid;
+            self.cfg.switch_on = true;
+            self.recording_switch = false;
+            self.save(tr("Raccourci enregistré"));
+        }
     }
 
     fn panic_row(&mut self, ui: &mut Ui, p: &Pal) {
@@ -1464,6 +1514,17 @@ impl Settings {
                     separator(ui, p);
                     self.panic_row(ui, p);
                     separator(ui, p);
+                    self.switch_row(ui, p);
+                    separator(ui, p);
+                    let mut flip_locate = false;
+                    row(ui, p, tr("Où est ma souris ?"), Some(tr("Secoue la souris : un cercle montre où elle est.")), |ui| {
+                        flip_locate = toggle(ui, p, self.cfg.locate_mouse)
+                    });
+                    if flip_locate {
+                        self.cfg.locate_mouse = !self.cfg.locate_mouse;
+                        self.save(tr("Réglage enregistré"));
+                    }
+                    separator(ui, p);
                     row(ui, p, tr("Jeux"), Some(tr("Désactivé quand un jeu cache ou bloque la souris.")), |_| {});
                 });
                 card(ui, p, |ui| {
@@ -1735,6 +1796,10 @@ impl Settings {
                     let mut go = false;
                     if !st.stats.is_empty() {
                         row(ui, p, tr("Statistiques"), Some(&st.stats), |_| {});
+                        separator(ui, p);
+                    }
+                    if !st.usage.is_empty() {
+                        row(ui, p, tr("Temps passé sur chaque ordinateur"), Some(&st.usage), |_| {});
                         separator(ui, p);
                     }
                     let (mut exp, mut imp) = (false, false);
@@ -2349,6 +2414,7 @@ pub fn run() {
                 last_dark: None,
                 recording: false,
                 panic_err: None,
+                recording_switch: false,
                 snips: None,
             }))
         }),

@@ -77,6 +77,12 @@ final class Model: ObservableObject {
     @Published var panicMods = 3
     @Published var panicKey = 0x29
     @Published var recording = false
+    /// L'enregistrement en cours vise le raccourci « changer d'ordinateur » (sinon la touche panique).
+    @Published var recordingSwitch = false
+    @Published var switchOn = false
+    @Published var locateMouse = true
+    @Published var switchMods = 3
+    @Published var switchKey = 0x4F
     @Published var panicError = ""
     @Published var page: Page? = .general
     /// Nouveautés après une mise à jour (titre, texte, page), lues dans news.txt.
@@ -138,6 +144,7 @@ final class Model: ObservableObject {
     /// Raccourcis texte (mot-clé, texte), lus dans snippets.txt.
     @Published var snips: [Snip] = []
     @Published var statsText = ""
+    @Published var usageText = ""
     @Published var myBattery = ""
     /// Par code d'ordinateur : (batterie en texte, réveil possible).
     @Published var peerInfo: [String: (battery: String, wake: Bool)] = [:]
@@ -184,6 +191,10 @@ final class Model: ObservableObject {
         theme = values["theme"] ?? "system"
         let panic = (values["panic"] ?? "3:41").split(separator: ":").compactMap { Int($0) }
         if panic.count == 2 { panicMods = panic[0]; panicKey = panic[1] }
+        switchOn = (values["switch"] ?? "0") == "1"
+        locateMouse = (values["locate_mouse"] ?? "1") != "0"
+        let sw = (values["switch_key"] ?? "3:79").split(separator: ":").compactMap { Int($0) }
+        if sw.count == 2 { switchMods = sw[0]; switchKey = sw[1] }
         clipboard = (values["clipboard"] ?? "1") != "0"
         lockSync = (values["lock_sync"] ?? "1") != "0"
         peerIP = values["peer_ip"] ?? ""
@@ -221,6 +232,9 @@ final class Model: ObservableObject {
         values["hold"] = String(format: "%.1f", hold)
         values["theme"] = theme
         values["panic"] = "\(panicMods):\(panicKey)"
+        values["switch"] = switchOn ? "1" : "0"
+        values["locate_mouse"] = locateMouse ? "1" : "0"
+        values["switch_key"] = "\(switchMods):\(switchKey)"
         values["clipboard"] = clipboard ? "1" : "0"
         values["lock_sync"] = lockSync ? "1" : "0"
         values["peer_ip"] = peerIP.trimmingCharacters(in: .whitespaces)
@@ -248,7 +262,7 @@ final class Model: ObservableObject {
         values["snippet_prefix"] = pre.isEmpty ? ";" : String(pre.prefix(3))
         values["snippet_trigger"] = snippetTrigger
         values["drop_dir"] = dropDir
-        let order = ["id", "name", "code", "pair", "edge", "hold", "theme", "panic", "enabled", "clipboard", "lock_sync", "peer_ip", "exclude", "block_fullscreen", "drop_files", "drop_links", "shortcuts", "drop_dir", "never_sleep", "beta", "sound_in", "sound_share", "mic_share", "theme_sync", "wake", "game_mode", "snippets", "snippet_prefix", "snippet_trigger", "shared_folder", "sound_out_dev", "mic_dev", "sound_mute", "pomo_work", "pomo_break", "pomo_sound"]
+        let order = ["id", "name", "code", "pair", "edge", "hold", "theme", "panic", "enabled", "clipboard", "lock_sync", "peer_ip", "exclude", "block_fullscreen", "drop_files", "drop_links", "shortcuts", "drop_dir", "never_sleep", "beta", "sound_in", "sound_share", "mic_share", "theme_sync", "wake", "game_mode", "snippets", "snippet_prefix", "snippet_trigger", "shared_folder", "sound_out_dev", "mic_dev", "sound_mute", "pomo_work", "pomo_break", "pomo_sound", "switch", "switch_key", "locate_mouse"]
         // Clés connues dans l'ordre, puis celles ajoutées par une version plus récente.
         let keys = order + values.keys.filter { !order.contains($0) }.sorted()
         let text = (keys.compactMap { k in values[k].map { "\(k)=\($0)" } } + peerLines).joined(separator: "\n") + "\n"
@@ -339,6 +353,7 @@ final class Model: ObservableObject {
             case "outdev": outs.append(parts[1])
             case "indev": ins.append(parts[1])
             case "stats": statsText = parts[1]
+            case "usage": usageText = parts[1]
             case "peerinfo":
                 let d = parts[1].split(separator: "|", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
                 if d.count == 3 { info[d[0]] = (battery: d[2], wake: d[1] == "1") }
@@ -474,8 +489,16 @@ final class Model: ObservableObject {
         }
     }
 
+    var switchName: String { Model.shortcutName(switchMods, switchKey) }
+
+    func startRecordingSwitch() {
+        recordingSwitch = true
+        startRecording()
+    }
+
     func stopRecording() {
         recording = false
+        recordingSwitch = false
         if let m = monitor { NSEvent.removeMonitor(m) }
         monitor = nil
     }
@@ -493,6 +516,14 @@ final class Model: ObservableObject {
         }
         guard mods != 0 else {
             panicError = T("Erreur : ajoute au moins Ctrl, Option ou Maj à la combinaison."); return
+        }
+        if recordingSwitch {
+            switchMods = mods
+            switchKey = hid
+            switchOn = true
+            stopRecording()
+            save(T("Raccourci enregistré"))
+            return
         }
         panicMods = mods
         panicKey = hid
@@ -1582,11 +1613,11 @@ struct ContentView: View {
             Section {
                 LabeledContent {
                     HStack(spacing: 8) {
-                        Text(m.recording ? "…" : m.panicName)
+                        Text(m.recording && !m.recordingSwitch ? "…" : m.panicName)
                         if !m.recording && (m.panicMods != 3 || m.panicKey != 0x29) {
                             Button(T("Par défaut")) { m.resetPanic() }
                         }
-                        Button(m.recording ? T("Annuler") : T("Modifier")) {
+                        Button(m.recording && !m.recordingSwitch ? T("Annuler") : T("Modifier")) {
                             if m.recording { m.stopRecording() } else { m.startRecording() }
                         }
                     }
@@ -1599,6 +1630,22 @@ struct ContentView: View {
                     } else {
                         Text(T("Depuis n'importe quel clavier : chaque ordinateur reprend sa souris."))
                     }
+                }
+                LabeledContent {
+                    HStack(spacing: 8) {
+                        Toggle("", isOn: Binding(get: { m.switchOn }, set: { m.switchOn = $0; m.save(T("Réglage enregistré")) })).labelsHidden()
+                        Text(m.recordingSwitch ? "…" : m.switchName)
+                        Button(m.recordingSwitch ? T("Annuler") : T("Modifier")) {
+                            if m.recording { m.stopRecording() } else { m.startRecordingSwitch() }
+                        }
+                    }
+                } label: {
+                    Text(T("Raccourci pour changer d'ordinateur"))
+                    Text(m.recordingSwitch ? T("Appuie sur la nouvelle combinaison… (Échap seul pour annuler)") : T("Une fois : tu passes sur l'autre ordinateur. Encore : tu reviens."))
+                }
+                Toggle(isOn: Binding(get: { m.locateMouse }, set: { m.locateMouse = $0; m.save(T("Réglage enregistré")) })) {
+                    Text(T("Où est ma souris ?"))
+                    Text(T("Secoue la souris : un cercle montre où elle est."))
                 }
                 LabeledContent {
                     EmptyView()
@@ -1682,6 +1729,12 @@ struct ContentView: View {
             Section {
                 LabeledContent(T("Statistiques")) { EmptyView() }
                 Text(m.statsText).foregroundStyle(.secondary)
+            }
+        }
+        if !m.usageText.isEmpty {
+            Section {
+                LabeledContent(T("Temps passé sur chaque ordinateur")) { EmptyView() }
+                Text(m.usageText).foregroundStyle(.secondary)
             }
         }
         Section {

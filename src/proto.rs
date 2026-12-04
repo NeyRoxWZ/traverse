@@ -165,6 +165,10 @@ pub enum Msg {
     /// « Montre-moi ton écran » (renvoyé chaque seconde tant que la fenêtre est ouverte).
     PreviewStart,
     PreviewStop,
+    /// Presse-papier épinglé (contenu de pins.txt) et date d'enregistrement.
+    Pins { ts: u64, text: String },
+    /// Cet ordinateur vient d'être déverrouillé : rallumez vos écrans.
+    Unlock,
 }
 
 impl Msg {
@@ -250,7 +254,13 @@ impl Msg {
             }
             Msg::Shot => out.push(25),
             Msg::PreviewStart => out.push(32),
+            Msg::Pins { ts, ref text } => {
+                out.push(34);
+                out.extend_from_slice(&ts.to_le_bytes());
+                out.extend_from_slice(text.as_bytes());
+            }
             Msg::PreviewStop => out.push(33),
+            Msg::Unlock => out.push(35),
             Msg::FolderList(ref list) => {
                 out.push(29);
                 for (rel, size, mtime) in list {
@@ -344,7 +354,9 @@ impl Msg {
             21 => Msg::Theme(*r.first()? != 0),
             25 => Msg::Shot,
             32 => Msg::PreviewStart,
+            34 => Msg::Pins { ts: u64::from_le_bytes(r.get(..8)?.try_into().ok()?), text: String::from_utf8(r.get(8..)?.to_vec()).ok()? },
             33 => Msg::PreviewStop,
+            35 => Msg::Unlock,
             29 => {
                 let mut list = Vec::new();
                 let mut i = 0;
@@ -600,6 +612,7 @@ mod tests {
             Msg::Key { hid: 0xE3, down: false },
             Msg::Clipboard("copié → collé ✓".into()),
             Msg::Lock,
+            Msg::Unlock,
             Msg::Sleep,
             Msg::Enabled(false),
             Msg::Shared(0b1010),

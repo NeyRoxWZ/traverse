@@ -46,6 +46,8 @@ pub struct Snapshot {
     pub my_battery: String,
     /// Statistiques d'utilisation (texte).
     pub stats: String,
+    /// Temps passé par ordinateur (texte).
+    pub usage: String,
     /// Sorties son et micros disponibles.
     pub out_devs: Vec<String>,
     pub in_devs: Vec<String>,
@@ -74,6 +76,7 @@ pub static STATUS: Mutex<Snapshot> = Mutex::new(Snapshot {
     peer_info: Vec::new(),
     my_battery: String::new(),
     stats: String::new(),
+    usage: String::new(),
     out_devs: Vec::new(),
     in_devs: Vec::new(),
     pomodoro: None,
@@ -102,7 +105,7 @@ impl Snapshot {
         for (code, bat, wake) in &self.peer_info {
             extra.push_str(&format!("peerinfo={code}|{}|{bat}\n", *wake as u8));
         }
-        extra.push_str(&format!("mybattery={}\nstats={}\n", self.my_battery, self.stats));
+        extra.push_str(&format!("mybattery={}\nstats={}\nusage={}\n", self.my_battery, self.stats, self.usage));
         for d in &self.out_devs {
             extra.push_str(&format!("outdev={d}\n"));
         }
@@ -152,6 +155,7 @@ impl Snapshot {
                 "audio" => out.audio = v.into(),
                 "mybattery" => out.my_battery = v.into(),
                 "stats" => out.stats = v.into(),
+                "usage" => out.usage = v.into(),
                 "outdev" => out.out_devs.push(v.into()),
                 "indev" => out.in_devs.push(v.into()),
                 "pomodoro" => {

@@ -723,3 +723,124 @@ fn on_typed_with(c: char, cfg: &Config, list: &[(String, String)]) -> Option<(us
     config::log(&format!("raccourci texte « {} » remplacé", found.0));
     Some((erase, text))
 }
+
+// ---------------------------------------------------------------- presse-papier épinglé
+
+pub const PINS: &str = "pins.txt";
+
+/// Textes épinglés : une ligne chacun (« \n » = retour à la ligne).
+pub fn pins() -> Vec<String> {
+    std::fs::read_to_string(config::dir().join(PINS))
+        .unwrap_or_default()
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| l.replace("\\n", "\n"))
+        .collect()
+}
+
+/// Épingle la dernière copie (texte seulement). Renvoie faux s'il n'y a rien à épingler.
+pub fn pin_latest() -> bool {
+    let Some(crate::bulk::Clip::Text(t)) = history_get(0) else { return false };
+    let mut list = pins();
+    if list.contains(&t) {
+        return true;
+    }
+    list.insert(0, t);
+    let text: String = list.iter().map(|p| p.replace('\n', "\\n") + "\n").collect();
+    std::fs::write(config::dir().join(PINS), text).is_ok()
+}
+
+/// Ouvre la liste des épinglés pour la modifier (une ligne par texte).
+pub fn edit_pins() {
+    let p = config::dir().join(PINS);
+    if !p.exists() {
+        let _ = std::fs::write(&p, "");
+    }
+    platform::open_text(&p);
+}
+
+/// Libellé court pour le menu.
+pub fn short_label(t: &str) -> String {
+    let line = t.trim().lines().next().unwrap_or("").trim();
+    let short: String = line.chars().take(40).collect();
+    if short.chars().count() < line.chars().count() || t.trim().lines().count() > 1 {
+        format!("{short}…")
+    } else {
+        short
+    }
+}
+
+// ---------------------------------------------------------------- temps par ordinateur
+
+/// Secondes d'activité par (jour local, ordinateur), sur les 7 derniers jours.
+static USAGE: LazyLock<Mutex<(Vec<(i64, String, f64)>, Option<Instant>)>> = LazyLock::new(|| Mutex::new((load_usage(), None)));
+
+fn usage_path() -> std::path::PathBuf {
+    config::dir().join("usage.txt")
+}
+
+fn load_usage() -> Vec<(i64, String, f64)> {
+    let text = std::fs::read_to_string(usage_path()).unwrap_or_default();
+    text.lines()
+        .filter_map(|l| {
+            let mut p = l.splitn(3, '\t');
+            Some((p.next()?.parse().ok()?, p.next()?.to_string(), p.next()?.parse().ok()?))
+        })
+        .collect()
+}
+
+/// Numéro du jour en heure locale (décalage relu toutes les heures).
+fn local_day() -> i64 {
+    static OFF: Mutex<Option<(i64, Instant)>> = Mutex::new(None);
+    let mut off = OFF.lock().unwrap();
+    if off.is_none_or(|(_, t)| t.elapsed() > Duration::from_secs(3600)) {
+        *off = Some((platform::utc_offset_secs(), Instant::now()));
+    }
+    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) as i64;
+    (secs + off.map_or(0, |(o, _)| o)).div_euclid(86_400)
+}
+
+/// Ajoute du temps passé sur `name` aujourd'hui (enregistré au plus une fois par minute).
+pub fn usage_add(name: &str, secs: f64) {
+    let today = local_day();
+    let mut g = USAGE.lock().unwrap();
+    g.0.retain(|(d, _, _)| today - d < 7);
+    match g.0.iter_mut().find(|(d, n, _)| *d == today && n == name) {
+        Some(e) => e.2 += secs,
+        None => g.0.push((today, name.to_string(), secs)),
+    }
+    if g.1.is_none_or(|t| t.elapsed() > Duration::from_secs(60)) {
+        g.1 = Some(Instant::now());
+        let text: String = g.0.iter().map(|(d, n, s)| format!("{d}\t{n}\t{s:.0}\n")).collect();
+        let _ = std::fs::write(usage_path(), text);
+    }
+}
+
+fn duration_text(secs: f64) -> String {
+    let m = (secs / 60.0) as u64;
+    if m < 60 { format!("{m} min") } else { format!("{} h {:02}", m / 60, m % 60) }
+}
+
+/// « Aujourd'hui : Mac 2 h 10 · PC 35 min — 7 jours : Mac 12 h 05 · PC 3 h 00 »
+pub fn usage_text() -> String {
+    let today = local_day();
+    let g = USAGE.lock().unwrap();
+    let sum = |days: i64| {
+        let mut v: Vec<(String, f64)> = Vec::new();
+        for (_, n, s) in g.0.iter().filter(|(d, _, _)| today - d < days) {
+            match v.iter_mut().find(|(m, _)| m == n) {
+                Some(e) => e.1 += s,
+                None => v.push((n.clone(), *s)),
+            }
+        }
+        v.retain(|(_, s)| *s >= 60.0);
+        v.sort_by(|a, b| b.1.total_cmp(&a.1));
+        v.iter().map(|(n, s)| format!("{n} {}", duration_text(*s))).collect::<Vec<_>>().join(" · ")
+    };
+    let (day, week) = (sum(1), sum(7));
+    if week.is_empty() {
+        return String::new();
+    }
+    let day = if day.is_empty() { "—".to_string() } else { day };
+    crate::i18n::trf("Aujourd'hui : {} — 7 jours : {}", &[&day, &week])
+}

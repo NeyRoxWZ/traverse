@@ -218,6 +218,24 @@ impl<B: Backend> Runtime<B> {
                 *shown = peers;
             }
         }
+        // Épinglés : le menu suit le fichier (modifié ici, ou reçu d'un autre ordinateur).
+        {
+            static SHOWN: Mutex<Option<Vec<String>>> = Mutex::new(None);
+            static CHECKED: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+            // after() tourne à chaque évènement : le fichier n'est relu qu'une fois par seconde.
+            let due = CHECKED.lock().unwrap().is_none_or(|t| t.elapsed() > std::time::Duration::from_secs(1));
+            if due {
+            *CHECKED.lock().unwrap() = Some(std::time::Instant::now());
+            let labels: Vec<String> = crate::extras::pins().iter().map(|t| crate::extras::short_label(t)).collect();
+            let mut shown = SHOWN.lock().unwrap();
+            if shown.as_ref() != Some(&labels) {
+                if let Some(t) = self.tray.as_mut() {
+                    t.set_pins(&labels);
+                }
+                *shown = Some(labels);
+            }
+            }
+        }
         if let Some(labels) = crate::extras::history_labels_if_changed() {
             if let Some(t) = self.tray.as_mut() {
                 t.set_history(&labels);
@@ -423,6 +441,12 @@ impl<B: Backend> Runtime<B> {
                 }
                 return;
             }
+            NetEvent::Msg(_, Msg::Pins { ts, text }) => {
+                if self.engine.cfg.enabled {
+                    crate::extras::on_file(crate::extras::PINS, ts, text);
+                }
+                return;
+            }
             NetEvent::Msg(_, Msg::Snippets { ts, text }) => {
                 if self.engine.cfg.enabled {
                     crate::extras::on_file(crate::extras::SNIPPETS, ts, text);
@@ -552,6 +576,14 @@ impl<B: Backend> Runtime<B> {
                 self.after();
                 return;
             }
+            NetEvent::Msg(_, Msg::Unlock) => {
+                if self.engine.cfg.lock_sync && self.engine.cfg.enabled {
+                    config::log("déverrouillé sur l'autre appareil → écran rallumé");
+                    platform::wake_screen();
+                }
+                self.after();
+                return;
+            }
             NetEvent::Msg(_, m @ (Msg::Lock | Msg::Sleep)) => {
                 if self.engine.cfg.lock_sync && self.engine.cfg.enabled {
                     *REMOTE_POWER.lock().unwrap() = Some(std::time::Instant::now());
@@ -595,7 +627,74 @@ impl<B: Backend> Runtime<B> {
     }
 
     /// Liste des ordinateurs vus, pour les réglages.
+    /// État unifié dans le menu de l'icône : batterie de chaque ordinateur, son, minuteur et
+    /// transferts en cours. Le menu n'est retouché que si une ligne change.
+    fn refresh_details(&mut self) {
+        let mut lines = Vec::new();
+        let here = ctl::STATUS.lock().unwrap().my_battery.clone();
+        if !here.is_empty() {
+            lines.push(crate::i18n::trf("Ici : {}", &[&here]));
+        }
+        for p in self.engine.peers() {
+            let bat = crate::extras::info_of(p.id).map(|i| crate::extras::battery_text(&i)).unwrap_or_default();
+            if !bat.is_empty() {
+                lines.push(format!("{} : {bat}", p.name));
+            }
+        }
+        let names: Vec<(u64, String)> = self.engine.peers().iter().map(|p| (p.id, p.name.clone())).collect();
+        let sound = crate::audio::status(&|id| names.iter().find(|(i, _)| *i == id).map(|(_, n)| n.clone()).unwrap_or_default());
+        if !sound.is_empty() {
+            lines.push(sound);
+        }
+        if crate::extras::pomodoro_left().is_some() {
+            lines.push(crate::extras::pomodoro_label());
+        }
+        for x in crate::bulk::transfers().iter().filter(|x| x.state == 0) {
+            let pct = (x.done * 100).checked_div(x.total).unwrap_or(0);
+            let what = if x.sending { "Envoi de {} : {} %" } else { "Réception de {} : {} %" };
+            lines.push(crate::i18n::trf(what, &[&x.name, &pct.to_string()]));
+        }
+        static SHOWN: Mutex<Vec<String>> = Mutex::new(Vec::new());
+        let mut shown = SHOWN.lock().unwrap();
+        if *shown != lines {
+            if let Some(t) = self.tray.as_mut() {
+                t.set_details(&lines);
+            }
+            *shown = lines;
+        }
+    }
+
+    /// Temps passé par ordinateur : tant que quelqu'un se sert du clavier ou de la souris
+    /// d'ici, le temps compte pour l'ordinateur piloté (ou celui-ci). En étant piloté, on ne
+    /// compte rien : l'ordinateur qui pilote le fait déjà.
+    fn count_usage(&mut self) {
+        static LAST: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+        let dt = LAST.lock().unwrap().replace(std::time::Instant::now()).map_or(0.0, |t| t.elapsed().as_secs_f64().min(5.0));
+        if dt == 0.0 || platform::idle_secs() > 60.0 {
+            return;
+        }
+        let name = match self.engine.mode() {
+            Mode::Receiving => return,
+            Mode::Sending => self.engine.target_name(),
+            Mode::Idle => self.engine.cfg.name.clone(),
+        };
+        if !name.is_empty() {
+            crate::extras::usage_add(&name, dt);
+        }
+    }
+
     pub fn refresh_devices(&mut self) {
+        // Raccourci « changer d'ordinateur » : (ré)enregistré quand le réglage change.
+        {
+            static SWITCH: Mutex<Option<(bool, u8, u16)>> = Mutex::new(None);
+            let c = &self.engine.cfg;
+            let now = (c.switch_on && c.enabled, c.switch_mods, c.switch_key);
+            let mut last = SWITCH.lock().unwrap();
+            if *last != Some(now) {
+                self.backend.set_switch_hotkey(now.0, now.1, now.2);
+                *last = Some(now);
+            }
+        }
         // Aperçu ouvert : on redit à l'autre de continuer (il s'arrête seul sinon).
         {
             let mut g = PREVIEW_TARGET.lock().unwrap();
@@ -653,6 +752,9 @@ impl<B: Backend> Runtime<B> {
                 if let Some((ts, text)) = crate::extras::poll_file(crate::extras::SNIPPETS) {
                     n.send_all(Msg::Snippets { ts, text });
                 }
+                if let Some((ts, text)) = crate::extras::poll_file(crate::extras::PINS) {
+                    n.send_all(Msg::Pins { ts, text });
+                }
                 // Dossier partagé : ce qui a changé ici part chez les autres (toutes les ~3 s).
                 static FOLDER_AT: Mutex<Option<std::time::Instant>> = Mutex::new(None);
                 let folder_due = FOLDER_AT.lock().unwrap().is_none_or(|t| t.elapsed() > std::time::Duration::from_secs(3));
@@ -694,6 +796,11 @@ impl<B: Backend> Runtime<B> {
                             }
                         }
                     }
+                    if let Some((ts, text)) = crate::extras::current_file(crate::extras::PINS) {
+                        for &id in &newcomers {
+                            n.send_to(id, Msg::Pins { ts, text: text.clone() });
+                        }
+                    }
                     if let Some((ts, text)) = crate::extras::current_file(crate::extras::SNIPPETS) {
                         for &id in &newcomers {
                             n.send_to(id, Msg::Snippets { ts, text: text.clone() });
@@ -712,6 +819,7 @@ impl<B: Backend> Runtime<B> {
                     let mut st = ctl::STATUS.lock().unwrap();
                     st.my_battery = crate::extras::battery_text(&info);
                     st.stats = crate::extras::stats_text();
+                    st.usage = crate::extras::usage_text();
                 }
             }
             let online: Vec<(String, u64)> = self.engine.peers().iter().filter_map(|p| p.code.as_deref().map(|c| (crate::proto::normalize_code(c), p.id))).collect();
@@ -746,6 +854,8 @@ impl<B: Backend> Runtime<B> {
             st.out_devs = outs;
             st.in_devs = ins;
         }
+        self.refresh_details();
+        self.count_usage();
         let Some(n) = &self.engine.net else { return };
         // Versions différentes : on le dit (une fois par ordinateur et par version).
         static WARNED: Mutex<Vec<(u64, u16)>> = Mutex::new(Vec::new());
@@ -838,6 +948,15 @@ impl<B: Backend> Runtime<B> {
         self.after();
     }
 
+    /// Cet ordinateur vient d'être déverrouillé : les autres rallument leur écran (le
+    /// déverrouillage lui-même reste à faire sur chacun, le système l'impose).
+    pub fn on_local_unlock(&mut self) {
+        if self.engine.cfg.lock_sync && self.engine.cfg.enabled {
+            config::log("déverrouillage → écrans des autres rallumés");
+            self.engine.send_all(Msg::Unlock);
+        }
+    }
+
     pub fn on_local_lock(&mut self) {
         // Le clavier/la souris reviennent chacun chez soi.
         self.engine.local_panic(&mut self.backend);
@@ -879,8 +998,8 @@ impl<B: Backend> Runtime<B> {
             }
             if locked && !WAS_LOCKED.swap(true, Ordering::Relaxed) {
                 self.on_local_lock();
-            } else if !locked {
-                WAS_LOCKED.store(false, Ordering::Relaxed);
+            } else if !locked && WAS_LOCKED.swap(false, Ordering::Relaxed) {
+                self.on_local_unlock();
             }
         }
     }
@@ -1081,6 +1200,17 @@ impl<B: Backend> Runtime<B> {
             }),
             Some(Action::Quit) => platform::quit(),
             Some(Action::Note) => crate::extras::open_note(),
+            Some(Action::PinLatest) => {
+                if !crate::extras::pin_latest() {
+                    platform::notify(crate::i18n::tr("Seul un texte copié peut être épinglé."));
+                }
+            }
+            Some(Action::EditPins) => crate::extras::edit_pins(),
+            Some(Action::Pinned(i)) => {
+                if let Some(t) = crate::extras::pins().get(i).cloned() {
+                    std::thread::spawn(move || platform::clipboard_write(&Clip::Text(t)));
+                }
+            }
             Some(Action::SharedFolder) => platform::open_path(&crate::shared::root()),
             Some(Action::PhoneFiles) => platform::pick_files(|files| {
                 if let Some(url) = crate::phone::share(files, None) {

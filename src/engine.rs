@@ -101,6 +101,8 @@ pub trait Backend {
     /// Pendant qu'on est piloté : surveiller la touche panique sur le clavier local
     /// (appel de Engine::local_panic).
     fn set_panic_hotkey(&mut self, on: bool, mods: u8, hid: u16);
+    /// Raccourci pour changer d'ordinateur, écouté hors pilotage.
+    fn set_switch_hotkey(&mut self, _on: bool, _mods: u8, _hid: u16) {}
     /// Pendant le pilotage : réinstaller la capture si le système l'a retirée en silence.
     fn refresh_capture(&mut self) {}
     /// Empêcher la mise en veille (vrai) ou la permettre de nouveau.
@@ -159,6 +161,13 @@ pub struct Engine {
     /// Modificateurs locaux enfoncés pendant le pilotage (pour la touche panique).
     mods: u8,
     panic: bool,
+    /// Raccourci « changer d'ordinateur » tapé pendant le pilotage : on revient ici.
+    go_home: bool,
+    /// Dernier ordinateur piloté (le raccourci y retourne).
+    last_target: Option<u64>,
+    /// Secousse de la souris : sens du dernier grand mouvement et instants des allers-retours.
+    shake_sign: i8,
+    shake_flips: Vec<f32>,
     status_dirty: bool,
     /// Fichiers glissés jusqu'au bord, à envoyer (récupérés par app::Runtime).
     pending_drop: Option<(u64, Vec<std::path::PathBuf>)>,
@@ -242,6 +251,10 @@ impl Engine {
             held_buttons: [false; 5],
             mods: 0,
             panic: false,
+            go_home: false,
+            last_target: None,
+            shake_sign: 0,
+            shake_flips: Vec::new(),
             status_dirty: true,
             pending_drop: None,
             pending_window: None,
@@ -291,6 +304,11 @@ impl Engine {
 
     fn peer_at(&self, edge: Edge) -> Option<&PeerInfo> {
         self.peers.iter().find(|p| p.edge == Some(edge))
+    }
+
+    /// Nom de l'ordinateur piloté en ce moment (vide sinon).
+    pub fn target_name(&self) -> String {
+        self.name_of(self.target())
     }
 
     fn name_of(&self, id: Option<u64>) -> String {
@@ -498,6 +516,9 @@ impl Engine {
 
     /// Mouvement brut de la souris physique, hors capture.
     pub fn on_local_motion(&mut self, b: &mut dyn Backend, dx: i32, dy: i32) {
+        if self.mode == Mode::Idle && self.cfg.locate_mouse {
+            self.watch_shake(b, dx);
+        }
         if self.mode != Mode::Idle || !self.connected() {
             return;
         }
@@ -572,6 +593,12 @@ impl Engine {
             self.sent_keys[i] = false;
         } else {
             return false;
+        }
+        // Raccourci « changer d'ordinateur » : retour ici.
+        if self.cfg.switch_on && down && hid == self.cfg.switch_key && self.mods == self.cfg.switch_mods {
+            self.go_home = true;
+            self.tick_on(b);
+            return true;
         }
         // Touche panique (réglable, Ctrl+Alt+Échap par défaut).
         if down && hid == self.cfg.panic_key && self.mods == self.cfg.panic_mods {
@@ -706,6 +733,11 @@ impl Engine {
         let dt = (now - self.last_tick).clamp(0.0, 0.1);
         self.last_tick = now;
 
+        if std::mem::take(&mut self.go_home) {
+            config::log("raccourci : retour sur cette machine");
+            self.send(Msg::Abort);
+            self.stop_sending(b, None);
+        }
         if std::mem::take(&mut self.panic) {
             config::log("touche panique");
             self.send(Msg::Abort);
@@ -791,6 +823,7 @@ impl Engine {
         let Some(edge) = self.push_edge else { return };
         let Some(target) = self.peer_at(edge).map(|p| p.id) else { return };
         self.target = Some(target);
+        self.last_target = Some(target);
         self.send_edge = edge;
         self.home = b.screen_at(self.anchor);
         self.depart_frac = frac_along(edge, &self.home, self.anchor);
@@ -885,6 +918,50 @@ impl Engine {
         self.pressure.reset();
         b.set_panic_hotkey(false, 0, 0);
         self.status_dirty = true;
+    }
+
+    /// « Où est ma souris ? » : 4 allers-retours rapides de gauche à droite en moins de 0,7 s
+    /// font apparaître un anneau qui se resserre sur le curseur.
+    fn watch_shake(&mut self, b: &mut dyn Backend, dx: i32) {
+        if dx.abs() < 12 {
+            return;
+        }
+        let sign = dx.signum() as i8;
+        let now = self.now();
+        if self.shake_sign != 0 && sign != self.shake_sign {
+            self.shake_flips.push(now);
+            self.shake_flips.retain(|t| now - t < 0.7);
+            if self.shake_flips.len() >= 4 && self.anim.is_none() {
+                self.shake_flips.clear();
+                let at = b.cursor();
+                self.start_anim(b, Fx::Locate, 0.9, Edge::Right, at);
+            }
+        }
+        self.shake_sign = sign;
+    }
+
+    /// Raccourci « changer d'ordinateur » tapé ici, hors pilotage : on passe sur le dernier
+    /// ordinateur piloté (ou le premier placé), le curseur arrivant au milieu de son bord.
+    pub fn hotkey_switch(&mut self, b: &mut dyn Backend) {
+        match self.mode {
+            Mode::Sending => {
+                self.go_home = true;
+                self.tick_on(b);
+            }
+            Mode::Idle if self.cfg.enabled => {
+                let peer = self
+                    .last_target
+                    .and_then(|id| self.peers.iter().find(|p| p.id == id && p.edge.is_some()))
+                    .or_else(|| self.peers.iter().find(|p| p.edge.is_some()));
+                let Some(edge) = peer.and_then(|p| p.edge) else { return };
+                let screen = b.screen_at(b.cursor());
+                self.push_edge = Some(edge);
+                self.anchor = point_on_edge(edge, &screen, 0.5, 0);
+                config::log("raccourci : passage sur l'autre ordinateur");
+                self.start_sending(b);
+            }
+            _ => {}
+        }
     }
 
     /// Touche panique tapée sur le clavier de CETTE machine, quel que soit le sens :
@@ -1043,7 +1120,7 @@ impl Engine {
             }
             // Traités par app::Runtime::on_net.
             Msg::Clipboard(_) | Msg::Lock | Msg::Sleep | Msg::Enabled(_) | Msg::OpenUrl(_) | Msg::Introduce { .. } | Msg::Shared(_) => {}
-            Msg::Ping | Msg::Forget { .. } | Msg::AudioHello { .. } | Msg::Audio { .. } | Msg::Status(_) | Msg::Theme(_) | Msg::Note { .. } | Msg::Pomodoro { .. } | Msg::Shot | Msg::Apps(_) | Msg::Launch(_) | Msg::Snippets { .. } | Msg::FolderList(_) | Msg::FolderWant(_) | Msg::FolderDelete(_) | Msg::PreviewStart | Msg::PreviewStop => {}
+            Msg::Ping | Msg::Forget { .. } | Msg::AudioHello { .. } | Msg::Audio { .. } | Msg::Status(_) | Msg::Theme(_) | Msg::Note { .. } | Msg::Pomodoro { .. } | Msg::Shot | Msg::Apps(_) | Msg::Launch(_) | Msg::Snippets { .. } | Msg::FolderList(_) | Msg::FolderWant(_) | Msg::FolderDelete(_) | Msg::PreviewStart | Msg::PreviewStop | Msg::Pins { .. } | Msg::Unlock => {}
         }
     }
 }
@@ -1373,5 +1450,44 @@ mod tests {
         // Il revient vraiment : plus d'aperçu.
         e.on_net(&mut b, NetEvent::Msg(2, Msg::Leave { frac: 0.3 }));
         assert!(e.approach.is_none());
+    }
+
+    #[test]
+    fn switch_hotkey_goes_there_and_back() {
+        let mut cfg = Config::load();
+        cfg.enabled = true;
+        cfg.switch_on = true;
+        cfg.switch_mods = 3;
+        cfg.switch_key = 0x4F;
+        let mut e = Engine::new(cfg);
+        let mut b = Fake { cur: (500, 400), captured: false, window: None };
+        e.on_net(&mut b, NetEvent::Peers(vec![peer(2, Edge::Right)]));
+        e.hotkey_switch(&mut b);
+        assert_eq!(e.mode(), Mode::Sending, "raccourci : on part");
+        assert_eq!(e.target(), Some(2));
+        // Pendant le pilotage, Ctrl+Alt+→ ramène ici (et n'est pas envoyé).
+        assert!(e.on_captured_key(&mut b, 0xE0, true));
+        assert!(e.on_captured_key(&mut b, 0xE2, true));
+        assert!(e.on_captured_key(&mut b, 0x4F, true));
+        e.on_tick(&mut b);
+        assert_eq!(e.mode(), Mode::Idle, "raccourci : retour");
+    }
+
+    #[test]
+    fn shaking_the_mouse_shows_where_it_is() {
+        let mut cfg = Config::load();
+        cfg.locate_mouse = true;
+        let mut e = Engine::new(cfg);
+        let mut b = Fake { cur: (500, 400), captured: false, window: None };
+        // Petits mouvements ou un seul aller-retour : rien.
+        for dx in [5, -5, 5, -5, 40, -40] {
+            e.on_local_motion(&mut b, dx, 0);
+        }
+        assert!(e.anim.is_none());
+        // Plusieurs allers-retours rapides : l'anneau apparaît.
+        for dx in [40, -40, 40, -40] {
+            e.on_local_motion(&mut b, dx, 0);
+        }
+        assert!(e.anim.is_some(), "secousse : anneau");
     }
 }

@@ -461,6 +461,8 @@ pub struct Mac {
     cap_ctx: CGContextRef,
     /// Touche panique à surveiller sur le clavier du Mac pendant qu'il est piloté.
     watch_panic: Option<(u8, u16)>,
+    /// Raccourci « changer d'ordinateur » (hors pilotage).
+    watch_switch: Option<(u8, u16)>,
     /// Compteur du presse-papier "glisser" au dernier clic gauche (pour savoir si un glisser a commencé).
     drag_mark: isize,
     /// Plein écran au premier plan : (heure du test, résultat), pour ne pas le refaire à chaque mouvement.
@@ -735,6 +737,11 @@ pub fn screen_locked() -> Option<bool> {
 pub fn idle_secs() -> f64 {
     // État du matériel (HID), tous types d'évènements.
     unsafe { CGEventSourceSecondsSinceLastEventType(1, u32::MAX) }
+}
+
+/// Rallume l'écran (sans déverrouiller).
+pub fn wake_screen() {
+    let _ = std::process::Command::new("caffeinate").args(["-u", "-t", "2"]).spawn();
 }
 
 pub fn lock_screen() {
@@ -1613,7 +1620,8 @@ impl Backend for Mac {
             }
             return;
         };
-        let (w, h) = overlay::size(edge);
+        let (w, h) = overlay::size_for(fx, edge);
+        let locate = matches!(fx, Fx::Locate(_));
         // Rendu en pixels réels (×2 sur Retina) pour une image nette.
         let sc: f64 = unsafe {
             let screen: *mut AnyObject = msg_send![class!(NSScreen), mainScreen];
@@ -1640,12 +1648,13 @@ impl Backend for Mac {
         }
         let m = display_for(at);
         let (x, y) = match edge {
+            _ if locate => (at.0 - w / 2, at.1 - h / 2),
             Edge::Right => (m.r - w, (at.1 - h / 2).clamp(m.t, m.b - h)),
             Edge::Left => (m.l, (at.1 - h / 2).clamp(m.t, m.b - h)),
             Edge::Bottom => ((at.0 - w / 2).clamp(m.l, m.r - w), m.b - h),
             Edge::Top => ((at.0 - w / 2).clamp(m.l, m.r - w), m.t),
         };
-        let captured = unsafe { self.capture_below(x, y, w, h, pw, ph) };
+        let captured = !locate && unsafe { self.capture_below(x, y, w, h, pw, ph) };
         let t = unsafe { CFAbsoluteTimeGetCurrent() } % 100_000.0;
         let s0 = if edge.is_vertical() { at.1 - (y + h / 2) } else { at.0 - (x + w / 2) };
         overlay::render(
@@ -1676,6 +1685,10 @@ impl Backend for Mac {
                 self.visible = true;
             }
         }
+    }
+
+    fn set_switch_hotkey(&mut self, on: bool, mods: u8, hid: u16) {
+        self.watch_switch = on.then_some((mods, hid));
     }
 
     fn set_panic_hotkey(&mut self, on: bool, mods: u8, hid: u16) {
@@ -1746,13 +1759,21 @@ unsafe fn handle_event(rt: &mut Rt, ty: u32, ev: CGEventRef) -> bool {
         }
         KEYDOWN if !capturing => {
             let f = CGEventGetFlags(ev);
+            let pressed = (f & M_CTRL != 0) as u8
+                | ((f & M_ALT != 0) as u8) << 1
+                | ((f & M_SHIFT != 0) as u8) << 2
+                | ((f & M_CMD != 0) as u8) << 3;
+            let hid = keymap::hid_from_mac(field(F_KEYCODE) as u16);
             if let Some((mods, key)) = rt.backend.watch_panic {
-                let pressed = (f & M_CTRL != 0) as u8
-                    | ((f & M_ALT != 0) as u8) << 1
-                    | ((f & M_SHIFT != 0) as u8) << 2
-                    | ((f & M_CMD != 0) as u8) << 3;
-                if keymap::hid_from_mac(field(F_KEYCODE) as u16) == Some(key) && pressed == mods {
+                if hid == Some(key) && pressed == mods {
                     rt.engine.local_panic(&mut rt.backend);
+                    return true;
+                }
+            }
+            if let Some((mods, key)) = rt.backend.watch_switch {
+                if hid == Some(key) && pressed == mods {
+                    rt.engine.hotkey_switch(&mut rt.backend);
+                    rt.after();
                     return true;
                 }
             }
@@ -1978,6 +1999,7 @@ pub fn main() {
             cap: Vec::new(),
             cap_ctx: null_mut(),
             watch_panic: None,
+            watch_switch: None,
             drag_mark: 0,
             fullscreen_cache: Cell::new((0.0, false)),
             awake: 0,

@@ -756,6 +756,7 @@ extern "system" {
 
 const WM_WTSSESSION_CHANGE: u32 = 0x02B1;
 const WTS_SESSION_LOCK: usize = 7;
+const WTS_SESSION_UNLOCK: usize = 8;
 const PBT_APMSUSPEND: usize = 4;
 
 /// Sur Windows, le verrouillage arrive par message (WM_WTSSESSION_CHANGE) : pas de sondage.
@@ -771,6 +772,16 @@ pub fn idle_secs() -> f64 {
             return 0.0;
         }
         windows_sys::Win32::System::SystemInformation::GetTickCount().wrapping_sub(li.dwTime) as f64 / 1000.0
+    }
+}
+
+/// Rallume l'écran (sans déverrouiller) : un mouvement de souris nul suffit.
+pub fn wake_screen() {
+    unsafe {
+        let mut i: INPUT = zeroed();
+        i.r#type = INPUT_MOUSE;
+        i.Anonymous.mi = MOUSEINPUT { dx: 0, dy: 0, mouseData: 0, dwFlags: MOUSEEVENTF_MOVE, time: 0, dwExtraInfo: 0 };
+        SendInput(1, &i, size_of::<INPUT>() as i32);
     }
 }
 
@@ -1225,6 +1236,34 @@ pub fn launch_app(name: &str) -> bool {
             true
         }
         None => false,
+    }
+}
+
+/// Raccourci global (RegisterHotKey) : id 1 touche panique, id 2 changer d'ordinateur.
+fn register_hotkey(hwnd: HWND, id: i32, on: bool, mods: u8, hid: u16, what: &str) {
+    unsafe {
+        UnregisterHotKey(hwnd, id);
+        if !on {
+            return;
+        }
+        let Some(scan) = keymap::win_from_hid(hid) else { return };
+        let vk = MapVirtualKeyW(scan as u32, MAPVK_VSC_TO_VK_EX);
+        let mut m = MOD_NOREPEAT;
+        if mods & 1 != 0 {
+            m |= MOD_CONTROL;
+        }
+        if mods & 2 != 0 {
+            m |= MOD_ALT;
+        }
+        if mods & 4 != 0 {
+            m |= MOD_SHIFT;
+        }
+        if mods & 8 != 0 {
+            m |= MOD_WIN;
+        }
+        if RegisterHotKey(hwnd, id, m, vk) == 0 {
+            config::log(&format!("{what} indisponible (déjà pris par une autre appli)"));
+        }
     }
 }
 
@@ -1908,10 +1947,12 @@ impl Backend for Win {
             }
             return;
         };
-        let (w, h) = overlay::size(edge);
+        let (w, h) = overlay::size_for(fx, edge);
+        let locate = matches!(fx, Fx::Locate(_));
         self.ensure_surface(w, h);
         let m = monitor_rect(at);
         let (x, y) = match edge {
+            _ if locate => (at.0 - w / 2, at.1 - h / 2),
             Edge::Right => (m.right - w, (at.1 - h / 2).clamp(m.top, m.bottom - h)),
             Edge::Left => (m.left, (at.1 - h / 2).clamp(m.top, m.bottom - h)),
             Edge::Bottom => ((at.0 - w / 2).clamp(m.left, m.right - w), m.bottom - h),
@@ -1934,7 +1975,7 @@ impl Backend for Win {
         let s0 = if edge.is_vertical() { at.1 - (y + h / 2) } else { at.0 - (x + w / 2) };
         overlay::render(
             buf,
-            &overlay::Frame { w, h, edge, fx, t: (t.as_millis() % 100_000) as f32 / 1000.0, s0: s0 as f32, scale: 1.0, src: Some(src) },
+            &overlay::Frame { w, h, edge, fx, t: (t.as_millis() % 100_000) as f32 / 1000.0, s0: s0 as f32, scale: 1.0, src: (!locate).then_some(src) },
         );
         unsafe {
             let dst = POINT { x, y };
@@ -1954,31 +1995,12 @@ impl Backend for Win {
         }
     }
 
+    fn set_switch_hotkey(&mut self, on: bool, mods: u8, hid: u16) {
+        register_hotkey(self.overlay, 2, on, mods, hid, "raccourci pour changer d'ordinateur");
+    }
+
     fn set_panic_hotkey(&mut self, on: bool, mods: u8, hid: u16) {
-        unsafe {
-            UnregisterHotKey(self.overlay, 1);
-            if !on {
-                return;
-            }
-            let Some(scan) = keymap::win_from_hid(hid) else { return };
-            let vk = MapVirtualKeyW(scan as u32, MAPVK_VSC_TO_VK_EX);
-            let mut m = MOD_NOREPEAT;
-            if mods & 1 != 0 {
-                m |= MOD_CONTROL;
-            }
-            if mods & 2 != 0 {
-                m |= MOD_ALT;
-            }
-            if mods & 4 != 0 {
-                m |= MOD_SHIFT;
-            }
-            if mods & 8 != 0 {
-                m |= MOD_WIN;
-            }
-            if RegisterHotKey(self.overlay, 1, m, vk) == 0 {
-                config::log("touche panique locale indisponible (déjà prise par une autre appli)");
-            }
-        }
+        register_hotkey(self.overlay, 1, on, mods, hid, "touche panique locale");
     }
 
     fn set_ticking(&mut self, on: bool) {
@@ -2104,6 +2126,8 @@ unsafe extern "system" fn main_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
         WM_WTSSESSION_CHANGE => {
             if wp == WTS_SESSION_LOCK {
                 with_rt(|rt| rt.on_local_lock());
+            } else if wp == WTS_SESSION_UNLOCK {
+                with_rt(|rt| rt.on_local_unlock());
             }
             0
         }
@@ -2115,7 +2139,11 @@ unsafe extern "system" fn main_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
         }
         WM_HOTKEY => {
             with_rt(|rt| {
-                rt.engine.local_panic(&mut rt.backend);
+                if wp == 2 {
+                    rt.engine.hotkey_switch(&mut rt.backend);
+                } else {
+                    rt.engine.local_panic(&mut rt.backend);
+                }
                 rt.after();
             });
             0

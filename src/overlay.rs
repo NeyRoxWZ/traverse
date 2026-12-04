@@ -26,6 +26,29 @@ pub enum Fx {
     Pop(f32),
     /// Le curseur arrive par ce bord. k = avancement [0, 1].
     Enter(f32),
+    /// « Où est ma souris ? » : anneau qui se resserre sur le curseur. k = avancement [0, 1].
+    Locate(f32),
+}
+
+/// Taille de l'overlay pour cet effet (carré centré sur le curseur pour Locate).
+pub fn size_for(fx: Fx, edge: Edge) -> (i32, i32) {
+    match fx {
+        Fx::Locate(_) => (LOCATE, LOCATE),
+        _ => size(edge),
+    }
+}
+
+pub const LOCATE: i32 = 240;
+
+/// Anneau lumineux centré, qui rétrécit et s'efface.
+fn locate(f: &Frame, x: f32, y: f32, k: f32) -> u32 {
+    let (cx, cy) = (f.w as f32 / 2.0, f.h as f32 / 2.0);
+    let dist = ((x - cx).powi(2) + (y - cy).powi(2)).sqrt() / f.scale;
+    let r = 110.0 - 90.0 * k;
+    let ring = (-((dist - r) / 7.0).powi(2)).exp();
+    let halo = (1.0 - dist / r).max(0.0) * 0.18;
+    let fade = if k < 0.15 { k / 0.15 } else { 1.0 - (k - 0.15) / 0.85 };
+    pack((ring + halo).min(1.0) * fade.clamp(0.0, 1.0), mix(BLUE, WHITE, 0.5))
 }
 
 /// Paramètres d'une image.
@@ -95,6 +118,14 @@ fn pack(a: f32, (r, g, b): (f32, f32, f32)) -> u32 {
 }
 
 pub fn render(buf: &mut [u32], f: &Frame) {
+    if let Fx::Locate(k) = f.fx {
+        for y in 0..f.h {
+            for x in 0..f.w {
+                buf[(y * f.w + x) as usize] = locate(f, x as f32, y as f32, k);
+            }
+        }
+        return;
+    }
     for y in 0..f.h {
         for x in 0..f.w {
             let (d, s) = to_local(f.edge, f.w, f.h, x as f32, y as f32);
@@ -137,6 +168,7 @@ fn warp(src: &[u32], f: &Frame, d: f32, s: f32) -> u32 {
             let rr = r + amp * (r * 0.07 - k * 20.0).sin() * (-r / 110.0).exp();
             (rr, 1.0, 0.0)
         }
+        Fx::Locate(_) => return 0, // dessiné à part (render)
         Fx::Enter(k) => {
             // Bombement : l'image est poussée vers l'intérieur puis reprend sa place.
             let big_r = 240.0;
@@ -182,6 +214,7 @@ fn glow(fx: Fx, d: f32, s: f32, t: f32) -> u32 {
             let flash = if d < 4.0 { (1.0 - k) * (1.0 - s.abs() / 220.0).max(0.0) } else { 0.0 };
             (ring.max(flash), mix(WHITE, BLUE, k))
         }
+        Fx::Locate(_) => return 0, // dessiné à part (render)
         Fx::Enter(k) => {
             let (rd, rs) = (5.0 + 70.0 * (1.0 - k), 20.0 + 160.0 * (1.0 - k));
             let v = 1.0 - (d / rd).powi(2) - (s / rs).powi(2);

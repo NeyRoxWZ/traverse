@@ -6,6 +6,12 @@ use crate::config;
 
 /// (version où c'est arrivé, titre, texte, page des réglages : "" = aucune).
 const ITEMS: &[(u16, &str, &str, &str)] = &[
+    (620, "Raccourci pour changer d'ordinateur", "Une combinaison de touches au choix : une fois tu passes sur l'autre ordinateur, encore une fois tu reviens.", "passage"),
+    (620, "Presse-papier épinglé", "Menu de l'icône › Historique › Épingler la dernière copie : tes textes favoris, sur tous tes ordinateurs.", ""),
+    (620, "Où est ma souris ?", "Secoue la souris : un cercle montre où elle est.", "passage"),
+    (620, "Tout l'état dans le menu de l'icône", "Batteries, son, minuteur et transferts de tous tes ordinateurs, d'un coup d'œil.", ""),
+    (620, "Temps passé sur chaque ordinateur", "Aujourd'hui et sur 7 jours, dans À propos.", "about"),
+    (620, "Déverrouiller rallume les autres écrans", "Avec « verrouiller ensemble », déverrouiller un ordinateur rallume l'écran des autres.", "general"),
     (618, "Page Nouveautés", "Après une mise à jour, voici ce qui a changé, avec un raccourci vers chaque réglage.", ""),
     (618, "Première configuration plus complète", "Une dernière étape rapide : le son, le micro, ton adresse pour ;mail, le dossier partagé.", ""),
     (617, "Fenêtres de navigateur plus fiables", "Tire une fenêtre de navigateur contre le bord : sa page s'ouvre sur l'autre ordinateur.", "passage"),
