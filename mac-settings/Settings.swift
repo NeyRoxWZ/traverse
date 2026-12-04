@@ -103,6 +103,16 @@ final class Model: ObservableObject {
         if !list.isEmpty { page = .news }
     }
 
+    /// Réglage à montrer (surligné un instant après « Régler »).
+    @Published var focus: String?
+
+    func goTo(_ target: Page, _ key: String?) {
+        page = target
+        guard let key else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { self.focus = key }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { if self.focus == key { self.focus = nil } }
+    }
+
     func dismissNews() {
         try? FileManager.default.removeItem(at: newsURL)
         news = []
@@ -1147,6 +1157,7 @@ struct ContentView: View {
     }
 
     func detail(_ p: Page) -> some View {
+        ScrollViewReader { proxy in
         Form {
             ForEach(Array(m.outdated.enumerated()), id: \.offset) { _, o in
                 Section {
@@ -1185,6 +1196,11 @@ struct ContentView: View {
         .formStyle(.grouped)
         // Champs avec un cadre visible : on voit tout de suite où écrire.
         .textFieldStyle(.roundedBorder)
+        // « Régler » dans les nouveautés : on descend jusqu'au réglage.
+        .onChange(of: m.focus) { key in
+            if let key { withAnimation(.easeInOut(duration: 0.35)) { proxy.scrollTo(key, anchor: .center) } }
+        }
+        }
     }
 
     var general: some View {
@@ -1249,6 +1265,7 @@ struct ContentView: View {
                     Text(T("Verrouillage et veille synchronisés"))
                     Text(T("Verrouiller ou mettre en veille un ordinateur fait pareil sur l'autre."))
                 }
+                .anchor("lock_sync", m)
                 Toggle(isOn: Binding(get: { m.dropFiles }, set: { m.dropFiles = $0; m.save(T("Réglage enregistré")) })) {
                     Text(T("Glisser des fichiers"))
                     Text(T("Un fichier glissé contre le bord arrive dans Téléchargements sur l'autre ordinateur."))
@@ -1268,7 +1285,7 @@ struct ContentView: View {
                     Text(T("Cet ordinateur ne se met plus en veille et l'écran ne s'éteint plus tout seul."))
                 }
                 Stepper(value: Binding(get: { m.pomoWork }, set: { m.pomoWork = $0; m.save(T("Réglage enregistré")) }), in: 5...180, step: 5) {
-                    Text(T("Pomodoro") + " · " + T("Concentration (minutes)") + " : \(m.pomoWork)")
+                    Text(T("Pomodoro") + " · " + T("Concentration (minutes)") + " : \(m.pomoWork)").anchor("pomo", m)
                     Text(T("Lance-le depuis le menu de l'icône. Le temps restant s'affiche en direct."))
                 }
                 Stepper(value: Binding(get: { m.pomoBreak }, set: { m.pomoBreak = $0; m.save(T("Réglage enregistré")) }), in: 1...60) {
@@ -1310,26 +1327,40 @@ struct ContentView: View {
                     Text(T("Mode jeu automatique"))
                     Text(T("Jeu ou vidéo en plein écran : presse-papier partagé et bulles en pause."))
                 }
-                HStack {
-                    Toggle(isOn: Binding(get: { m.phoneApp }, set: { m.phoneApp = $0; m.save(T("Réglage enregistré")) })) {
-                        Text(T("Appli du téléphone"))
-                        Text(T("Une page sur l'écran d'accueil du téléphone : envoie photos, fichiers et texte à cet ordinateur."))
+                .anchor("game_mode", m)
+                LabeledContent {
+                    HStack(spacing: 12) {
+                        Button(T("QR code")) { _ = control("phone-app-qr") }
+                        Toggle("", isOn: Binding(get: { m.phoneApp }, set: { m.phoneApp = $0; m.save(T("Réglage enregistré")) }))
+                            .labelsHidden().toggleStyle(.switch)
                     }
-                    Button(T("QR code")) { _ = control("phone-app-qr") }
+                } label: {
+                    Text(T("Appli du téléphone"))
+                    Text(T("Une page sur l'écran d'accueil du téléphone : envoie photos, fichiers et texte à cet ordinateur."))
                 }
-                HStack {
-                    Toggle(isOn: Binding(get: { m.sharedFolder }, set: { m.sharedFolder = $0; m.save(T("Réglage enregistré")) })) {
-                        Text(T("Dossier partagé"))
-                        Text(T("Ce que tu ranges dans « Traverse partagé » (ton dossier personnel) est copié sur tes autres ordinateurs."))
+                .anchor("phone_app", m)
+                LabeledContent {
+                    HStack(spacing: 12) {
+                        Button(T("Ouvrir")) {
+                            let home = FileManager.default.homeDirectoryForCurrentUser
+                            let names = ["Traverse partagé", "Traverse Shared", "Traverse compartido", "Traverse geteilt", "Traverse compartilhado", "Traverse condiviso"]
+                            let dir = names.map { home.appendingPathComponent($0) }.first { FileManager.default.fileExists(atPath: $0.path) }
+                            NSWorkspace.shared.open(dir ?? home)
+                        }
+                        Toggle("", isOn: Binding(get: { m.sharedFolder }, set: { m.sharedFolder = $0; m.save(T("Réglage enregistré")) }))
+                            .labelsHidden().toggleStyle(.switch)
                     }
-                    Button(T("Ouvrir")) {
-                        let home = FileManager.default.homeDirectoryForCurrentUser
-                        let names = ["Traverse partagé", "Traverse Shared", "Traverse compartido", "Traverse geteilt", "Traverse compartilhado", "Traverse condiviso"]
-                        let dir = names.map { home.appendingPathComponent($0) }.first { FileManager.default.fileExists(atPath: $0.path) }
-                        NSWorkspace.shared.open(dir ?? home)
-                    }
+                } label: {
+                    Text(T("Dossier partagé"))
+                    Text(T("Ce que tu ranges dans « Traverse partagé » (ton dossier personnel) est copié sur tes autres ordinateurs."))
                 }
+                .anchor("shared_folder", m)
                 if m.dropFiles {
+                    Toggle(isOn: Binding(get: { m.dropHere }, set: { m.dropHere = $0; m.save(T("Réglage enregistré")) })) {
+                        Text(T("Déposer là où je lâche"))
+                        Text(T("Dans la fenêtre de l'Explorateur ou du Finder, ou sur le bureau, sous la souris. Sinon : le dossier ci-dessous."))
+                    }
+                    .anchor("drop_here", m)
                     VStack(alignment: .leading, spacing: 8) {
                         Text(T("Dossier des fichiers reçus"))
                         Text(m.dropDirShown).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
@@ -1501,8 +1532,9 @@ struct ContentView: View {
             Section {
                 ForEach(Array(m.news.enumerated()), id: \.offset) { _, n in
                     LabeledContent {
-                        if let target = Page.allCases.first(where: { pageKey($0) == n.page }) {
-                            Button(T("Régler")) { m.page = target }
+                        let parts = n.page.split(separator: "#", maxSplits: 1).map(String.init)
+                        if let target = Page.allCases.first(where: { pageKey($0) == (parts.first ?? "") }) {
+                            Button(T("Régler")) { m.goTo(target, parts.count > 1 ? parts[1] : nil) }
                         }
                     } label: {
                         Text(n.title)
@@ -1598,6 +1630,7 @@ struct ContentView: View {
                     Text(T("Sortie du son des autres"))
                     Text(T("Casque ou haut-parleurs où arrive le son des autres ordinateurs."))
                 }
+                .anchor("sound_out", m)
                 Picker(selection: Binding(get: { m.micDev }, set: { m.micDev = $0; m.save(T("Réglage enregistré")) })) {
                     Text(T("Celui du système")).tag("")
                     ForEach(m.inDevs, id: \.self) { Text($0).tag($0) }
@@ -1664,6 +1697,7 @@ struct ContentView: View {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(T("Alignement : tire les poignées pour choisir la partie du bord qui mène à cet ordinateur."))
                             .font(.caption).foregroundStyle(.secondary)
+                            .anchor("span", m)
                         SpanEditor(edge: p.edge, span: m.span(p.code),
                                    change: { m.spanDrafts[p.code] = $0 },
                                    done: { m.setSpan(p.code, $0) })
@@ -1732,10 +1766,12 @@ struct ContentView: View {
                     Text(T("Raccourci pour changer d'ordinateur"))
                     Text(m.recordingSwitch ? T("Appuie sur la nouvelle combinaison… (Échap seul pour annuler)") : T("Une fois : tu passes sur l'autre ordinateur. Encore : tu reviens."))
                 }
+                .anchor("switch", m)
                 Toggle(isOn: Binding(get: { m.locateMouse }, set: { m.locateMouse = $0; m.save(T("Réglage enregistré")) })) {
                     Text(T("Où est ma souris ?"))
                     Text(T("Secoue la souris : un cercle montre où elle est."))
                 }
+                .anchor("locate_mouse", m)
                 LabeledContent {
                     EmptyView()
                 } label: {
@@ -1748,6 +1784,7 @@ struct ContentView: View {
                     Text(T("Raccourcis traduits"))
                     Text(T("Avec le clavier d'un PC sur un Mac (ou l'inverse), les raccourcis font la même chose."))
                 }
+                .anchor("shortcuts", m)
                 if m.shortcuts {
                     DisclosureGroup(T("Raccourcis convertis")) {
                         ForEach(shortcutList, id: \.0) { s in
@@ -1823,6 +1860,7 @@ struct ContentView: View {
         if !m.usageText.isEmpty {
             Section {
                 LabeledContent(T("Temps passé sur chaque ordinateur")) { EmptyView() }
+                    .anchor("usage", m)
                 Text(m.usageText).foregroundStyle(.secondary)
             }
         }
@@ -1839,6 +1877,7 @@ struct ContentView: View {
                 Text(T("Profils"))
                 Text(T("Enregistre tes réglages actuels sous un nom, puis reviens-y d'un clic."))
             }
+            .anchor("profiles", m)
             ForEach(m.profiles, id: \.self) { name in
                 LabeledContent {
                     HStack {
@@ -1991,6 +2030,19 @@ struct QRView: View {
         .padding(28)
         .frame(width: 360)
         .navigationTitle(T("Envoyer au téléphone"))
+    }
+}
+
+// MARK: - Repère d'un réglage (« Régler » dans les nouveautés)
+
+extension View {
+    /// Identifiant pour descendre jusqu'à ce réglage, et surlignage quand on y est mené.
+    func anchor(_ key: String, _ m: Model) -> some View {
+        self.id(key)
+            .background(RoundedRectangle(cornerRadius: 8)
+                .fill(Color.accentColor.opacity(m.focus == key ? 0.22 : 0))
+                .padding(-6)
+                .animation(.easeInOut(duration: 0.4), value: m.focus))
     }
 }
 

@@ -240,6 +240,31 @@ fn separator(ui: &mut Ui, p: &Pal) {
     ui.painter().hline(r.left()..=r.right() + 14.0, r.top(), Stroke::new(1.0, p.sep));
 }
 
+/// Réglage à montrer après « Régler » dans les nouveautés : (repère, depuis quand, déjà défilé).
+static FOCUS: Mutex<Option<(String, Instant, bool)>> = Mutex::new(None);
+
+/// Repère d'un réglage : si on y est mené, on descend jusqu'à lui et on le surligne un instant.
+fn mark(ui: &mut Ui, p: &Pal, key: &str) {
+    let mut f = FOCUS.lock().unwrap();
+    let Some((k, t, scrolled)) = f.as_mut() else { return };
+    if k != key {
+        return;
+    }
+    let age = t.elapsed().as_secs_f32();
+    if age > 3.0 {
+        *f = None;
+        return;
+    }
+    if !*scrolled {
+        ui.scroll_to_cursor(Some(egui::Align::Center));
+        *scrolled = true;
+    }
+    let alpha = (1.0 - (age - 2.0).max(0.0)).clamp(0.0, 1.0) * 0.22;
+    let top = ui.cursor().min;
+    ui.painter().rect_filled(Rect::from_min_size(top - Vec2::new(8.0, 0.0), Vec2::new(ui.available_width() + 16.0, 52.0)), 10.0, p.accent.gamma_multiply(alpha));
+    ui.ctx().request_repaint();
+}
+
 fn row(ui: &mut Ui, p: &Pal, label: &str, sub: Option<&str>, right: impl FnOnce(&mut Ui)) {
     row_colored(ui, p, label, sub, p.sub, right);
 }
@@ -778,6 +803,7 @@ impl Settings {
             }
             separator(ui, p);
             let mut flip_lock = false;
+            mark(ui, p, "lock_sync");
             row(ui, p, tr("Verrouillage et veille synchronisés"), Some(tr("Verrouiller ou mettre en veille un ordinateur fait pareil sur l'autre.")), |ui| {
                 flip_lock = toggle(ui, p, self.cfg.lock_sync)
             });
@@ -833,6 +859,7 @@ impl Settings {
             }
             separator(ui, p);
             let mut flip_game = false;
+            mark(ui, p, "game_mode");
             row(ui, p, tr("Mode jeu automatique"), Some(tr("Jeu ou vidéo en plein écran : presse-papier partagé et bulles en pause.")), |ui| {
                 flip_game = toggle(ui, p, self.cfg.game_mode)
             });
@@ -842,6 +869,7 @@ impl Settings {
             }
             separator(ui, p);
             let (mut flip_phone, mut qr_phone) = (false, false);
+            mark(ui, p, "phone_app");
             row(ui, p, tr("Appli du téléphone"), Some(tr("Une page sur l'écran d'accueil du téléphone : envoie photos, fichiers et texte à cet ordinateur.")), |ui| {
                 flip_phone = toggle(ui, p, self.cfg.phone_app);
                 ui.add_space(6.0);
@@ -856,6 +884,7 @@ impl Settings {
             }
             separator(ui, p);
             let (mut flip_shared, mut open_shared) = (false, false);
+            mark(ui, p, "shared_folder");
             row(ui, p, tr("Dossier partagé"), Some(tr("Ce que tu ranges dans « Traverse partagé » (ton dossier personnel) est copié sur tes autres ordinateurs.")), |ui| {
                 flip_shared = toggle(ui, p, self.cfg.shared_folder);
                 ui.add_space(6.0);
@@ -871,6 +900,7 @@ impl Settings {
             if self.cfg.drop_files {
                 separator(ui, p);
                 let mut flip_here = false;
+                mark(ui, p, "drop_here");
                 row(ui, p, tr("Déposer là où je lâche"), Some(tr("Dans la fenêtre de l'Explorateur ou du Finder, ou sur le bureau, sous la souris. Sinon : le dossier ci-dessous.")), |ui| {
                     flip_here = toggle(ui, p, self.cfg.drop_here)
                 });
@@ -941,6 +971,7 @@ impl Settings {
     /// Profils : enregistrer les réglages actuels sous un nom, appliquer, supprimer.
     fn profiles_rows(&mut self, ui: &mut Ui, p: &Pal) {
         let mut save = false;
+        mark(ui, p, "profiles");
         row(ui, p, tr("Profils"), Some(tr("Enregistre tes réglages actuels sous un nom, puis reviens-y d'un clic.")), |ui| {
             save = button(ui, p, tr("Enregistrer"), false).clicked();
             ui.add_space(6.0);
@@ -992,6 +1023,7 @@ impl Settings {
             tr("Une fois : tu passes sur l'autre ordinateur. Encore : tu reviens.").to_string()
         };
         let (mut flip, mut clicked) = (false, false);
+        mark(ui, p, "switch");
         row_colored(ui, p, tr("Raccourci pour changer d'ordinateur"), Some(&sub), if recording { p.accent } else { p.sub }, |ui| {
             flip = toggle(ui, p, self.cfg.switch_on);
             ui.add_space(6.0);
@@ -1217,7 +1249,11 @@ impl Settings {
                     self.page = Page::General;
                 }
                 if let Some(pg) = go {
-                    self.page = match pg.as_str() {
+                    let (pg, key) = pg.split_once('#').map_or((pg.as_str(), None), |(a, b)| (a, Some(b)));
+                    if let Some(key) = key {
+                        *FOCUS.lock().unwrap() = Some((key.to_string(), Instant::now(), false));
+                    }
+                    self.page = match pg {
                         "devices" => Page::Devices,
                         "passage" => Page::Passage,
                         "snippets" => Page::Snippets,
@@ -1307,6 +1343,7 @@ impl Settings {
                 self.sharing_card(ui, p, &st, false);
                 // Pomodoro : durées et son de fin.
                 card(ui, p, |ui| {
+                    mark(ui, p, "pomo");
                     card_header(ui, p, tr("Pomodoro"), tr("Lance-le depuis le menu de l'icône. Le temps restant s'affiche en direct."));
                     let mut changed = false;
                     let chosen = {
@@ -1564,6 +1601,7 @@ impl Settings {
                         let n = crate::proto::normalize_code(code);
                         if let (Some(e), Some(i)) = (Edge::parse(edge), self.cfg.peers.iter().position(|c| crate::proto::normalize_code(&c.code) == n)) {
                             ui.add_space(4.0);
+                            mark(ui, p, "span");
                             ui.label(RichText::new(tr("Alignement : tire les poignées pour choisir la partie du bord qui mène à cet ordinateur.")).color(p.sub).size(12.0));
                             if let Some(s) = span_editor(ui, p, e, self.cfg.peers[i].span, code) {
                                 self.cfg.peers[i].span = s;
@@ -1597,6 +1635,7 @@ impl Settings {
                     self.switch_row(ui, p);
                     separator(ui, p);
                     let mut flip_locate = false;
+                    mark(ui, p, "locate_mouse");
                     row(ui, p, tr("Où est ma souris ?"), Some(tr("Secoue la souris : un cercle montre où elle est.")), |ui| {
                         flip_locate = toggle(ui, p, self.cfg.locate_mouse)
                     });
@@ -1609,6 +1648,7 @@ impl Settings {
                 });
                 card(ui, p, |ui| {
                     let mut flip = false;
+                    mark(ui, p, "shortcuts");
                     row(ui, p, tr("Raccourcis traduits"), Some(tr("Avec le clavier d'un PC sur un Mac (ou l'inverse), les raccourcis font la même chose.")), |ui| {
                         flip = toggle(ui, p, self.cfg.translate_shortcuts)
                     });
@@ -1764,6 +1804,9 @@ impl Settings {
                         (tr("Sortie du son des autres"), tr("Casque ou haut-parleurs où arrive le son des autres ordinateurs."), &self.cfg.sound_out_dev, &st.out_devs, "outdev", 0),
                         (tr("Micro"), tr("Celui qui part vers l'ordinateur que tu pilotes."), &self.cfg.mic_dev, &st.in_devs, "indev", 1),
                     ] {
+                        if slot == 0 {
+                            mark(ui, p, "sound_out");
+                        }
                         row(ui, p, label, Some(sub), |ui| {
                             let full = if current.is_empty() { default.to_string() } else { current.clone() };
                             // Noms d'appareils souvent très longs : raccourcis pour ne pas déborder.
@@ -1879,6 +1922,7 @@ impl Settings {
                         separator(ui, p);
                     }
                     if !st.usage.is_empty() {
+                        mark(ui, p, "usage");
                         row(ui, p, tr("Temps passé sur chaque ordinateur"), Some(&st.usage), |_| {});
                         separator(ui, p);
                     }
