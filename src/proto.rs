@@ -169,6 +169,10 @@ pub enum Msg {
     Pins { ts: u64, text: String },
     /// Cet ordinateur vient d'être déverrouillé : rallumez vos écrans.
     Unlock,
+    /// Touche appuyée, avec le caractère qu'elle tape chez l'expéditeur. `text` : on veut ce
+    /// caractère (tapé tel quel si la disposition d'ici le place ailleurs) ; sinon c'est un
+    /// raccourci (Ctrl/Cmd + lettre), joué avec la touche qui porte cette lettre ici.
+    KeyChar { hid: u16, ch: char, text: bool },
 }
 
 impl Msg {
@@ -261,6 +265,12 @@ impl Msg {
             }
             Msg::PreviewStop => out.push(33),
             Msg::Unlock => out.push(35),
+            Msg::KeyChar { hid, ch, text } => {
+                out.push(36);
+                out.extend_from_slice(&hid.to_le_bytes());
+                out.extend_from_slice(&(ch as u32).to_le_bytes());
+                out.push(text as u8);
+            }
             Msg::FolderList(ref list) => {
                 out.push(29);
                 for (rel, size, mtime) in list {
@@ -357,6 +367,11 @@ impl Msg {
             34 => Msg::Pins { ts: u64::from_le_bytes(r.get(..8)?.try_into().ok()?), text: String::from_utf8(r.get(8..)?.to_vec()).ok()? },
             33 => Msg::PreviewStop,
             35 => Msg::Unlock,
+            36 => Msg::KeyChar {
+                hid: i16_at(0)? as u16,
+                ch: char::from_u32(u32::from_le_bytes(r.get(2..6)?.try_into().ok()?))?,
+                text: *r.get(6)? != 0,
+            },
             29 => {
                 let mut list = Vec::new();
                 let mut i = 0;
@@ -613,6 +628,8 @@ mod tests {
             Msg::Clipboard("copié → collé ✓".into()),
             Msg::Lock,
             Msg::Unlock,
+            Msg::KeyChar { hid: 0x27, ch: '@', text: true },
+            Msg::KeyChar { hid: 0x14, ch: 'a', text: false },
             Msg::Sleep,
             Msg::Enabled(false),
             Msg::Shared(0b1010),

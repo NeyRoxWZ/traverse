@@ -2,6 +2,12 @@
 
 All notable changes to Traverse. Versions follow [semantic versioning](https://semver.org).
 
+## 0.6.21 (experimental)
+- **The right characters, whatever the keyboard.** Keys used to be sent by position, so between a PC keyboard and a Mac keyboard `- _ @ # { } [ ] |` and AltGr/Option symbols came out wrong. Each key now carries the character it types on your keyboard; the other computer types that character when its own layout puts it elsewhere. Ctrl/Cmd + letter shortcuts use the letter, not the position.
+- **More shortcuts translated**: Ctrl+Tab stays Ctrl+Tab (it used to become Cmd+Tab or Win+Tab), Win+Tab ↔ Ctrl+↑, Ctrl+Win+← → ↔ Ctrl+← →, Win+L ↔ Ctrl+Cmd+Q, Win+↓ ↔ Cmd+M, Win+R → Spotlight, F5 → Cmd+R, Win+Print Screen → Cmd+Shift+3, Cmd+Shift+Z → Ctrl+Y, Ctrl+wheel → Cmd+= / -.
+- **Mac trackpad gestures on the PC** (experimental): pinch to zoom, swipe sideways with several fingers to switch desktops, swipe up to see all windows.
+- **QR code**: the phone window shows the time left, live.
+
 ## 0.6.20 (experimental)
 - **Shortcut to switch computer** (*Settings › Switching*, off by default): a key combination of your choice. Press once to go to the other computer, again to come back.
 - **Pinned clipboard**: icon menu › History › *Pin latest copy*. Pinned texts are in the *Pinned* submenu, the same on all your computers.

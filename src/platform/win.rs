@@ -1743,6 +1743,44 @@ impl Backend for Win {
         }
     }
 
+    fn typed_char(&self, hid: u16, shift: bool, alt: bool) -> Option<char> {
+        let scan = keymap::win_from_hid(hid)?;
+        unsafe {
+            let hkl = foreground_layout();
+            let vk = MapVirtualKeyExW(scan as u32, MAPVK_VSC_TO_VK_EX, hkl);
+            let mut state = [0u8; 256];
+            if shift {
+                state[0x10] = 0x80;
+            }
+            if alt {
+                // AltGr = Ctrl + Alt.
+                state[0x11] = 0x80;
+                state[0x12] = 0x80;
+            }
+            let mut buf = [0u16; 4];
+            // 0x4 : ne pas toucher à l'état des touches mortes. -1 = touche morte : None.
+            let n = ToUnicodeEx(vk, scan as u32, state.as_ptr(), buf.as_mut_ptr(), 4, 0x4, hkl);
+            if n == 1 {
+                char::from_u32(buf[0] as u32)
+            } else {
+                None
+            }
+        }
+    }
+
+    fn inject_text(&mut self, text: &str) {
+        let mut inputs = Vec::new();
+        for ch in text.encode_utf16() {
+            for up in [false, true] {
+                let mut i: INPUT = unsafe { zeroed() };
+                i.r#type = INPUT_KEYBOARD;
+                i.Anonymous.ki = KEYBDINPUT { wVk: 0, wScan: ch, dwFlags: KEYEVENTF_UNICODE | if up { KEYEVENTF_KEYUP } else { 0 }, time: 0, dwExtraInfo: 0 };
+                inputs.push(i);
+            }
+        }
+        Self::send_input(&inputs);
+    }
+
     fn hid_for_char(&self, c: char) -> Option<u16> {
         unsafe {
             let hkl = foreground_layout();

@@ -89,6 +89,13 @@ pub trait Backend {
     fn hid_for_char(&self, c: char) -> Option<u16> {
         crate::keymap::us_hid(c)
     }
+    /// Caractère exact tapé par cette touche avec Maj et/ou AltGr (Windows) / Option (Mac) sur
+    /// la disposition locale. None : touche morte, touche sans caractère, ou inconnu.
+    fn typed_char(&self, _hid: u16, _shift: bool, _alt: bool) -> Option<char> {
+        None
+    }
+    /// Tape ce texte tel quel (sans tenir compte des modificateurs).
+    fn inject_text(&mut self, _text: &str) {}
     /// Capture : souris/clavier n'agissent plus ici, curseur caché ; les évènements
     /// remontent via `Engine::on_captured_*`.
     fn set_capture(&mut self, on: bool);
@@ -158,6 +165,14 @@ pub struct Engine {
     /// Receiving : ce qu'on a enfoncé pour l'autre, à relâcher si la connexion tombe.
     held_keys: [bool; 256],
     held_buttons: [bool; 5],
+    /// Receiving : touches jouées en texte (leur relâchement est ignoré), et touches jouées
+    /// sur une autre position (lettre d'un raccourci) : position d'ici, 0 sinon.
+    text_keys: [bool; 256],
+    remap: [u16; 256],
+    /// Zoom en cours (pincement ou Ctrl + molette), en attente d'un cran entier.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pinch: f64,
+    wheel_zoom: i32,
     /// Modificateurs locaux enfoncés pendant le pilotage (pour la touche panique).
     mods: u8,
     panic: bool,
@@ -189,6 +204,18 @@ pub struct Engine {
     /// Tests : messages "envoyés".
     #[cfg(test)]
     outbox: std::cell::RefCell<Vec<Msg>>,
+}
+
+/// Geste du trackpad (Mac) à rejouer chez l'ordinateur piloté.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub enum Gesture {
+    /// Pincement : variation du zoom (+ agrandir).
+    Zoom(f64),
+    /// Glisser à plusieurs doigts de côté : bureau suivant (true) ou précédent.
+    Spaces(bool),
+    /// Glisser vers le haut : vue de toutes les fenêtres.
+    Overview,
 }
 
 /// Raccourci traduit en cours (touche du clavier → touches envoyées).
@@ -249,6 +276,10 @@ impl Engine {
             sent_buttons: [false; 5],
             held_keys: [false; 256],
             held_buttons: [false; 5],
+            text_keys: [false; 256],
+            remap: [0; 256],
+            pinch: 0.0,
+            wheel_zoom: 0,
             mods: 0,
             panic: false,
             go_home: false,
@@ -572,6 +603,16 @@ impl Engine {
         if self.mode != Mode::Sending {
             return false;
         }
+        // Ctrl + molette (souris ou pincement du pavé tactile) depuis Windows : zoom Cmd + = / - sur Mac.
+        if self.cfg.translate_shortcuts && Os::current() != Os::Mac && self.target_os() == Os::Mac && self.mods & !crate::shortcuts::SHIFT == crate::shortcuts::CTRL && dy != 0 {
+            self.wheel_zoom += dy;
+            while self.wheel_zoom.abs() >= 120 {
+                let zoom_in = self.wheel_zoom > 0;
+                self.wheel_zoom -= 120 * self.wheel_zoom.signum();
+                self.zoom_step(Os::Mac, zoom_in);
+            }
+            return true;
+        }
         self.send(Msg::Wheel { dx: clamp16(dx), dy: clamp16(dy) });
         true
     }
@@ -613,6 +654,12 @@ impl Engine {
             }
         }
         let wire = if other_os != Os::current() { keymap::swap_ctrl_cmd(hid) } else { hid };
+        if down && keymap::modifier_bit(hid) == 0 {
+            if let Some((ch, text)) = self.key_char(b, hid) {
+                self.send(Msg::KeyChar { hid: wire, ch, text });
+                return true;
+            }
+        }
         if keymap::modifier_bit(wire) != 0 {
             self.remote_mods.retain(|m| *m != wire);
             if down {
@@ -625,6 +672,135 @@ impl Engine {
 
     fn key(&self, hid: u16, down: bool) {
         self.send(Msg::Key { hid, down });
+    }
+
+    /// Caractère voulu par cette touche, pour que l'autre tape le bon même si sa disposition
+    /// le place ailleurs (AZERTY PC ≠ AZERTY Mac pour - _ @ # { } [ ] | …) :
+    /// (caractère, true) en frappe normale ou AltGr/Option ; (lettre, false) pour Ctrl/Cmd + lettre.
+    fn key_char(&self, b: &dyn Backend, hid: u16) -> Option<(char, bool)> {
+        use crate::shortcuts::{ALT, CTRL, GUI, SHIFT};
+        let rest = self.mods & !SHIFT;
+        let altgr = if Os::current() == Os::Mac { rest == ALT } else { rest == CTRL | ALT };
+        if rest == 0 || altgr {
+            let ch = b.typed_char(hid, self.mods & SHIFT != 0, altgr)?;
+            return (!ch.is_control()).then_some((ch, true));
+        }
+        if rest & (CTRL | GUI) != 0 {
+            return b.char_of(hid).filter(|c| c.is_alphabetic()).map(|c| (c, false));
+        }
+        None
+    }
+
+    /// Receiving : touche avec son caractère voulu (voir `key_char`).
+    fn on_key_char(&mut self, b: &mut dyn Backend, hid: u16, ch: char, text: bool) {
+        let i = (hid & 0xFF) as usize;
+        let held: Vec<u16> = (0xE0..=0xE7u16).filter(|m| self.held_keys[*m as usize]).collect();
+        let shift_only = held.iter().all(|m| *m == 0xE1 || *m == 0xE5);
+        let shift = !held.is_empty() && shift_only;
+        if text {
+            if shift_only && b.typed_char(hid, shift, false) == Some(ch) {
+                self.held_keys[i] = true;
+                b.inject_key(hid, true);
+                return;
+            }
+            // Ailleurs (ou introuvable) ici : on tape le caractère, modificateurs levés le temps de le taper.
+            for m in &held {
+                b.inject_key(*m, false);
+            }
+            b.inject_text(&ch.to_string());
+            for m in &held {
+                b.inject_key(*m, true);
+            }
+            self.text_keys[i] = true;
+            return;
+        }
+        let here = if b.char_of(hid) == Some(ch) { hid } else { b.hid_for_char(ch).unwrap_or(hid) };
+        if here != hid {
+            self.remap[i] = here;
+        }
+        self.held_keys[(here & 0xFF) as usize] = true;
+        b.inject_key(here, true);
+    }
+
+    fn target_os(&self) -> Os {
+        self.peers.iter().find(|p| Some(p.id) == self.target).map(|p| p.os).unwrap_or(Os::current())
+    }
+
+    /// Accord joué d'un coup chez l'autre (modificateurs du clavier levés le temps de l'accord).
+    /// `ch` : la touche est une lettre/un signe à chercher selon la disposition de l'autre.
+    fn tap_chord(&mut self, mods: &[u16], key: u16, ch: Option<char>) {
+        let held = self.remote_mods.clone();
+        for m in &held {
+            self.key(*m, false);
+        }
+        for m in mods {
+            self.key(*m, true);
+        }
+        match ch {
+            Some(c) => self.send(Msg::KeyChar { hid: key, ch: c, text: false }),
+            None => self.key(key, true),
+        }
+        self.key(key, false);
+        for m in mods.iter().rev() {
+            self.key(*m, false);
+        }
+        for m in &held {
+            self.key(*m, true);
+        }
+    }
+
+    /// Un cran de zoom chez l'autre : Cmd + = / - sur Mac, Ctrl + molette sur Windows.
+    fn zoom_step(&mut self, to: Os, zoom_in: bool) {
+        if to == Os::Mac {
+            let (c, us) = if zoom_in { ('=', 0x2E) } else { ('-', 0x2D) };
+            self.tap_chord(&[0xE3], us, Some(c));
+        } else {
+            let held = self.remote_mods.clone();
+            for m in &held {
+                self.key(*m, false);
+            }
+            self.key(0xE0, true);
+            self.send(Msg::Wheel { dx: 0, dy: if zoom_in { 120 } else { -120 } });
+            self.key(0xE0, false);
+            for m in &held {
+                self.key(*m, true);
+            }
+        }
+    }
+
+    /// Geste du trackpad capté pendant le pilotage, rejoué en équivalent chez l'autre.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub fn on_captured_gesture(&mut self, g: Gesture) -> bool {
+        if self.mode != Mode::Sending {
+            return false;
+        }
+        let to = self.target_os();
+        match g {
+            Gesture::Zoom(z) => {
+                self.pinch += z;
+                while self.pinch.abs() >= 0.12 {
+                    let zoom_in = self.pinch > 0.0;
+                    self.pinch -= 0.12f64.copysign(self.pinch);
+                    self.zoom_step(to, zoom_in);
+                }
+            }
+            Gesture::Spaces(next) => {
+                let arrow = if next { 0x4F } else { 0x50 };
+                if to == Os::Mac {
+                    self.tap_chord(&[0xE0], arrow, None);
+                } else {
+                    self.tap_chord(&[0xE0, 0xE3], arrow, None);
+                }
+            }
+            Gesture::Overview => {
+                if to == Os::Mac {
+                    self.tap_chord(&[0xE0], 0x52, None);
+                } else {
+                    self.tap_chord(&[0xE3], 0x2B, None);
+                }
+            }
+        }
+        true
     }
 
     /// Raccourci connu de l'autre système ? Renvoie Some(avalé) s'il a été traité ici.
@@ -982,6 +1158,8 @@ impl Engine {
     }
 
     fn release_all(&mut self, b: &mut dyn Backend) {
+        self.text_keys = [false; 256];
+        self.remap = [0; 256];
         for i in 0..256 {
             if std::mem::take(&mut self.held_keys[i]) {
                 b.inject_key(i as u16, false);
@@ -1115,9 +1293,19 @@ impl Engine {
             }
             Msg::Wheel { dx, dy } => b.inject_wheel(dx as i32, dy as i32),
             Msg::Key { hid, down } => {
+                let i = (hid & 0xFF) as usize;
+                if !down && std::mem::take(&mut self.text_keys[i]) {
+                    return;
+                }
+                let hid = match std::mem::take(&mut self.remap[i]) {
+                    0 => hid,
+                    h if !down => h,
+                    _ => hid,
+                };
                 self.held_keys[(hid & 0xFF) as usize] = down;
                 b.inject_key(hid, down);
             }
+            Msg::KeyChar { hid, ch, text } => self.on_key_char(b, hid, ch, text),
             // Traités par app::Runtime::on_net.
             Msg::Clipboard(_) | Msg::Lock | Msg::Sleep | Msg::Enabled(_) | Msg::OpenUrl(_) | Msg::Introduce { .. } | Msg::Shared(_) => {}
             Msg::Ping | Msg::Forget { .. } | Msg::AudioHello { .. } | Msg::Audio { .. } | Msg::Status(_) | Msg::Theme(_) | Msg::Note { .. } | Msg::Pomodoro { .. } | Msg::Shot | Msg::Apps(_) | Msg::Launch(_) | Msg::Snippets { .. } | Msg::FolderList(_) | Msg::FolderWant(_) | Msg::FolderDelete(_) | Msg::PreviewStart | Msg::PreviewStop | Msg::Pins { .. } | Msg::Unlock => {}
@@ -1167,13 +1355,76 @@ mod tests {
         fn inject_motion(&mut self, _: i32, _: i32) {}
         fn inject_button(&mut self, _: u8, _: bool) {}
         fn inject_wheel(&mut self, _: i32, _: i32) {}
-        fn inject_key(&mut self, _: u16, _: bool) {}
+        fn inject_key(&mut self, hid: u16, down: bool) {
+            INJECTED.with(|l| l.borrow_mut().push(format!("{}{hid:#x}", if down { "+" } else { "-" })));
+        }
+        fn typed_char(&self, hid: u16, shift: bool, _alt: bool) -> Option<char> {
+            crate::keymap::us_char(hid).map(|c| if shift { c.to_ascii_uppercase() } else { c })
+        }
+        fn inject_text(&mut self, text: &str) {
+            INJECTED.with(|l| l.borrow_mut().push(format!("«{text}»")));
+        }
         fn show_fx(&mut self, _: Option<(Fx, Edge, (i32, i32))>) {}
         fn set_ticking(&mut self, _: bool) {}
         fn set_panic_hotkey(&mut self, _: bool, _: u8, _: u16) {}
         fn window_drag(&mut self) -> Option<WindowGrab> {
             self.window.take()
         }
+    }
+
+    thread_local! {
+        /// Ce que le Fake a tapé (« +0x4 » appui, « -0x4 » relâchement, « «@» » texte).
+        static INJECTED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    fn injected() -> Vec<String> {
+        INJECTED.with(|l| std::mem::take(&mut *l.borrow_mut()))
+    }
+
+    #[test]
+    fn characters_follow_the_layout() {
+        let mut e = Engine::new(Config::load());
+        let mut b = Fake { cur: (500, 400), captured: false, window: None };
+        e.on_net(&mut b, NetEvent::Peers(vec![peer(1, Edge::Left)]));
+        e.on_net(&mut b, NetEvent::Msg(1, Msg::Enter { edge: Edge::Right, frac: 0.5 }));
+        injected();
+        let mut msg = |e: &mut Engine, m| e.on_net(&mut b, NetEvent::Msg(1, m));
+        // Même caractère ici à cette position : la touche est jouée normalement.
+        msg(&mut e, Msg::KeyChar { hid: 0x04, ch: 'a', text: true });
+        msg(&mut e, Msg::Key { hid: 0x04, down: false });
+        assert_eq!(injected(), ["+0x4", "-0x4"]);
+        // Caractère placé ailleurs ici (AltGr tenu chez l'autre) : tapé en texte, Cmd levé le temps de le taper.
+        msg(&mut e, Msg::Key { hid: 0xE3, down: true });
+        msg(&mut e, Msg::KeyChar { hid: 0x27, ch: '@', text: true });
+        msg(&mut e, Msg::Key { hid: 0x27, down: false });
+        assert_eq!(injected(), ["+0xe3", "-0xe3", "«@»", "+0xe3"], "relâchement ignoré");
+        // Raccourci Cmd + A venu d'un clavier où A est à la place du Q : joué avec le A d'ici.
+        msg(&mut e, Msg::KeyChar { hid: 0x14, ch: 'a', text: false });
+        msg(&mut e, Msg::Key { hid: 0x14, down: false });
+        msg(&mut e, Msg::Key { hid: 0xE3, down: false });
+        assert_eq!(injected(), ["+0x4", "-0x4", "-0xe3"]);
+    }
+
+    #[test]
+    fn sender_sends_the_wanted_character() {
+        let mut cfg = Config::load();
+        cfg.enabled = true;
+        let mut e = Engine::new(cfg);
+        let mut b = Fake { cur: (500, 400), captured: false, window: None };
+        e.on_net(&mut b, NetEvent::Peers(vec![peer(2, Edge::Right)]));
+        e.cfg.switch_on = true;
+        e.hotkey_switch(&mut b);
+        assert_eq!(e.mode(), Mode::Sending);
+        e.outbox.borrow_mut().clear();
+        e.on_captured_key(&mut b, 0xE1, true);
+        e.on_captured_key(&mut b, 0x04, true);
+        assert!(e.outbox.borrow().contains(&Msg::KeyChar { hid: 0x04, ch: 'A', text: true }));
+        e.on_captured_key(&mut b, 0x04, false);
+        e.on_captured_key(&mut b, 0xE1, false);
+        // Ctrl + lettre : raccourci, envoyé avec la lettre voulue.
+        e.on_captured_key(&mut b, 0xE0, true);
+        e.on_captured_key(&mut b, 0x06, true);
+        assert!(e.outbox.borrow().contains(&Msg::KeyChar { hid: 0x06, ch: 'c', text: false }));
     }
 
     fn peer(id: u64, edge: Edge) -> PeerInfo {
@@ -1260,7 +1511,16 @@ mod tests {
 
     /// Clavier de l'autre système : touches réellement envoyées pour un geste.
     fn keys_sent(e: &Engine) -> Vec<(u16, bool)> {
-        e.outbox.borrow().iter().filter_map(|m| if let Msg::Key { hid, down } = m { Some((*hid, *down)) } else { None }).collect()
+        e.outbox
+            .borrow()
+            .iter()
+            .filter_map(|m| match m {
+                Msg::Key { hid, down } => Some((*hid, *down)),
+                // Appui avec son caractère : compte comme un appui.
+                Msg::KeyChar { hid, .. } => Some((*hid, true)),
+                _ => None,
+            })
+            .collect()
     }
 
     #[test]

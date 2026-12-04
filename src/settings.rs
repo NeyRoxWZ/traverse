@@ -2880,6 +2880,14 @@ struct QrWin {
     modules: Vec<bool>,
     width: usize,
     styled: bool,
+    /// Ouverture de la fenêtre = début du partage (fermé au bout de 10 minutes).
+    opened: std::time::Instant,
+}
+
+/// Temps restant avant la fermeture de l'adresse du téléphone (« 9:42 »), None si expirée.
+fn qr_left(opened: std::time::Instant) -> Option<String> {
+    let left = 600u64.checked_sub(opened.elapsed().as_secs())?;
+    (left > 0).then(|| format!("{}:{:02}", left / 60, left % 60))
 }
 
 pub fn run_qr(url: &str) {
@@ -2906,7 +2914,7 @@ pub fn run_qr(url: &str) {
         options,
         Box::new(move |cc| {
             setup_fonts(&cc.egui_ctx);
-            Ok(Box::new(QrWin { url: u, modules, width, styled: false }))
+            Ok(Box::new(QrWin { url: u, modules, width, styled: false, opened: std::time::Instant::now() }))
         }),
     );
 }
@@ -2932,7 +2940,13 @@ impl eframe::App for QrWin {
                 ui.vertical_centered(|ui| {
                     ui.label(RichText::new(tr("Scanne avec l'appareil photo du téléphone")).family(semibold()).size(16.0));
                     ui.add_space(4.0);
-                    ui.label(RichText::new(tr("Même Wi-Fi que cet ordinateur. Valable 10 minutes.")).color(p.sub).size(12.5));
+                    ctx.request_repaint_after(std::time::Duration::from_secs(1));
+                    let left = qr_left(self.opened);
+                    let (text, color) = match &left {
+                        Some(t) => (crate::i18n::trf("Même Wi-Fi que cet ordinateur. Encore {}.", &[t]), p.sub),
+                        None => (tr("Expiré : renvoie depuis le menu de l'icône.").to_string(), p.accent),
+                    };
+                    ui.label(RichText::new(text).color(color).size(12.5));
                     ui.add_space(16.0);
                     let side = 268.0;
                     let (r, _) = ui.allocate_exact_size(Vec2::splat(side), Sense::hover());
@@ -2944,7 +2958,8 @@ impl eframe::App for QrWin {
                         if *dark_mod {
                             let (x, y) = ((i % self.width) as f32, (i / self.width) as f32);
                             let m = Rect::from_min_size(origin + Vec2::new(x * cell, y * cell), Vec2::splat(cell + 0.5));
-                            ui.painter().rect_filled(m, 0.0, Color32::from_rgb(20, 20, 24));
+                            let ink = if left.is_some() { Color32::from_rgb(20, 20, 24) } else { Color32::from_rgb(200, 200, 204) };
+                            ui.painter().rect_filled(m, 0.0, ink);
                         }
                     }
                     ui.add_space(14.0);

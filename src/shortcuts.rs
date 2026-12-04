@@ -43,6 +43,7 @@ const HOME: u16 = 0x4A;
 const END: u16 = 0x4D;
 const F3: u16 = 0x3C;
 const F4: u16 = 0x3D;
+const F5: u16 = 0x3E;
 const PRINT: u16 = 0x46;
 const KEY_3: u16 = 0x20;
 const KEY_4: u16 = 0x21;
@@ -60,6 +61,16 @@ pub fn translate(from: Os, to: Os, mods: u8, key: u16, key_char: Option<char>) -
     let nav = |m: u8| [LEFT, RIGHT, BACKSPACE, DELETE].contains(&key) && mods & !SHIFT == m;
     match (from, to) {
         (Os::Windows, Os::Mac) => match (mods, key) {
+            // Onglet suivant : Ctrl+Tab reste Ctrl+Tab (sinon il deviendrait Cmd+Tab).
+            (m, TAB) if m & !SHIFT == CTRL => c(m, Hid(TAB)),
+            (GUI, TAB) => c(CTRL, Hid(UP)),
+            (m, LEFT) | (m, RIGHT) if m == CTRL | GUI => c(CTRL, Hid(key)),
+            (GUI, DOWN) => c(GUI, Char('m')),
+            (GUI, PRINT) => c(GUI | SHIFT, Hid(KEY_3)),
+            (0, F5) => c(GUI, Char('r')),
+            (CTRL, F5) => c(GUI | SHIFT, Char('r')),
+            (GUI, _) if key_char == Some('l') => c(CTRL | GUI, Char('q')),
+            (GUI, _) if key_char == Some('r') => c(GUI, Hid(SPACE)),
             (ALT, TAB) | (_, TAB) if mods == ALT || mods == ALT | SHIFT => {
                 Some(Chord { mods: GUI | (mods & SHIFT), key: Some(Hid(TAB)), hold: true })
             }
@@ -80,6 +91,12 @@ pub fn translate(from: Os, to: Os, mods: u8, key: u16, key_char: Option<char>) -
             _ => None,
         },
         (Os::Mac, Os::Windows) => match (mods, key) {
+            (m, TAB) if m & !SHIFT == CTRL => c(m, Hid(TAB)),
+            (CTRL, UP) | (CTRL, DOWN) => c(GUI, Hid(TAB)),
+            (CTRL, LEFT) | (CTRL, RIGHT) => c(CTRL | GUI, Hid(key)),
+            (m, _) if m == CTRL | GUI && key_char == Some('q') => c(GUI, Char('l')),
+            (GUI, _) if key_char == Some('m') => c(GUI, Hid(DOWN)),
+            (m, _) if m == GUI | SHIFT && key_char == Some('z') => c(CTRL, Char('y')),
             (_, TAB) if mods == GUI || mods == GUI | SHIFT => {
                 Some(Chord { mods: ALT | (mods & SHIFT), key: Some(Hid(TAB)), hold: true })
             }
@@ -125,6 +142,14 @@ pub const LIST: &[(&str, &str)] = &[
     ("Ctrl + Y", "Cmd + Maj + Z"),
     ("Ctrl + ← →", "Option + ← →"),
     ("Début / Fin", "Cmd + ← →"),
+    ("Ctrl + Tab", "Ctrl + Tab"),
+    ("Win + Tab", "Ctrl + ↑"),
+    ("Ctrl + Win + ← →", "Ctrl + ← →"),
+    ("Win + L", "Ctrl + Cmd + Q"),
+    ("Win + ↓", "Cmd + M"),
+    ("Win + R", "Cmd + Espace"),
+    ("F5", "Cmd + R"),
+    ("Ctrl + molette", "Cmd + = / -"),
 ];
 
 #[cfg(test)]
@@ -145,6 +170,13 @@ mod tests {
         // Ctrl+C reste Ctrl+C (→ Cmd+C par l'échange habituel) : pas de règle.
         assert_eq!(t(CTRL, 0x06, Some('c')), None);
         assert_eq!(t(0, 0x04, Some('a')), None);
+        assert_eq!(t(CTRL | SHIFT, TAB, None), c(CTRL | SHIFT, Key::Hid(TAB)), "onglet précédent");
+        assert_eq!(t(GUI, TAB, None), c(CTRL, Key::Hid(UP)));
+        assert_eq!(t(CTRL | GUI, RIGHT, None), c(CTRL, Key::Hid(RIGHT)));
+        assert_eq!(t(GUI, 0x0F, Some('l')), c(CTRL | GUI, Key::Char('q')));
+        assert_eq!(t(0, F5, None), c(GUI, Key::Char('r')));
+        // Ctrl+← seul reste « mot par mot ».
+        assert_eq!(t(CTRL, LEFT, None), c(ALT, Key::Hid(LEFT)));
     }
 
     #[test]
@@ -157,5 +189,10 @@ mod tests {
         assert_eq!(t(ALT, BACKSPACE, None), c(CTRL, Key::Hid(BACKSPACE)));
         assert_eq!(t(GUI, LEFT, None), c(0, Key::Hid(HOME)));
         assert_eq!(t(GUI, 0x06, Some('c')), None);
+        assert_eq!(t(CTRL, TAB, None), c(CTRL, Key::Hid(TAB)), "Ctrl+Tab reste Ctrl+Tab");
+        assert_eq!(t(CTRL, UP, None), c(GUI, Key::Hid(TAB)));
+        assert_eq!(t(CTRL, LEFT, None), c(CTRL | GUI, Key::Hid(LEFT)));
+        assert_eq!(t(CTRL | GUI, 0x14, Some('q')), c(GUI, Key::Char('l')));
+        assert_eq!(t(GUI | SHIFT, 0x1D, Some('z')), c(CTRL, Key::Char('y')));
     }
 }

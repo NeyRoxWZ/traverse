@@ -614,6 +614,14 @@ let shortcutList: [(String, String)] = [
     ("Ctrl + Y", "Cmd + Maj + Z"),
     ("Ctrl + ← →", "Option + ← →"),
     ("Début / Fin", "Cmd + ← →"),
+    ("Ctrl + Tab", "Ctrl + Tab"),
+    ("Win + Tab", "Ctrl + ↑"),
+    ("Ctrl + Win + ← →", "Ctrl + ← →"),
+    ("Win + L", "Ctrl + Cmd + Q"),
+    ("Win + ↓", "Cmd + M"),
+    ("Win + R", "Cmd + Espace"),
+    ("F5", "Cmd + R"),
+    ("Ctrl + molette", "Cmd + = / -"),
 ]
 
 // MARK: - Traductions (même fichier que l'appli : i18n/strings.tsv, copié dans le .app)
@@ -1838,20 +1846,34 @@ func qrImage(_ text: String) -> NSImage? {
     return img
 }
 
+/// Ouverture de la fenêtre = début du partage (fermé au bout de 10 minutes).
+let qrOpened = Date()
+
 struct QRView: View {
     let url: String
 
     var body: some View {
         VStack(spacing: 14) {
             Text(T("Scanne avec l'appareil photo du téléphone")).font(.title3.weight(.semibold))
-            Text(T("Même Wi-Fi que cet ordinateur. Valable 10 minutes.")).foregroundStyle(.secondary)
-            if let img = qrImage(url) {
-                Image(nsImage: img)
-                    .interpolation(.none)
-                    .resizable()
-                    .frame(width: 240, height: 240)
-                    .padding(14)
-                    .background(Color.white, in: RoundedRectangle(cornerRadius: 16))
+            TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                let left = max(0, 600 - Int(ctx.date.timeIntervalSince(qrOpened)))
+                VStack(spacing: 14) {
+                    if left > 0 {
+                        Text(T("Même Wi-Fi que cet ordinateur. Encore {}.", String(format: "%d:%02d", left / 60, left % 60)))
+                            .foregroundStyle(.secondary).monospacedDigit()
+                    } else {
+                        Text(T("Expiré : renvoie depuis le menu de l'icône.")).foregroundStyle(.orange)
+                    }
+                    if let img = qrImage(url) {
+                        Image(nsImage: img)
+                            .interpolation(.none)
+                            .resizable()
+                            .frame(width: 240, height: 240)
+                            .padding(14)
+                            .background(Color.white, in: RoundedRectangle(cornerRadius: 16))
+                            .opacity(left > 0 ? 1 : 0.2)
+                    }
+                }
             }
             Text(url).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
             Button(T("Fermer")) { NSApp.terminate(nil) }.keyboardShortcut(.defaultAction)

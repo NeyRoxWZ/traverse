@@ -6,6 +6,10 @@ use crate::config;
 
 /// (version où c'est arrivé, titre, texte, page des réglages : "" = aucune).
 const ITEMS: &[(u16, &str, &str, &str)] = &[
+    (621, "Les bons caractères, quel que soit le clavier", "- _ @ # { } [ ] | et les autres signes tapent enfin le bon caractère entre clavier PC et clavier Mac.", ""),
+    (621, "Plus de raccourcis traduits", "Ctrl+Tab, Win+Tab, Win+L, Win+↓, Ctrl+Win+← →, F5, Ctrl+molette… et leurs équivalents Mac.", "passage"),
+    (621, "Gestes du trackpad sur le PC", "Pincer pour zoomer, glisser à plusieurs doigts pour changer de bureau ou voir les fenêtres.", ""),
+    (621, "QR code : temps restant en direct", "La fenêtre du téléphone montre combien de temps l'adresse reste valable.", ""),
     (620, "Raccourci pour changer d'ordinateur", "Une combinaison de touches au choix : une fois tu passes sur l'autre ordinateur, encore une fois tu reviens.", "passage"),
     (620, "Presse-papier épinglé", "Menu de l'icône › Historique › Épingler la dernière copie : tes textes favoris, sur tous tes ordinateurs.", ""),
     (620, "Où est ma souris ?", "Secoue la souris : un cercle montre où elle est.", "passage"),

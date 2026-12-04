@@ -109,6 +109,7 @@ extern "C" {
     fn CGEventTapCreate(tap: u32, place: u32, options: u32, mask: u64, cb: TapCallback, user: *mut c_void) -> CFMachPortRef;
     fn CGEventTapEnable(tap: CFMachPortRef, enable: bool);
     fn CGEventGetIntegerValueField(ev: CGEventRef, field: u32) -> i64;
+    fn CGEventGetDoubleValueField(ev: CGEventRef, field: u32) -> f64;
     fn CGEventSetIntegerValueField(ev: CGEventRef, field: u32, v: i64);
     fn CGEventGetFlags(ev: CGEventRef) -> u64;
     fn CGEventSetFlags(ev: CGEventRef, f: u64);
@@ -165,6 +166,32 @@ extern "C" {
         chars: *mut u16,
     ) -> i32;
     fn CFDataGetBytePtr(d: CFTypeRef) -> *const u8;
+}
+
+/// Caractère exact tapé par une touche (code Mac) avec Maj / Option sur la disposition active.
+/// None pour une touche morte (^, ¨…) : elle est alors envoyée telle quelle.
+fn layout_typed(keycode: u16, shift: bool, option: bool) -> Option<char> {
+    unsafe {
+        let src = TISCopyCurrentKeyboardLayoutInputSource();
+        if src.is_null() {
+            return None;
+        }
+        let data = TISGetInputSourceProperty(src, kTISPropertyUnicodeKeyLayoutData);
+        let mut out = None;
+        if !data.is_null() {
+            let mut dead = 0u32;
+            let mut buf = [0u16; 4];
+            let mut len = 0usize;
+            // Modificateurs Carbon >> 8 : 0x02 Maj, 0x08 Option. 0 = kUCKeyActionDown.
+            let mods = (shift as u32) * 0x02 | (option as u32) * 0x08;
+            let r = UCKeyTranslate(CFDataGetBytePtr(data) as *const c_void, keycode, 0, mods, LMGetKbdType() as u32, 0, &mut dead, buf.len(), &mut len, buf.as_mut_ptr());
+            if r == 0 && len > 0 && dead == 0 {
+                out = String::from_utf16_lossy(&buf[..len]).chars().next();
+            }
+        }
+        CFRelease(src);
+        out
+    }
 }
 
 /// Caractère tapé par une touche (code Mac) sur la disposition active.
@@ -239,6 +266,15 @@ const KEYDOWN: u32 = 10;
 const KEYUP: u32 = 11;
 const FLAGS_CHANGED: u32 = 12;
 const SCROLL: u32 = 22;
+/// Gestes du trackpad (pincement, rotation…) et gestes du Dock (bureaux, Mission Control).
+const GESTURE: u32 = 29;
+const DOCK: u32 = 30;
+/// Champs des gestes (non documentés, relevés sur macOS) : type HID, phase, sens, avancement, zoom.
+const F_GESTURE_TYPE: u32 = 110;
+const F_GESTURE_ZOOM: u32 = 113;
+const F_SWIPE_MOTION: u32 = 123;
+const F_SWIPE_PROGRESS: u32 = 124;
+const F_GESTURE_PHASE: u32 = 132;
 const ODOWN: u32 = 25;
 const OUP: u32 = 26;
 const ODRAG: u32 = 27;
@@ -1430,7 +1466,27 @@ impl Backend for Mac {
     }
 
     fn hid_for_char(&self, c: char) -> Option<u16> {
-        (0x04..=0x27u16).find(|h| self.char_of(*h) == Some(c)).or_else(|| keymap::us_hid(c))
+        // Toutes les touches à caractère (lettres, chiffres, signes), sans modificateur.
+        (0x04..=0x38u16)
+            .chain([0x64])
+            .find(|h| keymap::mac_from_hid(*h).and_then(layout_char) == Some(c))
+            .or_else(|| keymap::us_hid(c))
+    }
+
+    fn typed_char(&self, hid: u16, shift: bool, alt: bool) -> Option<char> {
+        layout_typed(keymap::mac_from_hid(hid)?, shift, alt)
+    }
+
+    fn inject_text(&mut self, text: &str) {
+        let u: Vec<u16> = text.encode_utf16().collect();
+        unsafe {
+            for down in [true, false] {
+                let ev = CGEventCreateKeyboardEvent(null_mut(), 0, down);
+                CGEventKeyboardSetUnicodeString(ev, u.len(), u.as_ptr());
+                CGEventSetFlags(ev, self.generic_flags());
+                Self::post(ev);
+            }
+        }
     }
 
     fn dragged_url(&mut self) -> Option<String> {
@@ -1808,6 +1864,10 @@ unsafe fn handle_event(rt: &mut Rt, ty: u32, ev: CGEventRef) -> bool {
             // Faux = relâchement d'un bouton appuyé avant le passage : il doit arriver ici.
             rt.engine.on_captured_button(button, matches!(ty, LDOWN | RDOWN | ODOWN))
         }
+        GESTURE | DOCK => {
+            on_gesture(rt, ev);
+            true
+        }
         SCROLL => {
             let dy = field(F_POINT_DELTA_1) as i32 * 3;
             let dx = field(F_POINT_DELTA_2) as i32 * 3;
@@ -1840,8 +1900,55 @@ unsafe fn handle_event(rt: &mut Rt, ty: u32, ev: CGEventRef) -> bool {
     r
 }
 
+/// Geste du trackpad pendant le pilotage : rejoué en équivalent chez l'autre (pincement →
+/// zoom, glisser de côté → bureau suivant/précédent, vers le haut → toutes les fenêtres).
+unsafe fn on_gesture(rt: &mut Rt, ev: CGEventRef) {
+    use crate::engine::Gesture;
+    static SWIPE: std::sync::Mutex<(i64, f64)> = std::sync::Mutex::new((0, 0.0));
+    let kind = CGEventGetIntegerValueField(ev, F_GESTURE_TYPE);
+    let phase = CGEventGetIntegerValueField(ev, F_GESTURE_PHASE);
+    match kind {
+        // Pincement (zoom).
+        8 => {
+            let z = CGEventGetDoubleValueField(ev, F_GESTURE_ZOOM);
+            if z != 0.0 {
+                rt.engine.on_captured_gesture(Gesture::Zoom(z));
+            }
+        }
+        // Glisser du Dock (bureaux, Mission Control) : décidé quand les doigts se lèvent.
+        23 => {
+            let mut s = SWIPE.lock().unwrap();
+            let motion = CGEventGetIntegerValueField(ev, F_SWIPE_MOTION);
+            let progress = CGEventGetDoubleValueField(ev, F_SWIPE_PROGRESS);
+            if motion != 0 {
+                *s = (motion, progress);
+            }
+            if phase == 4 {
+                let (motion, progress) = std::mem::take(&mut *s);
+                config::log(&format!("geste : sens {motion}, avancement {progress:.2}"));
+                let g = match motion {
+                    1 if progress.abs() > 0.05 => Some(Gesture::Spaces(progress < 0.0)),
+                    2 if progress < -0.05 => Some(Gesture::Overview),
+                    _ => None,
+                };
+                if let Some(g) = g {
+                    rt.engine.on_captured_gesture(g);
+                }
+            }
+        }
+        _ => {
+            static SEEN: std::sync::Mutex<Vec<i64>> = std::sync::Mutex::new(Vec::new());
+            let mut seen = SEEN.lock().unwrap();
+            if !seen.contains(&kind) {
+                seen.push(kind);
+                config::log(&format!("geste non traduit (type {kind}, phase {phase})"));
+            }
+        }
+    }
+}
+
 fn install_tap() -> bool {
-    let mask: u64 = [LDOWN, LUP, RDOWN, RUP, MOVED, LDRAG, RDRAG, KEYDOWN, KEYUP, FLAGS_CHANGED, SCROLL, ODOWN, OUP, ODRAG]
+    let mask: u64 = [LDOWN, LUP, RDOWN, RUP, MOVED, LDRAG, RDRAG, KEYDOWN, KEYUP, FLAGS_CHANGED, SCROLL, ODOWN, OUP, ODRAG, GESTURE, DOCK]
         .iter()
         .fold(0, |m, t| m | (1u64 << t));
     unsafe {
