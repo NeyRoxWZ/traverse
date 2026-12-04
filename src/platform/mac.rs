@@ -934,10 +934,76 @@ fn toggle_caps_lock() {
     }
 }
 
-/// Notification système.
+#[link(name = "UserNotifications", kind = "framework")]
+extern "C" {}
+
+/// Notifications du système au nom de Traverse (avec son icône) : 0 pas encore demandé,
+/// 1 autorisées, 2 refusées ou impossibles (on passe alors par osascript).
+static UN_STATE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// Délégué : montrer la bannière même quand Traverse est au premier plan.
+extern "C" fn will_present(_this: *mut AnyObject, _cmd: objc2::runtime::Sel, _c: *mut AnyObject, _n: *mut AnyObject, done: &block2::Block<dyn Fn(usize)>) {
+    // Son (2) + liste (8) + bannière (16).
+    done.call((2 | 8 | 16,));
+}
+
+unsafe fn notification_center() -> Option<*mut AnyObject> {
+    use std::sync::atomic::Ordering;
+    // Hors d'une appli empaquetée (tests, cargo run), le centre de notifications plante.
+    let bundle: *mut AnyObject = msg_send![class!(NSBundle), mainBundle];
+    let id: *mut AnyObject = msg_send![bundle, bundleIdentifier];
+    if id.is_null() || UN_STATE.load(Ordering::Relaxed) == 2 {
+        return None;
+    }
+    let center: *mut AnyObject = msg_send![class!(UNUserNotificationCenter), currentNotificationCenter];
+    if center.is_null() {
+        return None;
+    }
+    if UN_STATE.compare_exchange(0, 1, Ordering::Relaxed, Ordering::Relaxed).is_ok() {
+        static DELEGATE: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+        let d = *DELEGATE.get_or_init(|| {
+            let mut b = objc2::runtime::ClassBuilder::new(c"TraverseNotifDelegate", class!(NSObject)).expect("classe");
+            b.add_method(
+                objc2::sel!(userNotificationCenter:willPresentNotification:withCompletionHandler:),
+                will_present as extern "C" fn(_, _, _, _, _),
+            );
+            let cls = b.register();
+            let obj: *mut AnyObject = msg_send![cls, new];
+            obj as usize
+        });
+        let _: () = msg_send![center, setDelegate: d as *mut AnyObject];
+        // Alerte (4) + son (2) : macOS le demande une seule fois.
+        let answer = block2::RcBlock::new(|granted: objc2::runtime::Bool, _err: *mut AnyObject| {
+            if !granted.as_bool() {
+                UN_STATE.store(2, std::sync::atomic::Ordering::Relaxed);
+                config::log("notifications refusées pour Traverse : repli sur osascript");
+            }
+        });
+        let _: () = msg_send![center, requestAuthorizationWithOptions: 6usize, completionHandler: &*answer];
+    }
+    Some(center)
+}
+
+/// Notification système (avec l'icône de Traverse).
 pub fn notify(text: &str) {
     if crate::extras::game_on() {
         return; // mode jeu : pas de bulle
+    }
+    let sent = objc2::rc::autoreleasepool(|_| unsafe {
+        let Some(center) = notification_center() else { return false };
+        let content: *mut AnyObject = msg_send![class!(UNMutableNotificationContent), new];
+        let _: () = msg_send![content, setTitle: nsstring("Traverse")];
+        let _: () = msg_send![content, setBody: nsstring(text)];
+        let uuid: *mut AnyObject = msg_send![class!(NSUUID), UUID];
+        let id: *mut AnyObject = msg_send![uuid, UUIDString];
+        let req: *mut AnyObject =
+            msg_send![class!(UNNotificationRequest), requestWithIdentifier: id, content: content, trigger: std::ptr::null_mut::<AnyObject>()];
+        let _: () = msg_send![center, addNotificationRequest: req, withCompletionHandler: std::ptr::null_mut::<AnyObject>()];
+        let _: () = msg_send![content, release];
+        true
+    });
+    if sent {
+        return;
     }
     let _ = std::process::Command::new("osascript")
         .args(["-e", "on run argv", "-e", "display notification (item 1 of argv) with title \"Traverse\"", "-e", "end run", text])

@@ -2,6 +2,9 @@
 
 All notable changes to Traverse. Versions follow [semantic versioning](https://semver.org).
 
+## 0.6.24 (experimental)
+- Fixed (Mac): notifications showed the Script Editor icon. They now come from Traverse itself, with its icon (macOS asks once to allow them).
+
 ## 0.6.23 (experimental)
 - What's new: **Set up** now goes straight to the setting itself, scrolls to it and highlights it, instead of just opening the page.
 - Fixed (Mac): the switches for *Phone app* and *Shared folder* weren't aligned with the others. *Drop where I release* is also in *Settings › General*.

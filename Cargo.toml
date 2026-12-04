@@ -1,6 +1,6 @@
 [package]
 name = "traverse"
-version = "0.6.23"
+version = "0.6.24"
 edition = "2021"
 description = "Une souris + un clavier pour plusieurs ordinateurs"
 
@@ -38,6 +38,7 @@ windows-sys = { version = "0.59", features = [
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6.5"
+block2 = "0.6"
 
 [patch.crates-io]
 # cpal avec une option : couper la sortie du Mac pendant la capture du son (vendor/cpal/README-traverse).
