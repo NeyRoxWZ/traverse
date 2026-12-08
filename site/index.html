@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Traverse — One mouse and keyboard for all your computers</title>
 <meta name="description" content="Traverse shares one mouse, one keyboard and your clipboard between your Windows PCs and Macs. Push the cursor against the edge of the screen and it crosses to the next computer. Free and open source.">
-<meta name="theme-color" content="#f2f2f7">
+<meta name="theme-color" content="#101020">
 <meta property="og:title" content="Traverse — One mouse. Every computer.">
 <meta property="og:description" content="Push the cursor against the edge of the screen: it crosses to the next computer, with your keyboard, clipboard and files. Mac and Windows. Free and open source.">
 <meta property="og:image" content="https://neyroxwz.github.io/traverse/icon.png">
@@ -13,48 +13,43 @@
 <link rel="icon" type="image/png" href="favicon.png">
 <link rel="apple-touch-icon" href="icon.png">
 <link rel="stylesheet" href="style.css?v=8">
+  <link rel="stylesheet" href="family.css?v=1">
+  <link rel="stylesheet" href="pied-de-page.css?v=1">
+  <script src="pied-de-page.js?v=1" defer></script>
 </head>
-<body>
+<body class="family traverse-site">
 
-<div class="ambient" aria-hidden="true"><i class="o1"></i><i class="o2"></i><i class="o3"></i></div>
-
-<header class="nav" id="nav">
-  <div class="nav-in glass">
-    <a class="brand" href="#top" aria-label="Traverse"><img src="logo.png" alt="" width="26" height="26"><span>Traverse</span></a>
-    <nav class="links" aria-label="Sections">
-      <a href="#demo" data-i18n="nav.demo">Demo</a>
-      <a href="#features" data-i18n="nav.features">Features</a>
-      <a href="#faq" data-i18n="nav.faq">FAQ</a>
+<header class="family-header" id="nav">
+  <div class="family-nav">
+    <a class="family-brand" href="#top"><img src="logo.png" alt="" width="28" height="28"><span>Traverse</span></a>
+    <nav aria-label="Main navigation">
+      <a href="#demo" data-i18n="nav.demo">Live demo</a>
+      <a href="#download" data-i18n="nav.download">Download</a>
+      <a class="family-github" href="https://github.com/NeyRoxWZ/traverse">GitHub <span aria-hidden="true">↗</span></a>
     </nav>
-    <div class="nav-right">
-      <button class="lang" id="lang" type="button" aria-label="Language">FR</button>
-      <a class="pill small" href="#download" data-i18n="nav.download">Download</a>
-      <button class="burger" id="burger" type="button" aria-label="Menu" aria-expanded="false"><span></span><span></span></button>
-    </div>
-    <span class="progress" id="progress" aria-hidden="true"></span>
-  </div>
-  <div class="sheet glass" id="sheet">
-    <a href="#demo" data-i18n="nav.demo">Demo</a>
-    <a href="#features" data-i18n="nav.features">Features</a>
-    <a href="#faq" data-i18n="nav.faq">FAQ</a>
-    <a class="pill" href="#download" data-i18n="nav.download">Download</a>
+    <button class="lang" id="lang" type="button" aria-label="Language / Langue">FR</button>
   </div>
 </header>
 
 <main id="top">
 
 <!-- HERO -->
-<section class="hero">
-  <p class="badge glass reveal"><span class="badge-dot"></span><span data-i18n="hero.eyebrow">Free · Open source · Mac and Windows</span></p>
-  <h1><span class="line"><span class="word" data-i18n="hero.t1">One mouse.</span></span><span class="line"><span class="word grad" data-i18n="hero.t2">Every computer.</span></span></h1>
-  <p class="lead reveal" style="--d:.35s" data-i18n="hero.lead">Push the cursor against the edge of the screen and it crosses to the next computer, along with your keyboard, your clipboard and your files.</p>
-  <div class="cta reveal" style="--d:.45s">
-    <a class="pill big" id="hero-dl" href="#download"><span data-i18n="hero.dl">Download</span></a>
-    <a class="pill big ghost glass" href="#demo"><span data-i18n="hero.try">Try it right here</span></a>
+<section class="family-hero" aria-labelledby="headline">
+  <div class="wrap family-hero-grid">
+    <div>
+      <p class="family-eyebrow" data-i18n="hero.eyebrow">Free · Open source · Mac and Windows</p>
+      <h1 id="headline"><span data-i18n="hero.t1">One mouse.</span><br><span data-i18n="hero.t2">Every computer.</span></h1>
+      <p class="family-intro" data-i18n="hero.lead">Push the cursor against the edge of the screen and it crosses to the next computer, along with your keyboard, your clipboard and your files.</p>
+      <div class="family-actions">
+        <a id="hero-dl" class="family-button" href="#download"><span data-i18n="hero.dl">Download</span><span aria-hidden="true">↓</span></a>
+        <a class="family-link" href="#demo" data-i18n="hero.try">Try the demo</a>
+      </div>
+      <p class="family-requirements"><span id="ver">v0.6.8</span> · macOS 13+ · Windows 10 / 11</p>
+    </div>
+    <div class="family-art" aria-hidden="true"><img src="logo.png" width="360" height="360" alt="" fetchpriority="high"></div>
   </div>
-  <p class="meta reveal" style="--d:.55s"><span id="ver">v0.6.8</span> · macOS 13+ · Windows 10 / 11 · <span data-i18n="hero.free">no account</span></p>
-  <div class="icon-tile glass reveal" style="--d:.6s"><img src="icon.png" alt="Traverse" width="132" height="132"></div>
 </section>
+<div class="wrap family-facts"><p><strong data-i18n="family.fact1.title">Shared input</strong><span data-i18n="family.fact1.copy">Mouse and keyboard</span></p><p><strong data-i18n="family.fact2.title">Shared clipboard</strong><span data-i18n="family.fact2.copy">Text, images and files</span></p><p><strong data-i18n="family.fact3.title">Local network</strong><span data-i18n="family.fact3.copy">No account needed</span></p></div>
 
 <!-- DEMO -->
 <section class="demo" id="demo">
@@ -239,9 +234,8 @@
 
 </main>
 
-<footer class="foot">
-  <div class="wordmark" aria-hidden="true">Traverse</div>
-  <div class="wrap foot-in glass">
+<footer class="foot family-footer">
+  <div class="wrap foot-in">
     <a class="brand" href="#top"><img src="logo.png" alt="" width="22" height="22"><span>Traverse</span></a>
     <nav>
       <a href="https://github.com/NeyRoxWZ/traverse">GitHub</a>
@@ -251,8 +245,9 @@
     </nav>
     <p>GPL-3.0 © NeyRox</p>
   </div>
+  <div class="family-footer-mark" aria-hidden="true">Traverse</div>
 </footer>
 
-<script src="app.js?v=8"></script>
+<script src="app.js?v=9"></script>
 </body>
 </html>

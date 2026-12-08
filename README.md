@@ -1,38 +1,11 @@
-<p align="center">
-  <img src="assets/logo-color.png" width="112" alt="Traverse logo">
-</p>
-
-<h1 align="center">Traverse</h1>
-
-<p align="center">
-  <b>One mouse and one keyboard for all your computers: Windows ⇄ Mac, Windows ⇄ Windows, Mac ⇄ Mac.</b><br>
-  Push the cursor against the edge of the screen and it crosses to the next computer, with your keyboard, your clipboard and your files.
-</p>
-
-<p align="center">
-  <a href="https://github.com/NeyRoxWZ/traverse/releases/latest"><img alt="Stable version" src="https://img.shields.io/github/v/release/NeyRoxWZ/traverse?label=stable&color=0a84ff"></a>
-  <a href="https://github.com/NeyRoxWZ/traverse/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/NeyRoxWZ/traverse/total?color=34c759"></a>
-  <img alt="Platforms" src="https://img.shields.io/badge/platforms-macOS%20%7C%20Windows-lightgrey">
-  <a href="LICENSE"><img alt="License: GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-blue"></a>
-  <img alt="Written in Rust" src="https://img.shields.io/badge/written%20in-Rust-orange">
-</p>
-
-<p align="center">
-  <a href="https://github.com/NeyRoxWZ/traverse/releases/latest"><b>Download</b></a> ·
-  <a href="https://neyroxwz.github.io/traverse/"><b>Website & live demo</b></a> ·
-  <a href="#features">Features</a> ·
-  <a href="#how-it-works">How it works</a> ·
-  <a href="#install">Install</a> ·
-  <a href="#faq">FAQ</a> ·
-  <a href="docs/ARCHITECTURE.md">Architecture</a> ·
-  <a href="README.fr.md">Français</a>
-</p>
-
-<p align="center">
-  <img src="assets/how-it-works.svg" width="820" alt="Push the mouse against the edge of the PC screen and it appears on the Mac">
-</p>
-
----
+<div align="center">
+  <img src="assets/logo-color.png" width="100" alt="Traverse">
+  <h1>Traverse</h1>
+  <p>Use one mouse and keyboard across your Mac and Windows computers, with a shared clipboard.</p>
+  <p><a href="https://github.com/NeyRoxWZ/traverse/releases/latest"><strong>Download</strong></a> · <a href="https://neyroxwz.github.io/traverse/">Website and demo</a> · <a href="https://github.com/NeyRoxWZ/traverse">Source code</a> · <a href="README.fr.md">Français</a></p>
+  <p>Free and open source · macOS 13+ and Windows 10 / 11 · GPL-3.0</p>
+  <a href="https://neyroxwz.github.io/traverse/"><img src="assets/traverse.gif" width="920" alt="The cursor crosses from Windows to macOS and back"></a>
+</div>
 
 ## Why Traverse?
 
@@ -45,7 +18,9 @@ Traverse is a small native app (a few MB, ~0% CPU at rest) that does exactly tha
 - **Mac ↔ Windows done right.** Keys are sent by physical position, so AZERTY, QWERTZ and QWERTY just work. Ctrl ↔ Cmd is swapped and everyday shortcuts are translated (Alt+Tab → Cmd+Tab, Alt+F4 → Cmd+Q, Win+Shift+S → Cmd+Shift+4…).
 - **Private by design.** Everything stays on your network and is encrypted end to end. No account, no server, no telemetry.
 
-## Features
+<a id="features"></a>
+
+## What it does
 
 | | |
 |---|---|
@@ -88,7 +63,9 @@ flowchart LR
 
 The full technical description is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/PROTOCOL.md](docs/PROTOCOL.md).
 
-## Install
+<a id="install"></a>
+
+## Installation
 
 Download the latest version from **[Releases](https://github.com/NeyRoxWZ/traverse/releases/latest)**:
 
@@ -156,6 +133,10 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the project layout, translations and 
 ## Project status
 
 Traverse is young and moves fast. See [CHANGELOG.md](CHANGELOG.md) for what changed. Bug reports and ideas are very welcome in [Issues](https://github.com/NeyRoxWZ/traverse/issues).
+
+## Other projects
+
+[MacTendly](https://github.com/NeyRoxWZ/MacTendly) · [FolderHop](https://github.com/NeyRoxWZ/FolderHop)
 
 ## License
 

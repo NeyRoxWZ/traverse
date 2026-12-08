@@ -1,34 +1,11 @@
-<p align="center">
-  <img src="assets/logo-color.png" width="112" alt="Logo Traverse">
-</p>
-
-<h1 align="center">Traverse</h1>
-
-<p align="center">
-  <b>Une seule souris et un seul clavier pour tous tes ordinateurs : Windows ⇄ Mac, Windows ⇄ Windows, Mac ⇄ Mac.</b><br>
-  Pousse le curseur contre le bord de l'écran : il passe sur l'ordinateur d'à côté, avec ton clavier, ton presse-papier et tes fichiers.
-</p>
-
-<p align="center">
-  <a href="https://github.com/NeyRoxWZ/traverse/releases/latest"><img alt="Version stable" src="https://img.shields.io/github/v/release/NeyRoxWZ/traverse?label=stable&color=0a84ff"></a>
-  <img alt="Systèmes" src="https://img.shields.io/badge/syst%C3%A8mes-macOS%20%7C%20Windows-lightgrey">
-  <a href="LICENSE"><img alt="Licence GPL-3.0" src="https://img.shields.io/badge/licence-GPL--3.0-blue"></a>
-</p>
-
-<p align="center">
-  <a href="https://github.com/NeyRoxWZ/traverse/releases/latest"><b>Télécharger</b></a> ·
-  <a href="https://neyroxwz.github.io/traverse/"><b>Site et démo</b></a> ·
-  <a href="#fonctions">Fonctions</a> ·
-  <a href="#installer">Installer</a> ·
-  <a href="#questions-fréquentes">FAQ</a> ·
-  <a href="README.md">English</a>
-</p>
-
-<p align="center">
-  <img src="assets/how-it-works.svg" width="820" alt="On pousse la souris contre le bord de l'écran du PC, elle apparaît sur le Mac">
-</p>
-
----
+<div align="center">
+  <img src="assets/logo-color.png" width="100" alt="Traverse">
+  <h1>Traverse</h1>
+  <p>Utilisez le même clavier et la même souris sur vos Mac et PC Windows, avec un presse-papiers partagé.</p>
+  <p><a href="https://github.com/NeyRoxWZ/traverse/releases/latest"><strong>Télécharger</strong></a> · <a href="https://neyroxwz.github.io/traverse/">Site et démo</a> · <a href="https://github.com/NeyRoxWZ/traverse">Code source</a> · <a href="README.md">English</a></p>
+  <p>Gratuit et open source · macOS 13+ et Windows 10 / 11 · GPL-3.0</p>
+  <a href="https://neyroxwz.github.io/traverse/"><img src="assets/traverse.gif" width="920" alt="Le curseur passe de Windows à macOS et revient"></a>
+</div>
 
 ## Pourquoi Traverse ?
 
@@ -42,7 +19,9 @@ Traverse est une petite appli native (quelques Mo, ~0 % de processeur au repos) 
 - **Mac ↔ Windows bien fait** : AZERTY, QWERTZ et QWERTY marchent. Ctrl ↔ Cmd est inversé et les raccourcis courants sont traduits (Alt+Tab → Cmd+Tab, Alt+F4 → Cmd+Q, Win+Maj+S → Cmd+Maj+4…).
 - **Privé** : tout reste sur ton réseau, tout est chiffré. Pas de compte, pas de serveur, aucun suivi.
 
-## Fonctions
+<a id="fonctions"></a>
+
+## Fonctionnalités
 
 | | |
 |---|---|
@@ -63,7 +42,9 @@ Traverse est une petite appli native (quelques Mo, ~0 % de processeur au repos) 
 
 Chaque fonction a son interrupteur dans les réglages.
 
-## Installer
+<a id="installer"></a>
+
+## Installation
 
 Télécharge la dernière version dans **[Releases](https://github.com/NeyRoxWZ/traverse/releases/latest)** :
 
@@ -92,6 +73,10 @@ Au premier lancement, un petit **assistant** te guide : langue → autorisations
 - [Protocole réseau](docs/PROTOCOL.md) : chaque paquet, détaillé.
 - [Contribuer](CONTRIBUTING.md) : compiler, traduire, proposer des changements.
 - [Historique des versions](CHANGELOG.md).
+
+## Autres projets
+
+[MacTendly](https://github.com/NeyRoxWZ/MacTendly) · [FolderHop](https://github.com/NeyRoxWZ/FolderHop)
 
 ## Licence
 
