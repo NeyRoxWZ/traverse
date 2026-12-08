@@ -1,4 +1,4 @@
-/* Traverse — site: translations, scroll reveals, and the two-screen demo. */
+/* Traverse — site: translations and the two-screen demo. */
 (() => {
   "use strict";
 
@@ -21,9 +21,9 @@
     "demo.on": "Souris et clavier sur",
     "dir.eyebrow": "Dans tous les sens", "dir.title": "Avec tous tes ordinateurs.",
     "dir.sub": "Windows ou Mac, dans n'importe quel sens. Installe Traverse sur chacun, c'est tout.",
-    "dir.c1": "Windows ⇄ Mac", "dir.c1p": "Ctrl et Cmd inversés, raccourcis traduits.",
-    "dir.c2": "Windows ⇄ Windows", "dir.c2p": "Ta tour et ton portable, un seul clavier.",
-    "dir.c3": "Mac ⇄ Mac", "dir.c3p": "Un iMac et un MacBook, une seule souris.",
+    "dir.c1": "Windows et Mac", "dir.c1p": "Ctrl et Cmd inversés, raccourcis traduits.",
+    "dir.c2": "Deux PC Windows", "dir.c2p": "Ta tour et ton portable, un seul clavier.",
+    "dir.c3": "Deux Mac", "dir.c3p": "Un iMac et un MacBook, une seule souris.",
     "dir.you": "Toi", "dir.four": "Jusqu'à 4 ordinateurs, un de chaque côté de ton écran.",
     "feat.files": "Des fichiers d'un écran à l'autre", "feat.filesp": "Glisse un fichier contre le bord, ou envoie-le depuis l'icône de la barre des menus.",
     "feat.keysp": "Alt+Tab devient Cmd+Tab, Alt+F4 devient Cmd+Q. Toutes les dispositions de clavier marchent.",
@@ -77,21 +77,16 @@
   };
   const nodes = [...document.querySelectorAll("[data-i18n]")];
   const EN = Object.assign(Object.fromEntries(nodes.map(n => [n.dataset.i18n, n.innerHTML])), EN_DYN);
-  let lang = localStorage.getItem("lang") || ((navigator.language || "").toLowerCase().startsWith("fr") ? "fr" : "en");
+  let lang = siteLanguage.value;
   const t = k => (lang === "fr" ? FR[k] : EN[k]) ?? EN[k] ?? k;
   const applyLang = () => {
     document.documentElement.lang = lang;
     for (const n of nodes) n.innerHTML = t(n.dataset.i18n);
-    document.getElementById("lang").textContent = lang === "fr" ? "EN" : "FR";
     applyOS();
     demo.refreshText();
     if (window.__kb) window.__kb();
   };
-  document.getElementById("lang").addEventListener("click", () => {
-    lang = lang === "fr" ? "en" : "fr";
-    localStorage.setItem("lang", lang);
-    applyLang();
-  });
+  siteLanguage.onChange(() => { lang = siteLanguage.value; applyLang(); });
 
   // ------------------------------------------------------------------ download button for this system
   const ua = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || navigator.userAgent;
@@ -112,13 +107,6 @@
     .then(j => { if (j && j.tag_name) document.getElementById("ver").textContent = j.tag_name; })
     .catch(() => {});
 
-  // ------------------------------------------------------------------ reveals + nav colour
-  const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } }), { rootMargin: "0px 0px -8% 0px" });
-  document.querySelectorAll(".reveal").forEach(el => io.observe(el));
-  // Cascades: neighbours appear one after the other.
-  for (const group of document.querySelectorAll(".grid, .dl-cards, .faq, .combos, .steps")) {
-    [...group.children].forEach((el, i) => el.style.setProperty("--d", `${i * 0.08}s`));
-  }
   // FAQ: answers open and close smoothly.
   const smooth = !matchMedia("(prefers-reduced-motion: reduce)").matches;
   for (const d of document.querySelectorAll(".faq details")) {
@@ -144,33 +132,6 @@
         anim = null;
       };
     });
-  }
-
-  // Icons draw themselves in.
-  document.querySelectorAll(".icon > *").forEach(el => el.setAttribute("pathLength", "1"));
-
-  // Light on the glass follows the pointer; the app icon tilts toward it.
-  const fine = matchMedia("(hover: hover) and (pointer: fine)").matches;
-  if (fine) {
-    let ev = null;
-    addEventListener("pointermove", e => {
-      if (!ev) requestAnimationFrame(() => {
-        const g = ev.target.closest && ev.target.closest(".glass");
-        if (g) {
-          const r = g.getBoundingClientRect();
-          g.style.setProperty("--mx", `${ev.clientX - r.left}px`);
-          g.style.setProperty("--my", `${ev.clientY - r.top}px`);
-        }
-        for (const t of document.querySelectorAll(".icon-tile")) {
-          const r = t.getBoundingClientRect();
-          const dx = (ev.clientX - (r.left + r.width / 2)) / innerWidth, dy = (ev.clientY - (r.top + r.height / 2)) / innerHeight;
-          t.style.setProperty("--ry", `${(dx * 16).toFixed(2)}deg`);
-          t.style.setProperty("--rx", `${(-dy * 16).toFixed(2)}deg`);
-        }
-        ev = null;
-      });
-      ev = e;
-    }, { passive: true });
   }
 
   // ------------------------------------------------------------------ steps: the line fills as you scroll

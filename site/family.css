@@ -137,7 +137,6 @@ html:has(.folderhop-site) { --family-canvas: #101322; }
 }
 @media (max-width: 25rem) {
   .family .family-facts { grid-template-columns: 1fr; gap: .7rem; }
-  .family-nav .family-github { display: none; }
 }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   .family .family-nav { background: var(--family-panel); border-color: var(--family-accent); backdrop-filter: none; }
@@ -150,3 +149,38 @@ html:has(.folderhop-site) { --family-canvas: #101322; }
 .folderhop-site .steps li { border-color: var(--line); background: var(--family-panel); }
 .folderhop-site .screen-wrap .screen { box-shadow: none; }
 .traverse-site .stage { border-radius: 1.15rem; }
+
+/* Traverse uses solid surfaces outside its interactive desktop demo. */
+.traverse-site .family-nav { background: #211e33; backdrop-filter: none; -webkit-backdrop-filter: none; box-shadow: none; }
+.traverse-site .stage { background: #141322; border-color: #ffffff20; box-shadow: none; }
+.traverse-site .card .icon, .traverse-site .step .icon {
+  padding: .65rem;
+  background: #2b2541;
+  box-shadow: none;
+  stroke: var(--family-accent);
+  transform: none;
+}
+.traverse-site .step .num { color: #b6a4e5; font-size: 1.4rem; }
+.traverse-site #download .pill { transform: none; }
+.traverse-site #download .pill::before { content: none; }
+.traverse-site .dl.mine { border-color: #9c88d5; box-shadow: none; }
+.traverse-site .kb:focus-visible, .traverse-site .kb.listening { outline: 2px solid var(--family-accent); outline-offset: 3px; box-shadow: none; }
+.traverse-site .kb-dir { background: #131222; }
+.traverse-site .kb-dir button.on, .traverse-site .kb-chips button.on {
+  background: var(--family-accent); border-color: var(--family-accent); color: #1b1429; box-shadow: none;
+}
+.traverse-site .kb-chips button { background: #242138; border-color: #58516d; color: #f2f6ff; }
+.traverse-site .kb kbd, .traverse-site .kb #kb-b kbd {
+  background: #30293f; border: 1px solid #736689; color: #f2f6ff; box-shadow: inset 0 -2px #191525;
+}
+.traverse-site .kb kbd small { color: #c4b8db; }
+.traverse-site .kb-arrow { stroke: var(--family-accent); animation: none; }
+.traverse-site details summary::after {
+  content: "+";
+  display: grid;
+  place-items: center;
+  background: #332a47;
+  box-shadow: none;
+  color: #eadfff;
+}
+.traverse-site .mon-label, .traverse-site .seg-label { color: #bbb6cd; }
