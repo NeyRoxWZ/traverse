@@ -12,22 +12,23 @@
 <meta property="og:type" content="website">
 <link rel="icon" type="image/png" href="favicon.png">
 <link rel="apple-touch-icon" href="icon.png">
-<link rel="stylesheet" href="style.css?v=8">
-  <link rel="stylesheet" href="family.css?v=1">
-  <link rel="stylesheet" href="pied-de-page.css?v=1">
+<link rel="stylesheet" href="style.css?v=9">
+  <link rel="stylesheet" href="family.css?v=2">
+  <script src="langue.js?v=1" defer></script>
+  <link rel="stylesheet" href="pied-de-page.css?v=2">
   <script src="pied-de-page.js?v=1" defer></script>
 </head>
 <body class="family traverse-site">
 
 <header class="family-header" id="nav">
   <div class="family-nav">
-    <a class="family-brand" href="#top"><img src="logo.png" alt="" width="28" height="28"><span>Traverse</span></a>
+    <a class="family-brand" href="#top" aria-label="Traverse"><img src="logo.png" alt="" width="28" height="28"><span>Traverse</span></a>
     <nav aria-label="Main navigation">
       <a href="#demo" data-i18n="nav.demo">Live demo</a>
       <a href="#download" data-i18n="nav.download">Download</a>
       <a class="family-github" href="https://github.com/NeyRoxWZ/traverse">GitHub <span aria-hidden="true">↗</span></a>
     </nav>
-    <button class="lang" id="lang" type="button" aria-label="Language / Langue">FR</button>
+    <select id="lang" data-site-language="Traverse" aria-label="Website language"><option value="en">EN</option><option value="fr">FR</option></select>
   </div>
 </header>
 
@@ -139,26 +140,26 @@
 <!-- DIRECTIONS -->
 <section class="section" id="directions">
   <div class="wrap center">
-    <h2 class="reveal" data-i18n="dir.title">With all your computers.</h2>
-    <p class="sub reveal" data-i18n="dir.sub">Windows or Mac, in any direction. Install Traverse on each one and that's it.</p>
-    <div class="combos">
-      <div class="combo glass reveal"><div class="pairviz"><span class="mini w"><span class="scr"></span><span class="base"></span>Windows</span><span class="flow"><i></i></span><span class="mini m"><span class="scr"></span><span class="base"></span>Mac</span></div><h3 data-i18n="dir.c1">Windows ⇄ Mac</h3><p data-i18n="dir.c1p">Ctrl and Cmd swapped, shortcuts translated.</p></div>
-      <div class="combo glass reveal"><div class="pairviz"><span class="mini w"><span class="scr"></span><span class="base"></span>Windows</span><span class="flow"><i></i></span><span class="mini w"><span class="scr"></span><span class="base"></span>Windows</span></div><h3 data-i18n="dir.c2">Windows ⇄ Windows</h3><p data-i18n="dir.c2p">Your desktop and your laptop, one keyboard.</p></div>
-      <div class="combo glass reveal"><div class="pairviz"><span class="mini m"><span class="scr"></span><span class="base"></span>Mac</span><span class="flow"><i></i></span><span class="mini m"><span class="scr"></span><span class="base"></span>Mac</span></div><h3 data-i18n="dir.c3">Mac ⇄ Mac</h3><p data-i18n="dir.c3p">An iMac and a MacBook, one mouse.</p></div>
-    </div>
-    <p class="four-note reveal" data-i18n="dir.four">Up to 4 computers, one on each side of your screen.</p>
+    <h2 data-i18n="dir.title">With all your computers.</h2>
+    <p class="sub" data-i18n="dir.sub">Windows or Mac, in any direction. Install Traverse on each one and that's it.</p>
+    <dl class="system-pairs">
+      <div><dt data-i18n="dir.c1">Windows and Mac</dt><dd data-i18n="dir.c1p">Ctrl and Cmd are mapped automatically.</dd></div>
+      <div><dt data-i18n="dir.c2">Two Windows PCs</dt><dd data-i18n="dir.c2p">Share one keyboard between your desktop and laptop.</dd></div>
+      <div><dt data-i18n="dir.c3">Two Macs</dt><dd data-i18n="dir.c3p">Use the same mouse on your iMac and MacBook.</dd></div>
+    </dl>
+    <p class="four-note" data-i18n="dir.four">Up to 4 computers, one on each side of your screen.</p>
   </div>
 </section>
 
 <!-- STEPS -->
 <section class="section" id="steps">
   <div class="wrap center">
-    <h2 class="reveal" data-i18n="steps.title">Ready in a minute.</h2>
+    <h2 data-i18n="steps.title">Ready in a minute.</h2>
     <div class="steps" id="steps-track">
       <span class="track" aria-hidden="true"><i></i></span>
-      <div class="step glass reveal"><span class="num">1</span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11"/><path d="m7.5 10.5 4.5 4.5 4.5-4.5"/><path d="M5 19.5h14"/></svg><h3 data-i18n="steps.s1">Install</h3><p data-i18n="steps.s1p">On each computer, on the same Wi-Fi.</p></div>
-      <div class="step glass reveal"><span class="num">2</span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg><h3 data-i18n="steps.s2">Connect</h3><p data-i18n="steps.s2p">Click Connect, accept on the other one. No code to type.</p></div>
-      <div class="step glass reveal"><span class="num">3</span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 3.5v17"/><path d="M5 5l9 4-3.6 1.4L9 14z"/></svg><h3 data-i18n="steps.s3">Push</h3><p data-i18n="steps.s3p">Push the cursor against the edge. That's it.</p></div>
+      <div class="step"><span class="num">1</span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11"/><path d="m7.5 10.5 4.5 4.5 4.5-4.5"/><path d="M5 19.5h14"/></svg><h3 data-i18n="steps.s1">Install</h3><p data-i18n="steps.s1p">On each computer, on the same Wi-Fi.</p></div>
+      <div class="step"><span class="num">2</span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg><h3 data-i18n="steps.s2">Connect</h3><p data-i18n="steps.s2p">Click Connect, accept on the other one. No code to type.</p></div>
+      <div class="step"><span class="num">3</span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 3.5v17"/><path d="M5 5l9 4-3.6 1.4L9 14z"/></svg><h3 data-i18n="steps.s3">Push</h3><p data-i18n="steps.s3p">Push the cursor against the edge. That's it.</p></div>
     </div>
   </div>
 </section>
@@ -168,12 +169,12 @@
   <div class="wrap">
     <h2 class="reveal center" data-i18n="feat.title">More than a mouse.</h2>
     <div class="grid">
-      <article class="card glass reveal"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5.5" y="4.5" width="13" height="16" rx="2.5"/><path d="M9 4.5h6v2.5H9z"/><path d="M9 11h6M9 14.5h4"/></svg><h3 data-i18n="feat.clip">Shared clipboard</h3><p data-i18n="feat.clipp">Copy on one computer, paste on the other. Text, images, files and folders.</p></article>
-      <article class="card glass reveal"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3.5H7.5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V8z"/><path d="M14 3.5V8h4.5"/><path d="M9 14h6M12.5 11.5 15 14l-2.5 2.5"/></svg><h3 data-i18n="feat.files">Files across screens</h3><p data-i18n="feat.filesp">Drag a file against the edge, or send it from the menu bar icon.</p></article>
-      <article class="card glass reveal"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6.5 10h1M10.5 10h1M14.5 10h1M8 14h8"/></svg><h3 data-i18n="feat.keys">Shortcuts translated</h3><p data-i18n="feat.keysp">Alt+Tab becomes Cmd+Tab, Alt+F4 becomes Cmd+Q. Every keyboard layout works.</p></article>
-      <article class="card glass reveal"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 3.5v17"/><path d="M5 5l9 4-3.6 1.4L9 14z"/></svg><h3 data-i18n="feat.push">Never by accident</h3><p data-i18n="feat.pushp">It only crosses when you push for a moment. Never during a fullscreen game.</p></article>
-      <article class="card glass reveal"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9.5" rx="2.5"/><path d="M8.5 11V8a3.5 3.5 0 0 1 7 0v3"/></svg><h3 data-i18n="feat.lock">Private and encrypted</h3><p data-i18n="feat.lockp">Everything stays on your network. No account, no server, no tracking.</p></article>
-      <article class="card glass reveal"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg><h3 data-i18n="feat.pair">Pair in one click</h3><p data-i18n="feat.pairp">Computers find each other. Click Connect, accept on the other one.</p></article>
+      <article class="card"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5.5" y="4.5" width="13" height="16" rx="2.5"/><path d="M9 4.5h6v2.5H9z"/><path d="M9 11h6M9 14.5h4"/></svg><h3 data-i18n="feat.clip">Shared clipboard</h3><p data-i18n="feat.clipp">Copy on one computer, paste on the other. Text, images, files and folders.</p></article>
+      <article class="card"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3.5H7.5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V8z"/><path d="M14 3.5V8h4.5"/><path d="M9 14h6M12.5 11.5 15 14l-2.5 2.5"/></svg><h3 data-i18n="feat.files">Files across screens</h3><p data-i18n="feat.filesp">Drag a file against the edge, or send it from the menu bar icon.</p></article>
+      <article class="card"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6.5 10h1M10.5 10h1M14.5 10h1M8 14h8"/></svg><h3 data-i18n="feat.keys">Shortcuts translated</h3><p data-i18n="feat.keysp">Alt+Tab becomes Cmd+Tab, Alt+F4 becomes Cmd+Q. Every keyboard layout works.</p></article>
+      <article class="card"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 3.5v17"/><path d="M5 5l9 4-3.6 1.4L9 14z"/></svg><h3 data-i18n="feat.push">Never by accident</h3><p data-i18n="feat.pushp">It only crosses when you push for a moment. Never during a fullscreen game.</p></article>
+      <article class="card"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9.5" rx="2.5"/><path d="M8.5 11V8a3.5 3.5 0 0 1 7 0v3"/></svg><h3 data-i18n="feat.lock">Private and encrypted</h3><p data-i18n="feat.lockp">Everything stays on your network. No account, no server, no tracking.</p></article>
+      <article class="card"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg><h3 data-i18n="feat.pair">Pair in one click</h3><p data-i18n="feat.pairp">Computers find each other. Click Connect, accept on the other one.</p></article>
     </div>
   </div>
 </section>
@@ -181,9 +182,9 @@
 <!-- SHORTCUTS -->
 <section class="section" id="keys">
   <div class="wrap center">
-    <h2 class="reveal" data-i18n="keys.title">Your shortcuts, translated.</h2>
-    <p class="sub reveal" data-i18n="keys.sub">Keep the shortcuts you know. Traverse turns them into the other system's ones.</p>
-    <div class="kb glass reveal" id="kb" tabindex="0" aria-label="Shortcut translator">
+    <h2 data-i18n="keys.title">Your shortcuts, translated.</h2>
+    <p class="sub" data-i18n="keys.sub">Keep the shortcuts you know. Traverse turns them into the other system's ones.</p>
+    <div class="kb" id="kb" tabindex="0" aria-label="Shortcut translator">
       <div class="kb-dir" role="group"><button type="button" class="on" data-dir="w2m">Windows → Mac</button><button type="button" data-dir="m2w">Mac → Windows</button></div>
       <div class="kb-show">
         <div class="kb-side"><span class="kb-os" id="kb-from">Windows</span><div class="keys" id="kb-a"></div></div>
@@ -200,22 +201,21 @@
 <!-- DOWNLOAD -->
 <section class="section" id="download">
   <div class="wrap center">
-    <div class="icon-tile small glass reveal"><img src="icon.png" alt="" width="80" height="80"></div>
-    <h2 class="reveal" data-i18n="dl.title">Get Traverse.</h2>
-    <p class="sub reveal" data-i18n="dl.sub">Install it on each computer, on the same Wi-Fi or router. A short assistant does the rest.</p>
+    <h2 data-i18n="dl.title">Get Traverse.</h2>
+    <p class="sub" data-i18n="dl.sub">Install it on each computer, on the same Wi-Fi or router. A short assistant does the rest.</p>
     <div class="dl-cards">
-      <div class="dl glass reveal" id="dl-win">
+      <div class="dl" id="dl-win">
         <h3>Windows</h3><p>Windows 10 / 11 · x64</p>
         <a class="pill" href="https://github.com/NeyRoxWZ/traverse/releases/latest/download/Traverse-windows-x64.exe"><svg class="os-logo" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 2h9.5v9.5H2zM12.5 2H22v9.5h-9.5zM2 12.5h9.5V22H2zM12.5 12.5H22V22h-9.5z"/></svg><span data-i18n="dl.win">Download for Windows</span></a>
         <small data-i18n="dl.winp">Run it: Traverse installs itself and starts with Windows.</small>
       </div>
-      <div class="dl glass reveal" id="dl-mac">
+      <div class="dl" id="dl-mac">
         <h3>macOS</h3><p>macOS 13+ · Apple silicon &amp; Intel</p>
         <a class="pill" href="https://github.com/NeyRoxWZ/traverse/releases/latest/download/Traverse-macos.dmg"><svg class="os-logo" viewBox="0 0 24 24" aria-hidden="true"><path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></svg><span data-i18n="dl.mac">Download for Mac</span></a>
         <small data-i18n="dl.macp">Open it and drag Traverse into Applications.</small>
       </div>
     </div>
-    <p class="fine reveal"><a href="https://github.com/NeyRoxWZ/traverse/releases" data-i18n="dl.all">All versions and release notes</a></p>
+    <p class="fine"><a href="https://github.com/NeyRoxWZ/traverse/releases" data-i18n="dl.all">All versions and release notes</a></p>
   </div>
 </section>
 
@@ -224,10 +224,10 @@
   <div class="wrap narrow">
     <h2 class="reveal center" data-i18n="faq.title">Questions.</h2>
     <div class="faq">
-      <details class="glass reveal"><summary data-i18n="faq.q1">Is it really free?</summary><div class="ans"><p data-i18n="faq.a1">Yes. Free and open source under the GPL-3.0. No account, no cloud, no tracking.</p></div></details>
-      <details class="glass reveal"><summary data-i18n="faq.q2">Does it work over the internet?</summary><div class="ans"><p data-i18n="faq.a2">No, only on your local network (same Wi-Fi or router). That keeps it fast and private.</p></div></details>
-      <details class="glass reveal"><summary data-i18n="faq.q3">Can I use it with games?</summary><div class="ans"><p data-i18n="faq.a3">Yes. Traverse never switches while a fullscreen app is in front or while a game hides or locks the cursor. For a windowed game, add it to Settings › Switching › Excluded apps.</p></div></details>
-      <details class="glass reveal"><summary data-i18n="faq.q4">Do all my computers need the same version?</summary><div class="ans"><p data-i18n="faq.a4">Yes. If one computer runs an older version, Traverse tells you which one to update and keeps them apart until then.</p></div></details>
+      <details class="reveal"><summary data-i18n="faq.q1">Is it really free?</summary><div class="ans"><p data-i18n="faq.a1">Yes. Free and open source under the GPL-3.0. No account, no cloud, no tracking.</p></div></details>
+      <details class="reveal"><summary data-i18n="faq.q2">Does it work over the internet?</summary><div class="ans"><p data-i18n="faq.a2">No, only on your local network (same Wi-Fi or router). That keeps it fast and private.</p></div></details>
+      <details class="reveal"><summary data-i18n="faq.q3">Can I use it with games?</summary><div class="ans"><p data-i18n="faq.a3">Yes. Traverse never switches while a fullscreen app is in front or while a game hides or locks the cursor. For a windowed game, add it to Settings › Switching › Excluded apps.</p></div></details>
+      <details class="reveal"><summary data-i18n="faq.q4">Do all my computers need the same version?</summary><div class="ans"><p data-i18n="faq.a4">Yes. If one computer runs an older version, Traverse tells you which one to update and keeps them apart until then.</p></div></details>
     </div>
   </div>
 </section>
@@ -235,6 +235,7 @@
 </main>
 
 <footer class="foot family-footer">
+    <div class="family-footer-mark" aria-hidden="true">Traverse</div>
   <div class="wrap foot-in">
     <a class="brand" href="#top"><img src="logo.png" alt="" width="22" height="22"><span>Traverse</span></a>
     <nav>
@@ -245,9 +246,8 @@
     </nav>
     <p>GPL-3.0 © NeyRox</p>
   </div>
-  <div class="family-footer-mark" aria-hidden="true">Traverse</div>
 </footer>
 
-<script src="app.js?v=9"></script>
+<script src="app.js?v=10" defer></script>
 </body>
 </html>

@@ -1,18 +1,17 @@
 .family-footer {
   --footer-light: var(--family-accent, #a6f4cc);
-  display: flex;
-  flex-direction: column;
-  padding: clamp(2rem, 5vw, 5rem) 0 0;
+  padding: clamp(2.5rem, 6vw, 6rem) 0 1.15rem;
   overflow: clip;
 }
 .family-footer .family-footer-mark {
   display: block;
   width: min(94%, 84rem);
-  margin: clamp(1.4rem, 4vw, 3rem) auto 0;
+  margin: 0 auto;
   padding: .08em 0;
-  background: linear-gradient(180deg, color-mix(in srgb, var(--footer-light) 41%, transparent) 5%, color-mix(in srgb, var(--footer-light) 18%, transparent) 44%, transparent 92%);
+  background: color-mix(in srgb, var(--footer-light) 44%, transparent);
   background-clip: text;
   color: transparent;
+  mask-image: linear-gradient(to bottom, #000 14%, #000b 44%, transparent 76%);
   font: 760 clamp(2.4rem, 14.8vw, 14rem)/.93 system-ui, sans-serif;
   letter-spacing: -.085em;
   text-align: center;
@@ -20,9 +19,29 @@
   user-select: none;
 }
 .family-footer .family-footer-mark.has-light {
-  background-image:
-    radial-gradient(ellipse 18rem 12rem at var(--light-x) var(--light-y), var(--footer-light), transparent 78%),
-    linear-gradient(180deg, color-mix(in srgb, var(--footer-light) 41%, transparent) 5%, color-mix(in srgb, var(--footer-light) 18%, transparent) 44%, transparent 92%);
+  background-image: radial-gradient(ellipse 18rem 12rem at var(--light-x) var(--light-y), var(--footer-light), transparent 78%);
+}
+[data-site-language] {
+  flex: none;
+  padding: .38rem .25rem .38rem .45rem;
+  border: 1px solid #ffffff36;
+  border-radius: .55rem;
+  background: #0003;
+  color: inherit;
+  font: 650 .76rem system-ui, sans-serif;
+  cursor: pointer;
+}
+[data-site-language]:hover { background: #ffffff19; }
+@media (max-width: 32rem) {
+  nav:has(> [data-site-language]), .family .family-nav { gap: .3rem; padding-inline: .55rem; }
+  nav:has(> [data-site-language]) .brand, .family-nav .family-brand { gap: .22rem; }
+  nav:has(> [data-site-language]) .brand img, .family-nav .family-brand img { width: 23px; height: 23px; }
+  nav:has(> [data-site-language]) .navigation-links, .family-nav nav { gap: 0; font-size: .73rem; }
+  nav:has(> [data-site-language]) .navigation-links a, .family-nav nav a { padding-inline: .26rem; white-space: nowrap; }
+  nav:has(> [data-site-language]) .navigation-links .repository span, .family-nav .family-github span { display: none; }
+}
+@media (max-width: 25rem) {
+  nav:has(> [data-site-language]) .brand span, .family-nav .family-brand span { display: none; }
 }
 @media (forced-colors: active) {
   .family-footer .family-footer-mark { color: CanvasText; background: none; }
