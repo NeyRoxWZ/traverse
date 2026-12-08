@@ -4,6 +4,9 @@
 
   // ------------------------------------------------------------------ i18n
   const FR = {
+    "family.fact1.title": "Souris et clavier", "family.fact1.copy": "Un seul ensemble pour vos ordinateurs",
+    "family.fact2.title": "Presse-papiers partagé", "family.fact2.copy": "Texte, images et fichiers",
+    "family.fact3.title": "Réseau local", "family.fact3.copy": "Sans compte",
     "nav.demo": "Démo", "nav.features": "Fonctions", "nav.privacy": "Confidentialité", "nav.faq": "FAQ", "nav.download": "Télécharger",
     "hero.eyebrow": "Gratuit · Open source · Mac et Windows",
     "hero.t1": "Une souris.", "hero.t2": "Tous tes ordis.",
@@ -112,28 +115,6 @@
   // ------------------------------------------------------------------ reveals + nav colour
   const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } }), { rootMargin: "0px 0px -8% 0px" });
   document.querySelectorAll(".reveal").forEach(el => io.observe(el));
-  const nav = document.getElementById("nav");
-  const darkSecs = [...document.querySelectorAll(".stage")];
-  const navLinks = [...document.querySelectorAll(".links a")];
-  const secs = navLinks.map(a => document.querySelector(a.getAttribute("href")));
-  const navTone = () => {
-    const box = nav.firstElementChild.getBoundingClientRect(), y = box.top + box.height / 2;
-    nav.classList.toggle("on-dark", darkSecs.some(s => { const r = s.getBoundingClientRect(); return r.top <= y && r.bottom > y; }));
-    nav.classList.toggle("scrolled", scrollY > 30);
-    const max = document.documentElement.scrollHeight - innerHeight;
-    nav.style.setProperty("--p", max > 0 ? (scrollY / max).toFixed(4) : 0);
-    let here = -1;
-    secs.forEach((sec, i) => { if (sec && sec.getBoundingClientRect().top < innerHeight * 0.45) here = i; });
-    navLinks.forEach((a, i) => a.classList.toggle("here", i === here));
-  };
-
-  // Mobile menu.
-  const burger = document.getElementById("burger");
-  const setMenu = open => { nav.classList.toggle("open", open); burger.setAttribute("aria-expanded", open); };
-  burger.addEventListener("click", () => setMenu(!nav.classList.contains("open")));
-  document.querySelectorAll("#sheet a").forEach(a => a.addEventListener("click", () => setMenu(false)));
-  addEventListener("scroll", () => { if (nav.classList.contains("open")) setMenu(false); }, { passive: true });
-
   // Cascades: neighbours appear one after the other.
   for (const group of document.querySelectorAll(".grid, .dl-cards, .faq, .combos, .steps")) {
     [...group.children].forEach((el, i) => el.style.setProperty("--d", `${i * 0.08}s`));
@@ -513,7 +494,5 @@
     return { refreshText };
   })();
 
-  addEventListener("scroll", navTone, { passive: true });
-  navTone();
   applyLang();
 })();

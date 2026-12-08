@@ -1,0 +1,29 @@
+.family-footer {
+  --footer-light: var(--family-accent, #a6f4cc);
+  display: flex;
+  flex-direction: column;
+  padding: clamp(2rem, 5vw, 5rem) 0 0;
+  overflow: clip;
+}
+.family-footer .family-footer-mark {
+  display: block;
+  width: min(94%, 84rem);
+  margin: clamp(1.4rem, 4vw, 3rem) auto 0;
+  padding: .08em 0;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--footer-light) 41%, transparent) 5%, color-mix(in srgb, var(--footer-light) 18%, transparent) 44%, transparent 92%);
+  background-clip: text;
+  color: transparent;
+  font: 760 clamp(2.4rem, 14.8vw, 14rem)/.93 system-ui, sans-serif;
+  letter-spacing: -.085em;
+  text-align: center;
+  white-space: nowrap;
+  user-select: none;
+}
+.family-footer .family-footer-mark.has-light {
+  background-image:
+    radial-gradient(ellipse 18rem 12rem at var(--light-x) var(--light-y), var(--footer-light), transparent 78%),
+    linear-gradient(180deg, color-mix(in srgb, var(--footer-light) 41%, transparent) 5%, color-mix(in srgb, var(--footer-light) 18%, transparent) 44%, transparent 92%);
+}
+@media (forced-colors: active) {
+  .family-footer .family-footer-mark { color: CanvasText; background: none; }
+}
