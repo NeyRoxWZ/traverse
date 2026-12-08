@@ -55,6 +55,15 @@ Télécharge la dernière version dans **[Releases](https://github.com/NeyRoxWZ/
 
 Au premier lancement, un petit **assistant** te guide : langue → autorisations (Mac) → trouver ton autre ordinateur → sa place. Installe Traverse sur chaque ordinateur, sur le même Wi-Fi ou la même box. **Tous doivent avoir la même version** : si l'un est en retard, Traverse te dit lequel mettre à jour.
 
+### Homebrew (macOS)
+
+Le dépôt Homebrew du projet installe l’app macOS.
+
+```bash
+brew tap neyroxwz/traverse https://github.com/NeyRoxWZ/traverse
+brew install --cask neyroxwz/traverse/traverse
+```
+
 ## Questions fréquentes
 
 **C'est vraiment gratuit ?** Oui, gratuit et open source (GPL-3.0). Sans compte, sans cloud, sans suivi.

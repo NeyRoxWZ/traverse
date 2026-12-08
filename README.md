@@ -83,6 +83,15 @@ On first launch, a short **setup assistant** guides you:
 
 That's it. Install Traverse on each computer, all on the same Wi-Fi or router. **Every computer must run the same version of Traverse**: if one is behind, Traverse tells you which one to update.
 
+### Homebrew (macOS)
+
+The project’s Homebrew tap installs the macOS app.
+
+```bash
+brew tap neyroxwz/traverse https://github.com/NeyRoxWZ/traverse
+brew install --cask neyroxwz/traverse/traverse
+```
+
 ## Comparison
 
 | | Traverse | Synergy | Barrier / Input Leap | Mouse Without Borders | ShareMouse |

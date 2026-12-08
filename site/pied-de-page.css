@@ -21,28 +21,6 @@
 .family-footer .family-footer-mark.has-light {
   background-image: radial-gradient(ellipse 18rem 12rem at var(--light-x) var(--light-y), var(--footer-light), transparent 78%);
 }
-[data-site-language] {
-  flex: none;
-  padding: .38rem .25rem .38rem .45rem;
-  border: 1px solid #ffffff36;
-  border-radius: .55rem;
-  background: #0003;
-  color: inherit;
-  font: 650 .76rem system-ui, sans-serif;
-  cursor: pointer;
-}
-[data-site-language]:hover { background: #ffffff19; }
-@media (max-width: 32rem) {
-  nav:has(> [data-site-language]), .family .family-nav { gap: .3rem; padding-inline: .55rem; }
-  nav:has(> [data-site-language]) .brand, .family-nav .family-brand { gap: .22rem; }
-  nav:has(> [data-site-language]) .brand img, .family-nav .family-brand img { width: 23px; height: 23px; }
-  nav:has(> [data-site-language]) .navigation-links, .family-nav nav { gap: 0; font-size: .73rem; }
-  nav:has(> [data-site-language]) .navigation-links a, .family-nav nav a { padding-inline: .26rem; white-space: nowrap; }
-  nav:has(> [data-site-language]) .navigation-links .repository span, .family-nav .family-github span { display: none; }
-}
-@media (max-width: 25rem) {
-  nav:has(> [data-site-language]) .brand span, .family-nav .family-brand span { display: none; }
-}
 @media (forced-colors: active) {
   .family-footer .family-footer-mark { color: CanvasText; background: none; }
 }

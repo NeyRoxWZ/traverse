@@ -4,6 +4,47 @@
 
   // ------------------------------------------------------------------ i18n
   const FR = {
+    "family.demo": "Essayez ici.",
+    "family.demo.intro": "Suivez les étapes pour essayer le parcours avec des données d’exemple.",
+    "family.step0": "Placez le pointeur sur Windows",
+    "family.step1": "Poussez contre le bord",
+    "family.step2": "Passez sur l’autre écran",
+    "family.feature0.title": "Poussez pour passer",
+    "family.feature0.copy": "Poussez contre le bord pour changer d’écran. Votre souris et votre clavier suivent.",
+    "family.feature1.title": "Partagez le presse-papiers",
+    "family.feature1.copy": "Copiez du texte, des images, des fichiers ou des dossiers, puis collez-les sur l’autre ordinateur.",
+    "family.feature2.title": "Gardez vos raccourcis",
+    "family.feature2.copy": "Traverse adapte les raccourcis clavier entre macOS et Windows.",
+    "family.feature3.title": "Envoyez des fichiers",
+    "family.feature3.copy": "Poussez un fichier contre le bord ou envoyez-le depuis la barre des menus ou la zone de notification.",
+    "family.keyboard": "Essayez le traducteur de raccourcis",
+    "family.features": "Partagez votre bureau plus facilement.",
+    "family.privacy": "Privé par conception.",
+    "family.priv0.title": "Réseau local",
+    "family.priv0.copy": "Associez des ordinateurs connectés au même réseau.",
+    "family.priv1.title": "Transferts chiffrés",
+    "family.priv1.copy": "Les entrées, le presse-papiers et le partage de fichiers entre ordinateurs associés sont chiffrés.",
+    "family.priv2.title": "Sans compte",
+    "family.priv2.copy": "Traverse fonctionne sans compte, sans relais cloud et sans télémétrie.",
+    "family.download": "Téléchargez Traverse.",
+    "family.mac": "Télécharger pour Mac",
+    "family.first.title": "Première ouverture",
+    "family.first.copy": "Ouvrez le DMG et glissez l’app dans Applications. Si macOS vous demande de confirmer, suivez l’indication dans Réglages Système → Confidentialité et sécurité.",
+    "family.brew": "Installer avec Homebrew",
+    "family.copy": "Copier",
+    "family.win": "Télécharger pour Windows",
+    "family.win.title": "Installation sur Windows",
+    "family.win.copy": "Ouvrez le fichier .exe et suivez les étapes d’installation.",
+    "family.faq": "Questions fréquentes.",
+    "family.faq0.q": "Quels ordinateurs puis-je associer ?",
+    "family.faq0.a": "Un PC Windows avec un Mac, deux PC Windows ou deux Mac. Connectez-les au même réseau local.",
+    "family.faq1.q": "Traverse fonctionne-t-il sur Internet ?",
+    "family.faq1.a": "Les ordinateurs communiquent sur votre réseau local. Connectez-les au même Wi-Fi ou routeur.",
+    "family.faq2.q": "Puis-je l’utiliser avec des jeux ?",
+    "family.faq2.a": "Traverse suspend le passage lorsqu’une app est en plein écran ou verrouille le curseur. Ajoutez les jeux fenêtrés aux exclusions si besoin.",
+    "family.faq3.q": "Tous les ordinateurs doivent-ils avoir la même version ?",
+    "family.faq3.a": "Oui. Installez la même version sur les ordinateurs à associer.",
+    "family.skip": "Aller au contenu",
     "family.fact1.title": "Souris et clavier", "family.fact1.copy": "Un seul ensemble pour vos ordinateurs",
     "family.fact2.title": "Presse-papiers partagé", "family.fact2.copy": "Texte, images et fichiers",
     "family.fact3.title": "Réseau local", "family.fact3.copy": "Sans compte",
@@ -82,67 +123,10 @@
   const applyLang = () => {
     document.documentElement.lang = lang;
     for (const n of nodes) n.innerHTML = t(n.dataset.i18n);
-    applyOS();
     demo.refreshText();
     if (window.__kb) window.__kb();
   };
   siteLanguage.onChange(() => { lang = siteLanguage.value; applyLang(); });
-
-  // ------------------------------------------------------------------ download button for this system
-  const ua = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || navigator.userAgent;
-  const mobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/i.test(ua) && !/Macintosh.*Chrome/i.test(navigator.userAgent) && "ontouchend" in document);
-  const os = mobile ? "" : /Mac/i.test(ua) ? "mac" : /Win/i.test(ua) ? "win" : "";
-  function applyOS() {
-    const b = document.getElementById("hero-dl");
-    if (os === "mac") { b.href = "https://github.com/NeyRoxWZ/traverse/releases/latest/download/Traverse-macos.dmg"; b.querySelector("span").textContent = t("dyn.dlMac"); }
-    if (os === "win") { b.href = "https://github.com/NeyRoxWZ/traverse/releases/latest/download/Traverse-windows-x64.exe"; b.querySelector("span").textContent = t("dyn.dlWin"); }
-    if (os) document.getElementById(os === "mac" ? "dl-mac" : "dl-win").classList.add("mine");
-    // The hero button gets this system's logo in front of its text.
-    if (os && !b.querySelector(".os-logo")) b.insertAdjacentHTML("afterbegin", document.querySelector(os === "mac" ? "#dl-mac .os-logo" : "#dl-win .os-logo").outerHTML);
-  }
-
-  // Latest stable version.
-  fetch("https://api.github.com/repos/NeyRoxWZ/traverse/releases/latest")
-    .then(r => (r.ok ? r.json() : null))
-    .then(j => { if (j && j.tag_name) document.getElementById("ver").textContent = j.tag_name; })
-    .catch(() => {});
-
-  // FAQ: answers open and close smoothly.
-  const smooth = !matchMedia("(prefers-reduced-motion: reduce)").matches;
-  for (const d of document.querySelectorAll(".faq details")) {
-    const sum = d.querySelector("summary"), ans = d.querySelector(".ans");
-    let anim = null;
-    sum.addEventListener("click", e => {
-      if (!smooth) return;
-      e.preventDefault();
-      const from = d.offsetHeight;
-      if (anim) anim.cancel();
-      const opening = !d.open || d.classList.contains("closing");
-      d.classList.toggle("closing", !opening);
-      if (opening) d.open = true;
-      const to = opening ? sum.offsetHeight + ans.offsetHeight : sum.offsetHeight;
-      d.style.overflow = "hidden";
-      anim = d.animate({ height: [`${from}px`, `${to}px`] }, { duration: opening ? 520 : 420, easing: "cubic-bezier(.2,.8,.2,1)" });
-      ans.animate(opening ? { opacity: [0, 1], transform: ["translateY(-8px)", "none"] } : { opacity: [1, 0], transform: ["none", "translateY(-6px)"] },
-        { duration: opening ? 520 : 300, easing: "cubic-bezier(.2,.8,.2,1)", fill: "forwards" });
-      anim.onfinish = () => {
-        if (!opening) d.open = false;
-        d.classList.remove("closing");
-        d.style.overflow = "";
-        anim = null;
-      };
-    });
-  }
-
-  // ------------------------------------------------------------------ steps: the line fills as you scroll
-  const stepsTrack = document.getElementById("steps-track");
-  const fillSteps = () => {
-    const r = stepsTrack.getBoundingClientRect();
-    const k = Math.min(1, Math.max(0, (innerHeight * 0.8 - r.top) / (r.height + innerHeight * 0.3)));
-    stepsTrack.style.setProperty("--fill", k.toFixed(3));
-  };
-  addEventListener("scroll", fillSteps, { passive: true });
-  fillSteps();
 
   // ------------------------------------------------------------------ shortcut translator
   (() => {
@@ -226,7 +210,9 @@
 
   // ------------------------------------------------------------------ the demo
   const demo = (() => {
-    const sec = document.getElementById("demo");
+    const sec = document.getElementById("traverse-demo");
+    const guide = [...document.querySelectorAll("[data-demo-guide] li")];
+    let guideStep;
     const desk = document.getElementById("desk");
     const cur = document.getElementById("vcursor");
     const ripple = document.getElementById("ripple");
@@ -287,6 +273,14 @@
     }
 
     function paint() {
+      const current = active === "mac" ? 2 : pressure > 0 ? 1 : 0;
+      if (current !== guideStep) {
+        guide.forEach((step, index) => {
+          if (index === current) step.setAttribute("aria-current", "step");
+          else step.removeAttribute("aria-current");
+        });
+        guideStep = current;
+      }
       cur.style.transform = `translate(${pos.x - 2}px, ${pos.y - 2}px)`;
       meter.style.width = `${Math.round(pressure * 100)}%`;
       const p = Math.min(1, pressure);
