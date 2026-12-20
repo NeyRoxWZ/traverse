@@ -2,6 +2,10 @@
 
 All notable changes to Traverse. Versions follow [semantic versioning](https://semver.org).
 
+## 0.6.26 (experimental)
+- Fixed: going back from the controlled computer could get stuck (cursor trapped, random clicks needed). The "give the mouse back" message was sent only once; it is now repeated until it gets through.
+- Fixed: going back is less sensitive to Wi-Fi hiccups.
+
 ## 0.6.25 (experimental)
 - Fixed (Mac): notifications still showed the Script Editor icon (macOS refuses system notifications for self-signed apps). They're now Traverse-style bubbles with the Traverse logo, top right, like on Windows.
 - Fixed (Mac): *System Settings › General › Login Items* showed a generic "exec" icon for Traverse. It now shows Traverse with its logo.

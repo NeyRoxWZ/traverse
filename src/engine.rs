@@ -180,6 +180,11 @@ pub struct Engine {
     panic: bool,
     /// Raccourci « changer d'ordinateur » tapé pendant le pilotage : on revient ici.
     go_home: bool,
+    /// Dernier retour rendu (à qui, où) : répété tant qu'il envoie encore sa souris.
+    left: Option<(u64, f32, Instant)>,
+    left_again: Instant,
+    /// Mouvements reçus alors qu'on n'est pas piloté (son « J'arrive » s'est perdu).
+    strays: u8,
     /// Dernier ordinateur piloté (le raccourci y retourne).
     last_target: Option<u64>,
     /// Secousse de la souris : sens du dernier grand mouvement et instants des allers-retours.
@@ -297,6 +302,9 @@ impl Engine {
             panic: false,
             go_home: false,
             last_target: None,
+            left: None,
+            left_again: Instant::now(),
+            strays: 0,
             shake_sign: 0,
             shake_flips: Vec::new(),
             status_dirty: true,
@@ -977,6 +985,7 @@ impl Engine {
                 if ok {
                     self.anchor = pt;
                 }
+                self.pressure.window = 0.12;
                 if self.pressure.tick(now, dt, ok) {
                     self.approach_sent = None;
                     self.start_sending(b);
@@ -991,6 +1000,7 @@ impl Engine {
                 if ok {
                     self.anchor = pt;
                 }
+                self.pressure.window = crate::detect::REMOTE_PUSH_WINDOW;
                 if self.pressure.tick(now, dt, ok) {
                     self.approach_sent = None;
                     self.leave_back(b);
@@ -1111,7 +1121,10 @@ impl Engine {
         }
         let r = b.screen_at(self.anchor);
         let f = frac_along(self.ret_edge(), &r, self.anchor);
-        self.send(Msg::Leave { frac: span_out(self.span_of(self.controller), f) });
+        let out = span_out(self.span_of(self.controller), f);
+        self.send(Msg::Leave { frac: out });
+        self.left = self.controller.map(|id| (id, out, Instant::now()));
+        config::log(&format!("retour vers {}", self.name_of(self.controller)));
         self.end_receiving(b);
         // Le curseur local reste un peu en retrait, pour ne pas re-déclencher.
         b.warp(point_on_edge(self.ret_edge(), &r, f, ENTRY_INSET));
@@ -1191,6 +1204,36 @@ impl Engine {
         }
     }
 
+    /// Un ordinateur nous envoie sa souris alors qu'on ne l'est pas : un message s'est perdu.
+    /// Sans ça, son curseur restait coincé chez lui (il croyait toujours nous piloter).
+    fn on_stray_motion(&mut self, from: u64) {
+        let m = match self.left {
+            // Notre « je te rends la souris » ne lui est pas parvenu : on le redit.
+            Some((id, frac, t)) if id == from && t.elapsed().as_secs_f32() < 30.0 => {
+                if self.left_again.elapsed().as_secs_f32() < 0.15 || t.elapsed().as_secs_f32() < 0.15 {
+                    return;
+                }
+                self.left_again = Instant::now();
+                Msg::Leave { frac }
+            }
+            // Son « J'arrive » ne nous est pas parvenu : qu'il reprenne sa souris.
+            _ => {
+                self.strays = self.strays.saturating_add(1);
+                if self.strays < 20 {
+                    return;
+                }
+                self.strays = 0;
+                Msg::Abort
+            }
+        };
+        config::log("souris reçue sans pilotage : on le lui redit");
+        #[cfg(test)]
+        self.outbox.borrow_mut().push(m.clone());
+        if let Some(n) = &self.net {
+            n.send_to(from, m);
+        }
+    }
+
     fn release_all(&mut self, b: &mut dyn Backend) {
         self.text_keys = [false; 256];
         self.remap = [0; 256];
@@ -1260,6 +1303,8 @@ impl Engine {
                 }
                 self.release_all(b);
                 self.approach = None;
+                self.left = None;
+                self.strays = 0;
                 self.controller = Some(from);
                 self.session_at = Instant::now();
                 b.keep_awake(true);
@@ -1305,6 +1350,7 @@ impl Engine {
                     self.tick_on(b);
                 }
             }
+            Msg::Motion { .. } if self.mode == Mode::Idle => self.on_stray_motion(from),
             _ if self.mode != Mode::Receiving || self.controller != Some(from) => {}
             Msg::Motion { dx, dy } => {
                 let (dx, dy) = (dx as i32, dy as i32);
@@ -1771,6 +1817,21 @@ mod tests {
         assert!(e.on_captured_key(&mut b, 0x4F, true));
         e.on_tick(&mut b);
         assert_eq!(e.mode(), Mode::Idle, "raccourci : retour");
+    }
+
+    #[test]
+    fn lost_return_is_repeated() {
+        let mut e = Engine::new(Config::load());
+        let mut b = Fake { cur: (500, 400), captured: false, window: None };
+        e.on_net(&mut b, NetEvent::Peers(vec![peer(1, Edge::Left)]));
+        e.on_net(&mut b, NetEvent::Msg(1, Msg::Enter { edge: Edge::Right, frac: 0.5 }));
+        e.anchor = b.cur;
+        e.leave_back(&mut b);
+        e.outbox.borrow_mut().clear();
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        // Il n'a pas reçu le retour : sa souris arrive encore.
+        e.on_net(&mut b, NetEvent::Msg(1, Msg::Motion { dx: -3, dy: 0 }));
+        assert!(matches!(e.outbox.borrow()[..], [Msg::Leave { .. }]), "retour répété");
     }
 
     #[test]

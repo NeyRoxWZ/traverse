@@ -57,12 +57,16 @@ impl Edge {
 
 /// Fenêtre pendant laquelle un mouvement compte encore comme "je pousse".
 const PUSH_WINDOW: f32 = 0.12;
+pub const REMOTE_PUSH_WINDOW: f32 = 0.18;
 /// Temps pour que la jauge se vide entièrement quand on arrête de pousser.
 const DECAY_SECS: f32 = 0.35;
 
 /// Jauge de pression : se remplit en `hold` secondes de poussée continue,
 /// se vide si on relâche, se remet à zéro si on quitte le bord.
 pub struct Pressure {
+    /// Délai pendant lequel une poussée compte encore (plus large quand les mouvements
+    /// arrivent par le réseau : ils sont irréguliers en Wi-Fi).
+    pub window: f32,
     hold: f32,
     progress: f32,
     last_push: Option<f32>,
@@ -70,7 +74,7 @@ pub struct Pressure {
 
 impl Pressure {
     pub fn new(hold_secs: f32) -> Self {
-        Pressure { hold: hold_secs.max(0.05), progress: 0.0, last_push: None }
+        Pressure { window: PUSH_WINDOW, hold: hold_secs.max(0.05), progress: 0.0, last_push: None }
     }
 
     pub fn push(&mut self, now: f32, amount: i32) {
@@ -85,7 +89,7 @@ impl Pressure {
             self.reset();
             return false;
         }
-        let pushing = self.last_push.is_some_and(|t| now - t <= PUSH_WINDOW);
+        let pushing = self.last_push.is_some_and(|t| now - t <= self.window);
         if pushing {
             self.progress += dt / self.hold;
         } else {
