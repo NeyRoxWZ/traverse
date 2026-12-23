@@ -2,7 +2,8 @@
 
 All notable changes to Traverse. Versions follow [semantic versioning](https://semver.org).
 
-## 0.6.32 (experimental)
+## 0.6.33 (experimental)
+- Fixed (Mac): "View its screen" and "Find a file" could open no window at all.
 - Improved: the live screen window opens as large as the screen (Discord films a window at its real size, so the small window looked bad), with full screen on double-click or F11 on Windows.
 - Improved: sharper live screen: 1600 px / 15 fps (light), 1920 px / 30 fps (normal), 2560 px / 30 fps (high), and faster display on Windows.
 

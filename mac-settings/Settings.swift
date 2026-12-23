@@ -2516,6 +2516,12 @@ struct TraverseSettingsApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
     @StateObject private var model = Model()
 
+    init() {
+        // Sinon macOS prend nos arguments (nom de l'ordinateur…) pour des fichiers à ouvrir, et
+        // la fenêtre ne s'affiche pas.
+        UserDefaults.standard.register(defaults: ["NSTreatUnknownArgumentsAsOpen": "NO"])
+    }
+
     var body: some Scene {
         Window("Réglages Traverse", id: "settings") {
             if let t = toastText {
