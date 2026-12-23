@@ -6,6 +6,7 @@ use crate::config;
 
 /// (version où c'est arrivé, titre, texte, page des réglages : "" = aucune).
 const ITEMS: &[(u16, &str, &str, &str)] = &[
+    (628, "Écran en direct", "Voir l'écran de l'autre ordinateur en direct, fluide, pour le partager dans Discord. À activer dans les réglages.", "general#live_view"),
     (622, "Appli du téléphone", "Une page sur l'écran d'accueil du téléphone : envoie photos, fichiers et texte à cet ordinateur.", "general#phone_app"),
     (622, "Profils", "Enregistre tes réglages actuels sous un nom, puis reviens-y d'un clic.", "about#profiles"),
     (622, "Déposer là où je lâche", "Un fichier glissé arrive dans le dossier ou sur le bureau où tu le lâches.", "general#drop_here"),

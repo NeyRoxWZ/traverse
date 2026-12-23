@@ -167,6 +167,8 @@ pub enum Purpose {
     Preview,
     /// À imprimer sur l'imprimante de l'ordinateur qui reçoit.
     Print,
+    /// Écran en direct : suite d'images JPEG, chacune remplace la précédente.
+    Screen,
 }
 
 /// Ce qui arrive de l'autre appareil.
@@ -303,6 +305,7 @@ fn send_files(w: &mut Writer, paths: &[PathBuf], purpose: Purpose, max: Option<u
         Purpose::Folder => 3,
         Purpose::Preview => 4,
         Purpose::Print => 5,
+        Purpose::Screen => 6,
     }];
     head.extend_from_slice(&total.to_le_bytes());
     if purpose == Purpose::Folder {
@@ -399,6 +402,33 @@ pub fn send_folder(target: Target, sub: String, path: PathBuf, mtime: u64) {
             }
         })
         .ok();
+}
+
+/// Dernière image de l'écran en direct reçue (dans le dossier temporaire).
+pub const LIVE_FILE: &str = "traverse-live.jpg";
+
+/// Écran en direct : envoie des images JPEG tant que `next` en fournit (elle règle aussi la cadence).
+/// Renvoie quand `next` rend `None` ou que la connexion tombe.
+pub fn stream_screen(target: Target, mut next: impl FnMut() -> Option<Vec<u8>>) {
+    let r = (|| -> std::io::Result<()> {
+        let mut w = Writer::connect(target)?;
+        let mut head = vec![6u8];
+        head.extend_from_slice(&0u64.to_le_bytes());
+        w.frame(FILES, &head)?;
+        while let Some(jpg) = next() {
+            let mut h = (jpg.len() as u64).to_le_bytes().to_vec();
+            h.extend_from_slice(b"ecran.jpg");
+            w.frame(FILE, &h)?;
+            for c in jpg.chunks(CHUNK_SIZE) {
+                w.frame(CHUNK, c)?;
+            }
+            w.out.flush()?;
+        }
+        w.finish()
+    })();
+    if let Err(e) = r {
+        config::log(&format!("écran en direct interrompu : {e}"));
+    }
 }
 
 /// Fichier d'aperçu reçu (dans le dossier temporaire).
@@ -543,6 +573,11 @@ struct Receive {
 impl Receive {
     fn path_for(&mut self, rel: &str) -> Option<PathBuf> {
         let mut parts = safe_parts(rel)?;
+        if self.purpose == Purpose::Screen {
+            // Écrit à côté puis renomme : la fenêtre ne lit jamais une image à moitié reçue.
+            self.tops = vec![(parts[0].clone(), LIVE_FILE.into())];
+            return Some(self.dest.join(format!("{LIVE_FILE}.part")));
+        }
         if self.purpose == Purpose::Preview {
             // Toujours le même fichier, lu par la fenêtre d'aperçu.
             self.tops = vec![(parts[0].clone(), PREVIEW_FILE.into())];
@@ -633,6 +668,7 @@ fn handle_inner(
                     Some(&3) => Purpose::Folder,
                     Some(&4) => Purpose::Preview,
                     Some(&5) => Purpose::Print,
+                    Some(&6) => Purpose::Screen,
                     _ => Purpose::Clipboard,
                 };
                 let mut folder_mtime = 0;
@@ -643,7 +679,7 @@ fn handle_inner(
                         let sub = String::from_utf8_lossy(data.get(17..).unwrap_or(&[])).into_owned();
                         crate::shared::dest_dir(&sub).ok_or("dossier partagé : chemin refusé")?
                     }
-                    Purpose::Preview => std::env::temp_dir(),
+                    Purpose::Preview | Purpose::Screen => std::env::temp_dir(),
                     Purpose::Print => std::env::temp_dir().join("traverse-print"),
                     _ => downloads_dir(),
                 };
@@ -685,6 +721,10 @@ fn handle_inner(
                 if *left == 0 {
                     let (mut f, _) = r.file.take().unwrap();
                     f.flush().map_err(|e| e.to_string())?;
+                    if r.purpose == Purpose::Screen {
+                        drop(f);
+                        let _ = std::fs::rename(r.dest.join(format!("{LIVE_FILE}.part")), r.dest.join(LIVE_FILE));
+                    }
                 }
             }
             END => {
@@ -703,7 +743,7 @@ fn handle_inner(
                             Purpose::Drop => Incoming::Dropped(paths),
                             Purpose::Open => Incoming::Opened(paths),
                             Purpose::Print => Incoming::Printed(paths),
-                            Purpose::Preview => return Ok(()),
+                            Purpose::Preview | Purpose::Screen => return Ok(()),
                             Purpose::Folder => {
                                 for p in &paths {
                                     crate::shared::received(p, r.folder_mtime);
@@ -767,6 +807,27 @@ mod tests {
         assert_eq!(portable_name("CON.txt"), "_CON.txt");
         assert_eq!(portable_name("notes. "), "notes");
         assert_eq!(portable_name("été 2026 «ok».mp4"), "été 2026 «ok».mp4");
+    }
+
+    #[test]
+    fn live_screen_frames_replace_each_other() {
+        let cipher = Cipher::new("ABCD-EFGH");
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let addr = listener.local_addr().unwrap();
+        let c2 = cipher.clone();
+        let server = std::thread::spawn(move || {
+            let (s, _) = listener.accept().unwrap();
+            let opener = move |b: &[u8]| proto::decode_bulk(b, &c2).map(|(_, p)| p);
+            handle(s, &opener, &|_| {}).unwrap();
+        });
+        let mut n = 0u8;
+        stream_screen((addr, cipher, 7), || {
+            n += 1;
+            (n <= 3).then(|| vec![n; 3000])
+        });
+        server.join().unwrap();
+        let got = std::fs::read(std::env::temp_dir().join(LIVE_FILE)).unwrap();
+        assert_eq!(got, vec![3u8; 3000]);
     }
 
     #[test]

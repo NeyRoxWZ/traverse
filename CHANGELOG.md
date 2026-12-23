@@ -2,6 +2,9 @@
 
 All notable changes to Traverse. Versions follow [semantic versioning](https://semver.org).
 
+## 0.6.28 (experimental)
+- New: live screen of the other computer. In Settings, "Watch the other screen live" (off / light / normal / high quality); then "View screen" in the tray opens a smooth window you can share in Discord. Off by default: the other computer only works while the window is open.
+
 ## 0.6.27 (experimental)
 - Fixed: returning from the controlled computer needed far too much pushing. The return delay now follows the quick setting on both computers, and the push is no longer missed when macOS reports the cursor position late.
 

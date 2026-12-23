@@ -134,6 +134,10 @@ extern "C" {
     fn CGBitmapContextCreate(data: *mut c_void, w: usize, h: usize, bpc: usize, bpr: usize, cs: *mut c_void, info: u32) -> CGContextRef;
     fn CGBitmapContextCreateImage(ctx: CGContextRef) -> CGImageRef;
     fn CGContextDrawImage(ctx: CGContextRef, rect: CGRect, img: CGImageRef);
+    fn CGDisplayCreateImage(d: u32) -> CGImageRef;
+    fn CGImageGetWidth(img: CGImageRef) -> usize;
+    fn CGImageGetHeight(img: CGImageRef) -> usize;
+    fn CGContextSetInterpolationQuality(ctx: CGContextRef, q: i32);
     fn CGPreflightScreenCaptureAccess() -> bool;
     fn CGRequestScreenCaptureAccess() -> bool;
     fn _CGSDefaultConnection() -> i32;
@@ -986,6 +990,31 @@ pub fn open_url(url: &str) {
 /// Capture de l'écran principal en PNG (autorisation « Enregistrement de l'écran »).
 pub fn capture_screen(path: &Path) -> bool {
     std::process::Command::new("screencapture").args(["-x", "-t", "png"]).arg(path).status().is_ok_and(|s| s.success()) && path.exists()
+}
+
+/// Pixels de l'écran principal réduits à `max_w` de large (pour l'écran en direct).
+pub fn grab_pixels(max_w: usize) -> Option<(Vec<u8>, usize, usize, jpeg_encoder::ColorType)> {
+    unsafe {
+        let img = CGDisplayCreateImage(CGMainDisplayID());
+        if img.is_null() {
+            return None;
+        }
+        let (sw, sh) = (CGImageGetWidth(img), CGImageGetHeight(img));
+        let (w, h) = if sw > max_w { (max_w, sh * max_w / sw) } else { (sw, sh) };
+        let mut px = vec![0u8; w * h * 4];
+        let cs = CGColorSpaceCreateDeviceRGB();
+        // 5 = RGB + octet ignoré : l'encodeur JPEG n'a pas besoin de transparence.
+        let ctx = CGBitmapContextCreate(px.as_mut_ptr() as *mut c_void, w, h, 8, w * 4, cs, 5);
+        let ok = !ctx.is_null() && w > 0 && h > 0;
+        if ok {
+            CGContextSetInterpolationQuality(ctx, 3);
+            CGContextDrawImage(ctx, CGRect { origin: CGPoint { x: 0.0, y: 0.0 }, size: CGSize { width: w as f64, height: h as f64 } }, img);
+            CFRelease(ctx as CFTypeRef);
+        }
+        CFRelease(cs as CFTypeRef);
+        CFRelease(img as CFTypeRef);
+        ok.then_some((px, w, h, jpeg_encoder::ColorType::Rgba))
+    }
 }
 
 /// Image d'aperçu de l'écran (réduite à 1280 px de large).

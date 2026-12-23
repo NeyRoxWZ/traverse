@@ -165,6 +165,8 @@ pub enum Msg {
     /// « Montre-moi ton écran » (renvoyé chaque seconde tant que la fenêtre est ouverte).
     PreviewStart,
     PreviewStop,
+    /// « Montre-moi ton écran en direct » (1 léger, 2 normal, 3 haute qualité), renvoyé chaque seconde.
+    LiveStart(u8),
     /// Presse-papier épinglé (contenu de pins.txt) et date d'enregistrement.
     Pins { ts: u64, text: String },
     /// Cet ordinateur vient d'être déverrouillé : rallumez vos écrans.
@@ -270,6 +272,10 @@ impl Msg {
                 out.extend_from_slice(text.as_bytes());
             }
             Msg::PreviewStop => out.push(33),
+            Msg::LiveStart(q) => {
+                out.push(40);
+                out.push(q);
+            }
             Msg::Unlock => out.push(35),
             Msg::Search(ref q) => {
                 out.push(37);
@@ -392,6 +398,7 @@ impl Msg {
             32 => Msg::PreviewStart,
             34 => Msg::Pins { ts: u64::from_le_bytes(r.get(..8)?.try_into().ok()?), text: String::from_utf8(r.get(8..)?.to_vec()).ok()? },
             33 => Msg::PreviewStop,
+            40 => Msg::LiveStart(*r.first()?),
             35 => Msg::Unlock,
             37 => Msg::Search(String::from_utf8(r.to_vec()).ok()?),
             38 => Msg::Found(String::from_utf8(r.to_vec()).ok()?.lines().filter(|l| !l.is_empty()).map(String::from).collect()),
@@ -660,6 +667,7 @@ mod tests {
             Msg::Search("rapport".into()),
             Msg::Found(vec!["/Users/a/Rapport.pdf".into(), "C:\\x\\rapport.docx".into()]),
             Msg::Fetch("/Users/a/Rapport.pdf".into()),
+            Msg::LiveStart(2),
             Msg::KeyChar { hid: 0x27, ch: '@', text: true },
             Msg::KeyChar { hid: 0x14, ch: 'a', text: false },
             Msg::Sleep,

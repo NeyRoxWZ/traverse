@@ -1401,7 +1401,7 @@ impl Engine {
             Msg::KeyChar { hid, ch, text } => self.on_key_char(b, hid, ch, text),
             // Traités par app::Runtime::on_net.
             Msg::Clipboard(_) | Msg::Lock | Msg::Sleep | Msg::Enabled(_) | Msg::OpenUrl(_) | Msg::Introduce { .. } | Msg::Shared(_) => {}
-            Msg::Ping | Msg::Forget { .. } | Msg::AudioHello { .. } | Msg::Audio { .. } | Msg::Status(_) | Msg::Theme(_) | Msg::Note { .. } | Msg::Pomodoro { .. } | Msg::Shot | Msg::Apps(_) | Msg::Launch(_) | Msg::Snippets { .. } | Msg::FolderList(_) | Msg::FolderWant(_) | Msg::FolderDelete(_) | Msg::PreviewStart | Msg::PreviewStop | Msg::Pins { .. } | Msg::Unlock | Msg::Search(_) | Msg::Found(_) | Msg::Fetch(_) => {}
+            Msg::Ping | Msg::Forget { .. } | Msg::AudioHello { .. } | Msg::Audio { .. } | Msg::Status(_) | Msg::Theme(_) | Msg::Note { .. } | Msg::Pomodoro { .. } | Msg::Shot | Msg::Apps(_) | Msg::Launch(_) | Msg::Snippets { .. } | Msg::FolderList(_) | Msg::FolderWant(_) | Msg::FolderDelete(_) | Msg::PreviewStart | Msg::PreviewStop | Msg::LiveStart(_) | Msg::Pins { .. } | Msg::Unlock | Msg::Search(_) | Msg::Found(_) | Msg::Fetch(_) => {}
         }
     }
 }

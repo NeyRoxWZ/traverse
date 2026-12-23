@@ -202,7 +202,42 @@ pub fn install_update_in_background() {
     });
 }
 
+/// Écran en direct : (largeur max, images par seconde, qualité JPEG) selon le niveau demandé.
+fn live_params(q: u8) -> (usize, u64, u8) {
+    match q {
+        0 | 1 => (1280, 15, 55),
+        2 => (1600, 24, 70),
+        _ => (1920, 30, 80),
+    }
+}
+
+/// Envoie l'écran en JPEG à `from` tant qu'il redemande (une fois par seconde).
+fn live_stream(from: u64, target: bulk::Target, q: u8) {
+    let (max_w, fps, quality) = live_params(q);
+    let frame = std::time::Duration::from_millis(1000 / fps);
+    let mut last = std::time::Instant::now() - frame;
+    bulk::stream_screen(target, || {
+        if !PREVIEW_FOR.lock().unwrap().is_some_and(|(id, t)| id == from && t.elapsed() < std::time::Duration::from_secs(3)) {
+            return None;
+        }
+        std::thread::sleep(frame.saturating_sub(last.elapsed()));
+        last = std::time::Instant::now();
+        let (px, w, h, color) = platform::grab_pixels(max_w)?;
+        let mut out = Vec::with_capacity(w * h / 8);
+        jpeg_encoder::Encoder::new(&mut out, quality).encode(&px, w as u16, h as u16, color).ok()?;
+        Some(out)
+    });
+}
+
 impl<B: Backend> Runtime<B> {
+    /// Demande d'écran à l'autre : en direct (fluide) ou aperçu simple, selon le réglage.
+    fn preview_request(&self) -> Msg {
+        match self.engine.cfg.live_view {
+            0 => Msg::PreviewStart,
+            q => Msg::LiveStart(q),
+        }
+    }
+
     /// À appeler après chaque évènement : répercute l'état dans le menu et les réglages.
     pub fn after(&mut self) {
         BUSY.store(self.engine.mode() != Mode::Idle, Ordering::Relaxed);
@@ -465,7 +500,7 @@ impl<B: Backend> Runtime<B> {
                 }
                 return;
             }
-            NetEvent::Msg(from, Msg::PreviewStart) => {
+            NetEvent::Msg(from, req @ (Msg::PreviewStart | Msg::LiveStart(_))) => {
                 if !self.engine.cfg.enabled {
                     return;
                 }
@@ -477,7 +512,13 @@ impl<B: Backend> Runtime<B> {
                 }
                 if !PREVIEW_RUNNING.swap(true, Ordering::SeqCst) {
                     if let Some(t) = self.engine.net.as_ref().and_then(|n| n.bulk_target(from)) {
+                        let live = if let Msg::LiveStart(q) = req { Some(q) } else { None };
                         std::thread::spawn(move || {
+                            if let Some(q) = live {
+                                live_stream(from, t, q);
+                                PREVIEW_RUNNING.store(false, Ordering::SeqCst);
+                                return;
+                            }
                             let tmp = std::env::temp_dir().join("traverse-preview-out.png");
                             loop {
                                 let alive = PREVIEW_FOR.lock().unwrap().is_some_and(|(id, t)| id == from && t.elapsed() < std::time::Duration::from_secs(3));
@@ -747,7 +788,7 @@ impl<B: Backend> Runtime<B> {
                 if last.elapsed() > std::time::Duration::from_secs(1) {
                     *last = std::time::Instant::now();
                     if let Some(n) = &self.engine.net {
-                        n.send_to(*id, Msg::PreviewStart);
+                        n.send_to(*id, self.preview_request());
                     }
                 }
             }
@@ -1334,10 +1375,11 @@ impl<B: Backend> Runtime<B> {
                 }
                 *target = Some((id, std::time::Instant::now()));
                 drop(target);
-                let image = std::env::temp_dir().join(bulk::PREVIEW_FILE);
+                let live = self.engine.cfg.live_view > 0;
+                let image = std::env::temp_dir().join(if live { bulk::LIVE_FILE } else { bulk::PREVIEW_FILE });
                 let _ = std::fs::remove_file(&image);
                 if let Some(n) = &self.engine.net {
-                    n.send_to(id, Msg::PreviewStart);
+                    n.send_to(id, self.preview_request());
                 }
                 let name = self.engine.peers().iter().find(|p| p.id == id).map(|p| p.name.clone()).unwrap_or_default();
                 std::thread::spawn(move || {

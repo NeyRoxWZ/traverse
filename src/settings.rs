@@ -883,6 +883,23 @@ impl Settings {
                 cmd("phone-app-qr");
             }
             separator(ui, p);
+            let mut live_pick = None;
+            mark(ui, p, "live_view");
+            row(ui, p, tr("Voir l'écran de l'autre en direct"), Some(tr("Quand tu ouvres « Voir son écran » : fluide et partageable dans Discord, mais l'autre ordinateur travaille plus. Désactivé : une image par seconde, très léger.")), |ui| {
+                let names = [tr("Désactivé (image par seconde)"), tr("Direct léger"), tr("Direct normal"), tr("Direct haute qualité")];
+                egui::ComboBox::from_id_salt("live_view").selected_text(names[self.cfg.live_view as usize % 4]).width(190.0).show_ui(ui, |ui| {
+                    for (i, n) in names.iter().enumerate() {
+                        if ui.selectable_label(self.cfg.live_view as usize == i, *n).clicked() {
+                            live_pick = Some(i as u8);
+                        }
+                    }
+                });
+            });
+            if let Some(q) = live_pick {
+                self.cfg.live_view = q;
+                self.save(tr("Réglage enregistré"));
+            }
+            separator(ui, p);
             let (mut flip_shared, mut open_shared) = (false, false);
             mark(ui, p, "shared_folder");
             row(ui, p, tr("Dossier partagé"), Some(tr("Ce que tu ranges dans « Traverse partagé » (ton dossier personnel) est copié sur tes autres ordinateurs.")), |ui| {
@@ -3170,6 +3187,23 @@ struct Viewer {
     styled: bool,
 }
 
+/// Image d'aperçu ou image de l'écran en direct (JPEG).
+fn load_image(path: &std::path::Path) -> Option<egui::ColorImage> {
+    if path.extension().is_none_or(|e| e != "jpg") {
+        return load_png(path);
+    }
+    let mut dec = jpeg_decoder::Decoder::new(std::io::BufReader::new(std::fs::File::open(path).ok()?));
+    let px = dec.decode().ok()?;
+    let i = dec.info()?;
+    let (w, h) = (i.width as usize, i.height as usize);
+    let rgba: Vec<u8> = match i.pixel_format {
+        jpeg_decoder::PixelFormat::RGB24 if px.len() >= w * h * 3 => px[..w * h * 3].chunks_exact(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect(),
+        jpeg_decoder::PixelFormat::L8 if px.len() >= w * h => px[..w * h].iter().flat_map(|&l| [l, l, l, 255]).collect(),
+        _ => return None,
+    };
+    Some(egui::ColorImage::from_rgba_unmultiplied([w, h], &rgba))
+}
+
 fn load_png(path: &std::path::Path) -> Option<egui::ColorImage> {
     let f = std::fs::File::open(path).ok()?;
     let mut dec = png::Decoder::new(std::io::BufReader::new(f));
@@ -3222,10 +3256,11 @@ impl eframe::App for Viewer {
         if !self.styled {
             self.styled = style_window(&self.title, dark, p.bg, p.text);
         }
-        ctx.request_repaint_after(Duration::from_millis(300));
+        let live = self.path.extension().is_some_and(|e| e == "jpg");
+        ctx.request_repaint_after(Duration::from_millis(if live { 25 } else { 300 }));
         let m = std::fs::metadata(&self.path).and_then(|m| m.modified()).ok();
         if m.is_some() && m != self.seen {
-            if let Some(img) = load_png(&self.path) {
+            if let Some(img) = load_image(&self.path) {
                 self.tex = Some(ctx.load_texture("apercu", img, egui::TextureOptions::LINEAR));
                 self.seen = m;
             }

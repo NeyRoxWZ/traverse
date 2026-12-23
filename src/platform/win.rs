@@ -1189,11 +1189,12 @@ pub fn show_preview(image: &Path, name: &str) {
     run_self(&["--viewer", &image.display().to_string(), name], true);
 }
 
-fn capture_scaled(path: &Path, max_w: i32) -> bool {
+/// Pixels BGRA de tous les écrans, réduits à `max_w` de large.
+fn grab_bgra(max_w: i32) -> Option<(Vec<u8>, i32, i32)> {
     let v = virtual_rect();
     let (sw, sh) = (v.right - v.left, v.bottom - v.top);
     if sw <= 0 || sh <= 0 {
-        return false;
+        return None;
     }
     let (w, h) = if sw > max_w { (max_w, (sh as i64 * max_w as i64 / sw as i64) as i32) } else { (sw, sh) };
     let mut px = vec![0u8; (w * h * 4) as usize];
@@ -1220,6 +1221,17 @@ fn capture_scaled(path: &Path, max_w: i32) -> bool {
         DeleteDC(dc);
         ReleaseDC(null_mut(), screen);
     }
+    Some((px, w, h))
+}
+
+/// Pixels de l'écran réduits à `max_w` de large (pour l'écran en direct).
+pub fn grab_pixels(max_w: usize) -> Option<(Vec<u8>, usize, usize, jpeg_encoder::ColorType)> {
+    let (px, w, h) = grab_bgra(max_w as i32)?;
+    Some((px, w as usize, h as usize, jpeg_encoder::ColorType::Bgra))
+}
+
+fn capture_scaled(path: &Path, max_w: i32) -> bool {
+    let Some((mut px, w, h)) = grab_bgra(max_w) else { return false };
     // BGRA → RGBA, opaque.
     for p in px.chunks_exact_mut(4) {
         p.swap(0, 2);
