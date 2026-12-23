@@ -2,6 +2,9 @@
 
 All notable changes to Traverse. Versions follow [semantic versioning](https://semver.org).
 
+## 0.6.29 (experimental)
+- New: the mouse pointer is now drawn in the live screen.
+
 ## 0.6.28 (experimental)
 - New: live screen of the other computer. In Settings, "Watch the other screen live" (off / light / normal / high quality); then "View screen" in the tray opens a smooth window you can share in Discord. Off by default: the other computer only works while the window is open.
 

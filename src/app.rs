@@ -211,6 +211,42 @@ fn live_params(q: u8) -> (usize, u64, u8) {
     }
 }
 
+/// Dessine une flèche de souris (blanche, contour noir) : la capture d'écran ne la contient pas.
+/// Les 3 premiers octets de chaque pixel sont du bleu/rouge/vert : blanc et noir sont les mêmes dans les deux ordres.
+fn draw_cursor(px: &mut [u8], w: usize, h: usize, fx: f32, fy: f32) {
+    const ARROW: [(f32, f32); 7] = [(0.0, 0.0), (0.0, 17.0), (4.0, 13.0), (7.0, 20.0), (9.5, 19.0), (6.5, 12.0), (11.5, 12.0)];
+    let k = (w as f32 / 900.0).max(1.0);
+    let (ox, oy) = (fx * w as f32, fy * h as f32);
+    let inside = |x: f32, y: f32| {
+        let (x, y) = ((x - ox) / k, (y - oy) / k);
+        let mut c = false;
+        let mut j = ARROW.len() - 1;
+        for i in 0..ARROW.len() {
+            let ((xi, yi), (xj, yj)) = (ARROW[i], ARROW[j]);
+            if (yi > y) != (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi {
+                c = !c;
+            }
+            j = i;
+        }
+        c
+    };
+    let (x0, y0) = (ox.floor().max(0.0) as usize, oy.floor().max(0.0) as usize);
+    let (x1, y1) = (((ox + 14.0 * k) as usize).min(w), ((oy + 23.0 * k) as usize).min(h));
+    for y in y0..y1 {
+        for x in x0..x1 {
+            let (xf, yf) = (x as f32 + 0.5, y as f32 + 0.5);
+            let v = if inside(xf, yf) {
+                255
+            } else if [(-k, 0.0), (k, 0.0), (0.0, -k), (0.0, k), (-k, -k), (k, k)].iter().any(|(dx, dy)| inside(xf + dx, yf + dy)) {
+                0
+            } else {
+                continue;
+            };
+            px[(y * w + x) * 4..(y * w + x) * 4 + 3].fill(v);
+        }
+    }
+}
+
 /// Envoie l'écran en JPEG à `from` tant qu'il redemande (une fois par seconde).
 fn live_stream(from: u64, target: bulk::Target, q: u8) {
     let (max_w, fps, quality) = live_params(q);
@@ -222,7 +258,10 @@ fn live_stream(from: u64, target: bulk::Target, q: u8) {
         }
         std::thread::sleep(frame.saturating_sub(last.elapsed()));
         last = std::time::Instant::now();
-        let (px, w, h, color) = platform::grab_pixels(max_w)?;
+        let (mut px, w, h, color) = platform::grab_pixels(max_w)?;
+        if let Some((fx, fy)) = platform::cursor_fraction() {
+            draw_cursor(&mut px, w, h, fx, fy);
+        }
         let mut out = Vec::with_capacity(w * h / 8);
         jpeg_encoder::Encoder::new(&mut out, quality).encode(&px, w as u16, h as u16, color).ok()?;
         Some(out)
@@ -1738,4 +1777,17 @@ fn set_shared_bits(c: &mut Config, b: u8) {
     c.lock_sync = b & 2 != 0;
     c.drop_files = b & 4 != 0;
     c.drop_links = b & 8 != 0;
+}
+
+#[cfg(test)]
+mod cursor_tests {
+    #[test]
+    fn arrow_is_drawn_at_the_position() {
+        let (w, h) = (200, 100);
+        let mut px = vec![128u8; w * h * 4];
+        super::draw_cursor(&mut px, w, h, 0.5, 0.5);
+        assert_eq!(px[(52 * w + 101) * 4], 255, "pointe de la flèche : blanc");
+        assert_eq!(px[(10 * w + 10) * 4], 128, "ailleurs : inchangé");
+        super::draw_cursor(&mut px, w, h, 1.0, 1.0); // au bord : ne dépasse pas
+    }
 }

@@ -1224,6 +1224,15 @@ fn grab_bgra(max_w: i32) -> Option<(Vec<u8>, i32, i32)> {
     Some((px, w, h))
 }
 
+/// Position de la souris dans tous les écrans, de 0 à 1 (pour la dessiner dans l'écran en direct).
+pub fn cursor_fraction() -> Option<(f32, f32)> {
+    let v = virtual_rect();
+    let (w, h) = ((v.right - v.left) as f32, (v.bottom - v.top) as f32);
+    let mut p = unsafe { zeroed() };
+    unsafe { GetCursorPos(&mut p) };
+    (w > 0.0 && h > 0.0).then(|| ((p.x - v.left) as f32 / w, (p.y - v.top) as f32 / h))
+}
+
 /// Pixels de l'écran réduits à `max_w` de large (pour l'écran en direct).
 pub fn grab_pixels(max_w: usize) -> Option<(Vec<u8>, usize, usize, jpeg_encoder::ColorType)> {
     let (px, w, h) = grab_bgra(max_w as i32)?;

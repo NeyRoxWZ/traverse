@@ -1017,6 +1017,13 @@ pub fn grab_pixels(max_w: usize) -> Option<(Vec<u8>, usize, usize, jpeg_encoder:
     }
 }
 
+/// Position de la souris dans l'écran principal, de 0 à 1 (pour la dessiner dans l'écran en direct).
+pub fn cursor_fraction() -> Option<(f32, f32)> {
+    let c = cursor_f();
+    let b = unsafe { CGDisplayBounds(CGMainDisplayID()) };
+    (b.size.width > 0.0 && b.size.height > 0.0).then(|| (((c.x - b.origin.x) / b.size.width) as f32, ((c.y - b.origin.y) / b.size.height) as f32))
+}
+
 /// Image d'aperçu de l'écran (réduite à 1280 px de large).
 pub fn capture_preview(path: &Path) -> bool {
     capture_screen(path)
