@@ -77,10 +77,6 @@ impl Pressure {
         Pressure { window: PUSH_WINDOW, hold: hold_secs.max(0.05), progress: 0.0, last_push: None }
     }
 
-    pub fn set_hold(&mut self, hold_secs: f32) {
-        self.hold = hold_secs.max(0.05);
-    }
-
     pub fn push(&mut self, now: f32, amount: i32) {
         if amount > 0 {
             self.last_push = Some(now);

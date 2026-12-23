@@ -109,6 +109,10 @@ pub struct Config {
 }
 
 pub fn dir() -> PathBuf {
+    // Les tests ne touchent ni au journal ni aux réglages de la vraie appli.
+    if cfg!(test) {
+        return std::env::temp_dir().join("traverse-tests");
+    }
     #[cfg(windows)]
     let base = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
     #[cfg(target_os = "macos")]

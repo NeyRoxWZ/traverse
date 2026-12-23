@@ -75,6 +75,7 @@ extern "C" {}
 extern "C" {
     static kCFRunLoopCommonModes: CFStringRef;
     static kCFBooleanTrue: CFTypeRef;
+    fn CFNumberCreate(alloc: CFTypeRef, ty: isize, value: *const c_void) -> CFTypeRef;
     static kCFTypeDictionaryKeyCallBacks: c_void;
     static kCFTypeDictionaryValueCallBacks: c_void;
     fn CFRelease(x: CFTypeRef);
@@ -134,10 +135,13 @@ extern "C" {
     fn CGBitmapContextCreate(data: *mut c_void, w: usize, h: usize, bpc: usize, bpr: usize, cs: *mut c_void, info: u32) -> CGContextRef;
     fn CGBitmapContextCreateImage(ctx: CGContextRef) -> CGImageRef;
     fn CGContextDrawImage(ctx: CGContextRef, rect: CGRect, img: CGImageRef);
-    fn CGDisplayCreateImage(d: u32) -> CGImageRef;
-    fn CGImageGetWidth(img: CGImageRef) -> usize;
-    fn CGImageGetHeight(img: CGImageRef) -> usize;
-    fn CGContextSetInterpolationQuality(ctx: CGContextRef, q: i32);
+    fn CGDisplayCopyDisplayMode(d: u32) -> *mut c_void;
+    fn CGDisplayModeGetPixelWidth(mode: *mut c_void) -> usize;
+    static kCGDisplayStreamShowCursor: CFStringRef;
+    static kCGDisplayStreamMinimumFrameTime: CFStringRef;
+    fn CGDisplayStreamCreateWithDispatchQueue(d: u32, w: usize, h: usize, format: i32, props: CFTypeRef, queue: *mut c_void, handler: *const FrameBlock) -> *mut c_void;
+    fn CGDisplayStreamStart(s: *mut c_void) -> i32;
+    fn CGDisplayStreamStop(s: *mut c_void) -> i32;
     fn CGPreflightScreenCaptureAccess() -> bool;
     fn CGRequestScreenCaptureAccess() -> bool;
     fn _CGSDefaultConnection() -> i32;
@@ -514,9 +518,21 @@ pub struct Mac {
     awake: u32,
     /// Reste de molette pas encore injecté (x, y).
     wheel: (i32, i32),
+    /// Dernière position demandée au curseur, et quand (voir `at`).
+    placed: Option<(CGPoint, f64)>,
 }
 
 impl Mac {
+    /// Position du curseur. Juste après un mouvement injecté, macOS rend encore l'ancienne :
+    /// repartir d'elle annulerait les mouvements qui arrivent groupés (Wi-Fi), et le curseur
+    /// n'avancerait presque plus.
+    fn at(&self) -> CGPoint {
+        match self.placed {
+            Some((p, t)) if unsafe { CFAbsoluteTimeGetCurrent() } - t < 0.1 => p,
+            _ => cursor_f(),
+        }
+    }
+
     fn post(ev: CGEventRef) {
         unsafe {
             CGEventSetIntegerValueField(ev, F_USER_DATA, MAGIC);
@@ -992,36 +1008,140 @@ pub fn capture_screen(path: &Path) -> bool {
     std::process::Command::new("screencapture").args(["-x", "-t", "png"]).arg(path).status().is_ok_and(|s| s.success()) && path.exists()
 }
 
-/// Pixels de l'écran principal réduits à `max_w` de large (pour l'écran en direct).
-pub fn grab_pixels(max_w: usize) -> Option<(Vec<u8>, usize, usize, jpeg_encoder::ColorType)> {
-    unsafe {
-        let img = CGDisplayCreateImage(CGMainDisplayID());
-        if img.is_null() {
-            return None;
+#[link(name = "IOSurface", kind = "framework")]
+extern "C" {
+    fn IOSurfaceLock(s: *mut c_void, options: u32, seed: *mut u32) -> i32;
+    fn IOSurfaceUnlock(s: *mut c_void, options: u32, seed: *mut u32) -> i32;
+    fn IOSurfaceGetBaseAddress(s: *mut c_void) -> *const u8;
+    fn IOSurfaceGetBytesPerRow(s: *mut c_void) -> usize;
+    fn IOSurfaceGetWidth(s: *mut c_void) -> usize;
+    fn IOSurfaceGetHeight(s: *mut c_void) -> usize;
+}
+
+extern "C" {
+    static _NSConcreteGlobalBlock: c_void;
+    fn dispatch_queue_create(label: *const c_char, attr: *const c_void) -> *mut c_void;
+    fn dispatch_release(q: *mut c_void);
+}
+
+/// Bloc Objective-C sans variable capturée (donc global : aucune question de durée de vie).
+#[repr(C)]
+struct FrameBlock {
+    isa: *const c_void,
+    flags: i32,
+    reserved: i32,
+    invoke: extern "C" fn(*const FrameBlock, i32, u64, *mut c_void, *mut c_void),
+    desc: &'static [usize; 2],
+}
+unsafe impl Sync for FrameBlock {}
+static FRAME_BLOCK: FrameBlock = FrameBlock {
+    isa: &raw const _NSConcreteGlobalBlock,
+    flags: 1 << 28,
+    reserved: 0,
+    invoke: on_frame,
+    desc: &[0, size_of::<FrameBlock>()],
+};
+
+/// Dernière image du flux d'écran (un seul flux à la fois), et si le flux est arrêté.
+static FRAME: std::sync::Mutex<(Option<crate::app::Frame>, bool)> = std::sync::Mutex::new((None, true));
+static FRAME_READY: std::sync::Condvar = std::sync::Condvar::new();
+
+extern "C" fn on_frame(_b: *const FrameBlock, status: i32, _time: u64, surface: *mut c_void, _update: *mut c_void) {
+    const COMPLETE: i32 = 0;
+    const STOPPED: i32 = 3;
+    let mut frame = None;
+    if status == COMPLETE && !surface.is_null() {
+        unsafe {
+            if IOSurfaceLock(surface, 1, null_mut()) == 0 {
+                let (w, h, row) = (IOSurfaceGetWidth(surface), IOSurfaceGetHeight(surface), IOSurfaceGetBytesPerRow(surface));
+                let base = IOSurfaceGetBaseAddress(surface);
+                if !base.is_null() && row >= w * 4 {
+                    let mut px = Vec::with_capacity(w * h * 4);
+                    for y in 0..h {
+                        px.extend_from_slice(std::slice::from_raw_parts(base.add(y * row), w * 4));
+                    }
+                    frame = Some(crate::app::Frame { px, w, h });
+                }
+                IOSurfaceUnlock(surface, 1, null_mut());
+            }
         }
-        let (sw, sh) = (CGImageGetWidth(img), CGImageGetHeight(img));
-        let (w, h) = if sw > max_w { (max_w, sh * max_w / sw) } else { (sw, sh) };
-        let mut px = vec![0u8; w * h * 4];
-        let cs = CGColorSpaceCreateDeviceRGB();
-        // 5 = RGB + octet ignoré : l'encodeur JPEG n'a pas besoin de transparence.
-        let ctx = CGBitmapContextCreate(px.as_mut_ptr() as *mut c_void, w, h, 8, w * 4, cs, 5);
-        let ok = !ctx.is_null() && w > 0 && h > 0;
-        if ok {
-            CGContextSetInterpolationQuality(ctx, 3);
-            CGContextDrawImage(ctx, CGRect { origin: CGPoint { x: 0.0, y: 0.0 }, size: CGSize { width: w as f64, height: h as f64 } }, img);
-            CFRelease(ctx as CFTypeRef);
+    }
+    let mut g = FRAME.lock().unwrap_or_else(|e| e.into_inner());
+    if frame.is_some() {
+        g.0 = frame;
+    }
+    if status == STOPPED {
+        g.1 = true;
+    }
+    FRAME_READY.notify_all();
+}
+
+/// Écran principal en direct, souris comprise. macOS réduit l'image lui-même et n'en envoie
+/// une que si quelque chose a changé : presque rien à calculer.
+pub struct ScreenStream {
+    stream: *mut c_void,
+    queue: *mut c_void,
+}
+
+impl ScreenStream {
+    pub fn open(max_w: usize, fps: u64) -> Option<ScreenStream> {
+        unsafe {
+            let d = CGMainDisplayID();
+            let mode = CGDisplayCopyDisplayMode(d);
+            if mode.is_null() {
+                return None;
+            }
+            let real = CGDisplayModeGetPixelWidth(mode);
+            CFRelease(mode as CFTypeRef);
+            let b = CGDisplayBounds(d).size;
+            let w = real.min(max_w);
+            let h = (w as f64 * b.height / b.width) as usize;
+            let every = 1.0 / fps as f64;
+            const DOUBLE: isize = 13; // kCFNumberDoubleType
+            let every = CFNumberCreate(null(), DOUBLE, &every as *const f64 as *const c_void);
+            let keys = [kCGDisplayStreamShowCursor as *const c_void, kCGDisplayStreamMinimumFrameTime as *const c_void];
+            let vals = [kCFBooleanTrue as *const c_void, every as *const c_void];
+            let props = CFDictionaryCreate(null(), keys.as_ptr() as _, vals.as_ptr() as _, 2, &kCFTypeDictionaryKeyCallBacks as *const _ as _, &kCFTypeDictionaryValueCallBacks as *const _ as _);
+            let queue = dispatch_queue_create(c"traverse.ecran".as_ptr(), null());
+            *FRAME.lock().unwrap_or_else(|e| e.into_inner()) = (None, false);
+            let stream = CGDisplayStreamCreateWithDispatchQueue(d, w, h, i32::from_be_bytes(*b"BGRA"), props as CFTypeRef, queue, &FRAME_BLOCK);
+            CFRelease(props as CFTypeRef);
+            CFRelease(every as CFTypeRef);
+            if stream.is_null() || CGDisplayStreamStart(stream) != 0 {
+                if !stream.is_null() {
+                    CFRelease(stream as CFTypeRef);
+                }
+                dispatch_release(queue);
+                return None;
+            }
+            Some(ScreenStream { stream, queue })
         }
-        CFRelease(cs as CFTypeRef);
-        CFRelease(img as CFTypeRef);
-        ok.then_some((px, w, h, jpeg_encoder::ColorType::Rgba))
+    }
+
+    /// Prochaine image ; `Ok(None)` si rien n'a bougé pendant `wait` ; `Err` si le flux est mort.
+    pub fn next(&mut self, wait: std::time::Duration) -> Result<Option<crate::app::Frame>, ()> {
+        let g = FRAME.lock().unwrap_or_else(|e| e.into_inner());
+        let (mut g, _) = FRAME_READY.wait_timeout_while(g, wait, |g| g.0.is_none() && !g.1).unwrap_or_else(|e| e.into_inner());
+        match g.0.take() {
+            None if g.1 => Err(()),
+            f => Ok(f),
+        }
     }
 }
 
-/// Position de la souris dans l'écran principal, de 0 à 1 (pour la dessiner dans l'écran en direct).
-pub fn cursor_fraction() -> Option<(f32, f32)> {
-    let c = cursor_f();
-    let b = unsafe { CGDisplayBounds(CGMainDisplayID()) };
-    (b.size.width > 0.0 && b.size.height > 0.0).then(|| (((c.x - b.origin.x) / b.size.width) as f32, ((c.y - b.origin.y) / b.size.height) as f32))
+impl Drop for ScreenStream {
+    fn drop(&mut self) {
+        unsafe { CGDisplayStreamStop(self.stream) };
+        // Le flux ne peut être libéré qu'une fois l'arrêt confirmé ; sinon on le laisse en mémoire.
+        let g = FRAME.lock().unwrap_or_else(|e| e.into_inner());
+        let (g, _) = FRAME_READY.wait_timeout_while(g, std::time::Duration::from_secs(1), |g| !g.1).unwrap_or_else(|e| e.into_inner());
+        if g.1 {
+            unsafe {
+                CFRelease(self.stream as CFTypeRef);
+                dispatch_release(self.queue);
+            }
+        }
+    }
 }
 
 /// Image d'aperçu de l'écran (réduite à 1280 px de large).
@@ -1485,11 +1605,12 @@ impl Drop for Mac {
 
 impl Backend for Mac {
     fn cursor(&self) -> (i32, i32) {
-        let p = cursor_f();
+        let p = self.at();
         (p.x as i32, p.y as i32)
     }
 
     fn warp(&mut self, p: (i32, i32)) {
+        self.placed = None;
         unsafe {
             CGWarpMouseCursorPosition(CGPoint { x: p.0 as f64, y: p.1 as f64 });
             if !self.capturing {
@@ -1717,13 +1838,14 @@ impl Backend for Mac {
         if FIRST.swap(false, std::sync::atomic::Ordering::Relaxed) {
             config::log(&format!("premier mouvement injecté (accessibilité : {})", input_allowed()));
         }
-        let c = cursor_f();
+        let c = self.at();
         let (mut x, mut y) = (c.x + dx as f64, c.y + dy as f64);
         if !on_screen(x as i32, y as i32) {
             let m = display_for((c.x as i32, c.y as i32));
             x = x.clamp(m.l as f64, (m.r - 1) as f64);
             y = y.clamp(m.t as f64, (m.b - 1) as f64);
         }
+        self.placed = Some((CGPoint { x, y }, unsafe { CFAbsoluteTimeGetCurrent() }));
         let (ty, btn) = if self.held[0] {
             (LDRAG, 0)
         } else if self.held[1] {
@@ -1761,7 +1883,7 @@ impl Backend for Mac {
             let count = if b == button && now - t < 0.4 && n < 3 { n + 1 } else { 1 };
             self.last_click = (button, now, count);
         }
-        let c = cursor_f();
+        let c = self.at();
         unsafe {
             let ev = CGEventCreateMouseEvent(null_mut(), ty, c, button.min(2) as u32);
             CGEventSetIntegerValueField(ev, F_CLICK_STATE, self.last_click.2);
@@ -2238,6 +2360,7 @@ pub fn main() {
 
         let (window, layer) = make_overlay_window();
         let backend = Mac {
+            placed: None,
             window,
             layer,
             visible: false,
@@ -2309,9 +2432,33 @@ pub fn main() {
 
 #[cfg(test)]
 mod tests {
+    use core::ptr::null_mut;
     use crate::bulk::Clip;
 
     /// Touche au vrai presse-papier : `cargo test -- --ignored presse_papier`.
+    /// Déplace vraiment le curseur, puis le remet en place : à lancer à la main.
+    #[test]
+    #[ignore]
+    fn mouvements_groupes_tous_comptes() {
+        use crate::engine::Backend;
+        let mut m = super::Mac {
+            window: null_mut(), layer: null_mut(), visible: false, ctx: null_mut(), buf: Vec::new(), ov: (0, 0), timer: null_mut(),
+            capturing: false, held: [false; 5], flags: 0, last_click: (0, 0.0, 0), cap: Vec::new(), cap_ctx: null_mut(), watch_panic: None,
+            watch_switch: None, drag_mark: 0, fullscreen_cache: std::cell::Cell::new((0.0, false)), awake: 0, wheel: (0, 0), placed: None,
+        };
+        let home = m.cursor();
+        m.warp((600, 400));
+        std::thread::sleep(std::time::Duration::from_millis(150));
+        for _ in 0..60 {
+            m.inject_motion(2, 0);
+        }
+        assert_eq!(m.cursor().0, 720);
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        let real = super::cursor_f().x;
+        m.warp(home);
+        assert!((real - 720.0).abs() < 6.0, "curseur réel : {real}");
+    }
+
     #[test]
     #[ignore]
     fn presse_papier_mac() {

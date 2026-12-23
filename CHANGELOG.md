@@ -2,6 +2,12 @@
 
 All notable changes to Traverse. Versions follow [semantic versioning](https://semver.org).
 
+## 0.6.31 (experimental)
+- Fixed: cursor barely moving on a controlled Mac when moves arrive in bursts over Wi-Fi, which made going back need a lot of pushing. macOS reports a stale cursor position right after a move, so grouped moves cancelled each other out.
+- Changed back: the return delay follows your setting again (0.6.27 forced it to 0.08 s, which did not address the cause).
+- Fixed (Windows): leftover Traverse windows or a stuck old version could keep the network port or the program file busy after an update. They are now closed, and the log says who holds the port.
+- Improved: live screen uses the native macOS screen stream (full frame rate, much less CPU), sends nothing while the screen is still, and shows the real pointer on both systems.
+
 ## 0.6.30 (experimental)
 - Changed: the live screen quality is now chosen right in the tray menu (computer > View screen > simple preview / light / normal / high quality). The settings row is gone.
 

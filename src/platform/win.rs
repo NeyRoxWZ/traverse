@@ -95,6 +95,41 @@ fn powershell(script: &str) {
         .status();
 }
 
+/// Ferme les autres processus « Traverse.exe » (petites fenêtres restées ouvertes, ancienne
+/// version bloquée) : ils peuvent retenir le port réseau ou le fichier à remplacer.
+/// À n'appeler qu'une fois l'instance principale précédente terminée ou remplacée.
+fn kill_others(exe: &Path) {
+    use std::os::windows::process::CommandExt;
+    let Some(name) = exe.file_name() else { return };
+    let _ = std::process::Command::new("taskkill")
+        .args(["/F", "/FI", &format!("PID ne {}", std::process::id()), "/IM"])
+        .arg(name)
+        .creation_flags(0x0800_0000)
+        .output();
+    // Le temps que Windows libère leurs fichiers et leurs ports.
+    std::thread::sleep(std::time::Duration::from_millis(400));
+}
+
+/// Note dans le journal qui tient le port, et les ports réservés par Windows.
+fn log_port_owner() {
+    use std::os::windows::process::CommandExt;
+    let run = |exe: &str, args: &[&str]| {
+        std::process::Command::new(exe).args(args).creation_flags(0x0800_0000).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default()
+    };
+    let port = format!(":{} ", crate::proto::PORT);
+    for l in run("netstat", &["-ano", "-p", "UDP"]).lines().filter(|l| l.contains(&port)) {
+        let pid = l.split_whitespace().last().unwrap_or("");
+        let who = run("tasklist", &["/FI", &format!("PID eq {pid}"), "/FO", "CSV", "/NH"]);
+        config::log(&format!("port occupé : {} → {}", l.trim(), who.trim()));
+    }
+    let reserved: Vec<String> = run("netsh", &["int", "ipv4", "show", "excludedportrange", "protocol=udp"])
+        .lines()
+        .filter(|l| l.trim_start().starts_with(|c: char| c.is_ascii_digit()))
+        .map(|l| l.split_whitespace().collect::<Vec<_>>().join("-"))
+        .collect();
+    config::log(&format!("ports réservés par Windows : {}", reserved.join(", ")));
+}
+
 fn ps_quote(p: &Path) -> String {
     format!("'{}'", p.display().to_string().replace('\'', "''"))
 }
@@ -331,9 +366,9 @@ fn ensure_installed() -> bool {
             }
             std::thread::sleep(std::time::Duration::from_millis(100));
         }
-        // Le temps que Windows libère le fichier de l'ancienne version.
-        std::thread::sleep(std::time::Duration::from_millis(400));
     }
+    // Une petite fenêtre de l'ancienne version empêcherait de remplacer le fichier.
+    kill_others(&target);
     // Sans fenêtre (--silent) : installation directe, comme avant.
     if std::env::args().any(|a| a == "--silent") {
         if let Err(e) = install_to(&me, true, true) {
@@ -366,8 +401,11 @@ fn install_to(me: &Path, autostart: bool, desktop: bool) -> Result<(), String> {
 /// Remplace l'exe en cours (Windows autorise à renommer un exe lancé) puis relance.
 pub fn install_update(file: &Path) -> Result<(), String> {
     let me = std::env::current_exe().map_err(|e| e.to_string())?;
-    let old = me.with_extension("old");
-    let _ = std::fs::remove_file(&old);
+    // Un « .old » encore ouvert par une ancienne fenêtre ne peut pas être effacé : autre nom.
+    let mut old = me.with_extension("old");
+    if old.exists() && std::fs::remove_file(&old).is_err() {
+        old = me.with_extension(format!("{}.old", std::process::id()));
+    }
     std::fs::rename(&me, &old).map_err(|e| format!("renommage : {e}"))?;
     if let Err(e) = std::fs::copy(file, &me) {
         let _ = std::fs::rename(&old, &me);
@@ -1190,7 +1228,8 @@ pub fn show_preview(image: &Path, name: &str) {
 }
 
 /// Pixels BGRA de tous les écrans, réduits à `max_w` de large.
-fn grab_bgra(max_w: i32) -> Option<(Vec<u8>, i32, i32)> {
+/// `cursor` : avec la souris dessinée dessus (Windows ne la met pas dans les captures).
+fn grab_bgra(max_w: i32, cursor: bool) -> Option<(Vec<u8>, i32, i32)> {
     let v = virtual_rect();
     let (sw, sh) = (v.right - v.left, v.bottom - v.top);
     if sw <= 0 || sh <= 0 {
@@ -1209,6 +1248,9 @@ fn grab_bgra(max_w: i32) -> Option<(Vec<u8>, i32, i32)> {
             SetStretchBltMode(dc, HALFTONE);
             StretchBlt(dc, 0, 0, w, h, screen, v.left, v.top, sw, sh, SRCCOPY | CAPTUREBLT);
         }
+        if cursor {
+            draw_cursor(dc, &v, w as f32 / sw as f32);
+        }
         let mut bi: BITMAPINFO = zeroed();
         bi.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
         bi.bmiHeader.biWidth = w;
@@ -1224,23 +1266,56 @@ fn grab_bgra(max_w: i32) -> Option<(Vec<u8>, i32, i32)> {
     Some((px, w, h))
 }
 
-/// Position de la souris dans tous les écrans, de 0 à 1 (pour la dessiner dans l'écran en direct).
-pub fn cursor_fraction() -> Option<(f32, f32)> {
-    let v = virtual_rect();
-    let (w, h) = ((v.right - v.left) as f32, (v.bottom - v.top) as f32);
-    let mut p = unsafe { zeroed() };
-    unsafe { GetCursorPos(&mut p) };
-    (w > 0.0 && h > 0.0).then(|| ((p.x - v.left) as f32 / w, (p.y - v.top) as f32 / h))
+/// Dessine le vrai curseur de Windows (flèche, main, barre de texte…) à l'échelle `k`.
+unsafe fn draw_cursor(dc: HDC, v: &RECT, k: f32) {
+    let mut ci: CURSORINFO = zeroed();
+    ci.cbSize = size_of::<CURSORINFO>() as u32;
+    let mut ii: ICONINFO = zeroed();
+    if GetCursorInfo(&mut ci) == 0 || ci.flags & CURSOR_SHOWING == 0 || GetIconInfo(ci.hCursor as _, &mut ii) == 0 {
+        return;
+    }
+    let mut bm: BITMAP = zeroed();
+    let color = !ii.hbmColor.is_null();
+    GetObjectW(if color { ii.hbmColor } else { ii.hbmMask } as _, size_of::<BITMAP>() as i32, &mut bm as *mut _ as *mut _);
+    DeleteObject(ii.hbmMask as _);
+    if color {
+        DeleteObject(ii.hbmColor as _);
+    }
+    // Curseur monochrome : masque et image sont empilés, d'où la moitié de la hauteur.
+    let (cw, ch) = (bm.bmWidth, if color { bm.bmHeight } else { bm.bmHeight / 2 });
+    let at = |p: i32, hot: u32, origin: i32| ((p - hot as i32 - origin) as f32 * k) as i32;
+    let size = |s: i32| ((s as f32 * k) as i32).max(12);
+    DrawIconEx(dc, at(ci.ptScreenPos.x, ii.xHotspot, v.left), at(ci.ptScreenPos.y, ii.yHotspot, v.top), ci.hCursor as _, size(cw), size(ch), 0, null_mut(), DI_NORMAL);
 }
 
-/// Pixels de l'écran réduits à `max_w` de large (pour l'écran en direct).
-pub fn grab_pixels(max_w: usize) -> Option<(Vec<u8>, usize, usize, jpeg_encoder::ColorType)> {
-    let (px, w, h) = grab_bgra(max_w as i32)?;
-    Some((px, w as usize, h as usize, jpeg_encoder::ColorType::Bgra))
+/// Écran en direct, souris comprise. Rien n'est renvoyé tant que l'image ne change pas.
+pub struct ScreenStream {
+    max_w: i32,
+    every: std::time::Duration,
+    last: std::time::Instant,
+    seen: Vec<u8>,
+}
+
+impl ScreenStream {
+    pub fn open(max_w: usize, fps: u64) -> Option<ScreenStream> {
+        Some(ScreenStream { max_w: max_w as i32, every: std::time::Duration::from_millis(1000 / fps), last: std::time::Instant::now(), seen: Vec::new() })
+    }
+
+    /// Prochaine image ; `Ok(None)` si rien n'a bougé ; `Err` si la capture échoue.
+    pub fn next(&mut self, _wait: std::time::Duration) -> Result<Option<crate::app::Frame>, ()> {
+        std::thread::sleep(self.every.saturating_sub(self.last.elapsed()));
+        self.last = std::time::Instant::now();
+        let (px, w, h) = grab_bgra(self.max_w, true).ok_or(())?;
+        if px == self.seen {
+            return Ok(None);
+        }
+        self.seen.clone_from(&px);
+        Ok(Some(crate::app::Frame { px, w: w as usize, h: h as usize }))
+    }
 }
 
 fn capture_scaled(path: &Path, max_w: i32) -> bool {
-    let Some((mut px, w, h)) = grab_bgra(max_w) else { return false };
+    let Some((mut px, w, h)) = grab_bgra(max_w, false) else { return false };
     // BGRA → RGBA, opaque.
     for p in px.chunks_exact_mut(4) {
         p.swap(0, 2);
@@ -2809,10 +2884,19 @@ pub fn main() {
             let h = FindWindowW(null(), title.as_ptr());
             if !h.is_null() {
                 PostMessageW(h, WM_CLOSE, 0, 0);
+                std::thread::sleep(std::time::Duration::from_millis(300));
+            }
+            if let Ok(me) = std::env::current_exe() {
+                kill_others(&me);
             }
         }
         if let Ok(me) = std::env::current_exe() {
-            let _ = std::fs::remove_file(me.with_extension("old"));
+            for f in me.parent().and_then(|d| std::fs::read_dir(d).ok()).into_iter().flatten().flatten() {
+                let n = f.file_name().to_string_lossy().to_lowercase();
+                if n.starts_with("traverse.") && n.ends_with(".old") {
+                    let _ = std::fs::remove_file(f.path());
+                }
+            }
             if same_path(&me, &install_path()) {
                 std::thread::spawn(|| {
                     clean_autostart();
@@ -2914,9 +2998,19 @@ pub fn main() {
             }
         };
         let mut engine = Engine::new(cfg);
-        match Net::start(&engine.cfg, |ev| run_on_main(move || {
+        let start_net = |cfg: &Config| Net::start(cfg, |ev| run_on_main(move || {
             with_rt(|rt| rt.on_net(ev));
-        })) {
+        }));
+        let net = start_net(&engine.cfg).or_else(|e| {
+            config::log(&format!("port {} indisponible : {e}", crate::proto::PORT));
+            log_port_owner();
+            // Nous sommes la seule instance (verrou plus haut) : les autres Traverse.exe sont des restes.
+            if let Ok(me) = std::env::current_exe() {
+                kill_others(&me);
+            }
+            start_net(&engine.cfg)
+        });
+        match net {
             Ok(n) => {
                 crate::audio::restore_mute();
                 crate::audio::start(n.sender());

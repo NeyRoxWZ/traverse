@@ -131,7 +131,7 @@ pub fn start_clipboard_sync() {
 
 /// Aperçu d'écran : celui qu'on regarde (et dernier « continue ») ; celui qui nous regarde.
 static PREVIEW_TARGET: Mutex<Option<(u64, std::time::Instant)>> = Mutex::new(None);
-static PREVIEW_FOR: Mutex<Option<(u64, std::time::Instant)>> = Mutex::new(None);
+static PREVIEW_FOR: Mutex<Option<(u64, std::time::Instant, u8)>> = Mutex::new(None);
 /// Qualité choisie pour l'écran de l'autre : 0 aperçu simple, 1 à 3 direct.
 static PREVIEW_QUALITY: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 static PREVIEW_RUNNING: AtomicBool = AtomicBool::new(false);
@@ -204,6 +204,13 @@ pub fn install_update_in_background() {
     });
 }
 
+/// Image de l'écran (BGRA, lignes jointives).
+pub struct Frame {
+    pub px: Vec<u8>,
+    pub w: usize,
+    pub h: usize,
+}
+
 /// Écran en direct : (largeur max, images par seconde, qualité JPEG) selon le niveau demandé.
 fn live_params(q: u8) -> (usize, u64, u8) {
     match q {
@@ -213,65 +220,41 @@ fn live_params(q: u8) -> (usize, u64, u8) {
     }
 }
 
-/// Dessine une flèche de souris (blanche, contour noir) : la capture d'écran ne la contient pas.
-/// Les 3 premiers octets de chaque pixel sont du bleu/rouge/vert : blanc et noir sont les mêmes dans les deux ordres.
-fn draw_cursor(px: &mut [u8], w: usize, h: usize, fx: f32, fy: f32) {
-    const ARROW: [(f32, f32); 7] = [(0.0, 0.0), (0.0, 17.0), (4.0, 13.0), (7.0, 20.0), (9.5, 19.0), (6.5, 12.0), (11.5, 12.0)];
-    let k = (w as f32 / 900.0).max(1.0);
-    let (ox, oy) = (fx * w as f32, fy * h as f32);
-    let inside = |x: f32, y: f32| {
-        let (x, y) = ((x - ox) / k, (y - oy) / k);
-        let mut c = false;
-        let mut j = ARROW.len() - 1;
-        for i in 0..ARROW.len() {
-            let ((xi, yi), (xj, yj)) = (ARROW[i], ARROW[j]);
-            if (yi > y) != (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi {
-                c = !c;
-            }
-            j = i;
-        }
-        c
-    };
-    let (x0, y0) = (ox.floor().max(0.0) as usize, oy.floor().max(0.0) as usize);
-    let (x1, y1) = (((ox + 14.0 * k) as usize).min(w), ((oy + 23.0 * k) as usize).min(h));
-    for y in y0..y1 {
-        for x in x0..x1 {
-            let (xf, yf) = (x as f32 + 0.5, y as f32 + 0.5);
-            let v = if inside(xf, yf) {
-                255
-            } else if [(-k, 0.0), (k, 0.0), (0.0, -k), (0.0, k), (-k, -k), (k, k)].iter().any(|(dx, dy)| inside(xf + dx, yf + dy)) {
-                0
-            } else {
-                continue;
-            };
-            px[(y * w + x) * 4..(y * w + x) * 4 + 3].fill(v);
-        }
-    }
+fn preview_wanted(from: u64, q: u8) -> bool {
+    PREVIEW_FOR.lock().unwrap().is_some_and(|(id, t, want)| id == from && want == q && t.elapsed() < std::time::Duration::from_secs(3))
 }
 
-/// Envoie l'écran en JPEG à `from` tant qu'il redemande (une fois par seconde).
+/// Envoie l'écran en JPEG à `from` tant qu'il redemande (une fois par seconde) la même qualité.
 fn live_stream(from: u64, target: bulk::Target, q: u8) {
     let (max_w, fps, quality) = live_params(q);
-    let frame = std::time::Duration::from_millis(1000 / fps);
-    let mut last = std::time::Instant::now() - frame;
-    bulk::stream_screen(target, || {
-        if !PREVIEW_FOR.lock().unwrap().is_some_and(|(id, t)| id == from && t.elapsed() < std::time::Duration::from_secs(3)) {
+    let Some(mut screen) = platform::ScreenStream::open(max_w, fps) else {
+        config::log("écran en direct : capture impossible");
+        return;
+    };
+    let mut last = (Vec::new(), std::time::Instant::now());
+    bulk::stream_screen(target, || loop {
+        if !preview_wanted(from, q) {
             return None;
         }
-        std::thread::sleep(frame.saturating_sub(last.elapsed()));
-        last = std::time::Instant::now();
-        let (mut px, w, h, color) = platform::grab_pixels(max_w)?;
-        if let Some((fx, fy)) = platform::cursor_fraction() {
-            draw_cursor(&mut px, w, h, fx, fy);
+        match screen.next(std::time::Duration::from_millis(250)).ok()? {
+            Some(f) => {
+                let mut out = Vec::with_capacity(f.w * f.h / 8);
+                jpeg_encoder::Encoder::new(&mut out, quality).encode(&f.px, f.w as u16, f.h as u16, jpeg_encoder::ColorType::Bgra).ok()?;
+                last = (out.clone(), std::time::Instant::now());
+                return Some(out);
+            }
+            // Écran immobile : on renvoie l'image de temps en temps pour garder la connexion.
+            None if !last.0.is_empty() && last.1.elapsed() > std::time::Duration::from_secs(5) => {
+                last.1 = std::time::Instant::now();
+                return Some(last.0.clone());
+            }
+            None => {}
         }
-        let mut out = Vec::with_capacity(w * h / 8);
-        jpeg_encoder::Encoder::new(&mut out, quality).encode(&px, w as u16, h as u16, color).ok()?;
-        Some(out)
     });
 }
 
 impl<B: Backend> Runtime<B> {
-    /// Demande d'écran à l'autre : en direct (fluide) ou aperçu simple, selon le réglage.
+    /// Demande d'écran à l'autre : en direct (fluide) ou aperçu simple, selon le choix du menu.
     fn preview_request(&self) -> Msg {
         match PREVIEW_QUALITY.load(Ordering::Relaxed) {
             0 => Msg::PreviewStart,
@@ -545,25 +528,24 @@ impl<B: Backend> Runtime<B> {
                 if !self.engine.cfg.enabled {
                     return;
                 }
-                let first = PREVIEW_FOR.lock().unwrap().is_none_or(|(id, t)| id != from || t.elapsed() > std::time::Duration::from_secs(5));
-                *PREVIEW_FOR.lock().unwrap() = Some((from, std::time::Instant::now()));
+                let first = PREVIEW_FOR.lock().unwrap().is_none_or(|(id, t, _)| id != from || t.elapsed() > std::time::Duration::from_secs(5));
+                let q = if let Msg::LiveStart(q) = req { q.clamp(1, 3) } else { 0 };
+                *PREVIEW_FOR.lock().unwrap() = Some((from, std::time::Instant::now(), q));
                 if first {
                     let who = self.engine.peers().iter().find(|p| p.id == from).map(|p| p.name.clone()).unwrap_or_default();
                     platform::notify(&crate::i18n::trf("{} regarde ton écran", &[&who]));
                 }
                 if !PREVIEW_RUNNING.swap(true, Ordering::SeqCst) {
                     if let Some(t) = self.engine.net.as_ref().and_then(|n| n.bulk_target(from)) {
-                        let live = if let Msg::LiveStart(q) = req { Some(q) } else { None };
                         std::thread::spawn(move || {
-                            if let Some(q) = live {
+                            if q > 0 {
                                 live_stream(from, t, q);
                                 PREVIEW_RUNNING.store(false, Ordering::SeqCst);
                                 return;
                             }
                             let tmp = std::env::temp_dir().join("traverse-preview-out.png");
                             loop {
-                                let alive = PREVIEW_FOR.lock().unwrap().is_some_and(|(id, t)| id == from && t.elapsed() < std::time::Duration::from_secs(3));
-                                if !alive {
+                                if !preview_wanted(from, 0) {
                                     break;
                                 }
                                 let t0 = std::time::Instant::now();
@@ -583,7 +565,7 @@ impl<B: Backend> Runtime<B> {
             }
             NetEvent::Msg(from, Msg::PreviewStop) => {
                 let mut g = PREVIEW_FOR.lock().unwrap();
-                if g.is_some_and(|(id, _)| id == from) {
+                if g.is_some_and(|(id, _, _)| id == from) {
                     *g = None;
                 }
                 return;
@@ -1783,14 +1765,27 @@ fn set_shared_bits(c: &mut Config, b: u8) {
 }
 
 #[cfg(test)]
-mod cursor_tests {
+mod live_tests {
+    /// À lancer à la main (autorisation d'enregistrement de l'écran) : `cargo test ecran_reel -- --ignored --nocapture`.
     #[test]
-    fn arrow_is_drawn_at_the_position() {
-        let (w, h) = (200, 100);
-        let mut px = vec![128u8; w * h * 4];
-        super::draw_cursor(&mut px, w, h, 0.5, 0.5);
-        assert_eq!(px[(52 * w + 101) * 4], 255, "pointe de la flèche : blanc");
-        assert_eq!(px[(10 * w + 10) * 4], 128, "ailleurs : inchangé");
-        super::draw_cursor(&mut px, w, h, 1.0, 1.0); // au bord : ne dépasse pas
+    #[ignore]
+    fn ecran_reel() {
+        for q in 1..=3u8 {
+            let (max_w, fps, quality) = super::live_params(q);
+            let mut s = crate::platform::ScreenStream::open(max_w, fps).expect("capture");
+            let (t, mut n, mut enc, mut size) = (std::time::Instant::now(), 0, 0, (0, 0, 0));
+            while t.elapsed().as_secs() < 2 {
+                let Some(f) = s.next(std::time::Duration::from_millis(250)).expect("flux") else { continue };
+                let e = std::time::Instant::now();
+                let mut out = Vec::new();
+                jpeg_encoder::Encoder::new(&mut out, quality).encode(&f.px, f.w as u16, f.h as u16, jpeg_encoder::ColorType::Bgra).unwrap();
+                enc += e.elapsed().as_millis();
+                n += 1;
+                size = (f.w, f.h, out.len());
+                std::fs::write(std::env::temp_dir().join(format!("traverse-ecran-{q}.jpg")), &out).unwrap();
+            }
+            assert!(n > 0);
+            println!("niveau {q} : {size:?}, {n} images en 2 s, encodage {} ms", enc / n);
+        }
     }
 }
