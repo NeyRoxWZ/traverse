@@ -12,5 +12,6 @@
     <key>CFBundleShortVersionString</key><string>__VERSION__</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>
     <key>NSHighResolutionCapable</key><true/>
+    <key>NSCameraUsageDescription</key><string>Traverse envoie l'image de ta caméra à ton autre ordinateur quand tu t'en sers là-bas (Discord, visio), si tu l'as activé dans les réglages.</string>
 </dict>
 </plist>

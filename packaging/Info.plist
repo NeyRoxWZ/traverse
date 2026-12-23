@@ -17,6 +17,8 @@
     <string>Traverse trouve ton autre ordinateur sur le réseau local pour partager la souris et le clavier.</string>
     <key>NSAppleEventsUsageDescription</key>
     <string>Quand tu fais passer une fenêtre de navigateur ou de document sur l'autre ordinateur, Traverse lit ses onglets ou son fichier pour les rouvrir là-bas.</string>
+    <key>NSCameraUsageDescription</key>
+    <string>Traverse envoie l'image de ta caméra à ton autre ordinateur quand tu t'en sers là-bas (Discord, visio), si tu l'as activé dans les réglages.</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>Traverse envoie le son de ton micro à l'ordinateur que tu pilotes, si tu l'as activé dans les réglages Son.</string>
     <key>NSAudioCaptureUsageDescription</key>

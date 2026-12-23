@@ -40,6 +40,9 @@ pub enum Action {
     /// Voir l'écran de cet ordinateur (petite fenêtre).
     /// Écran de l'autre : 0 aperçu simple, 1 léger, 2 normal, 3 haute qualité.
     Preview(u64, u8),
+    /// Se servir de sa caméra ici, ou arrêter.
+    #[cfg(windows)]
+    Camera(u64),
     /// Choisir des fichiers à imprimer sur cet ordinateur.
     Print(u64),
     /// Appliquer ce profil (rang dans la liste).
@@ -298,7 +301,10 @@ impl Tray {
     }
 
     /// Sous-menu « Autres ordinateurs » : pour chacun, capture d'écran et ses applis.
-    pub fn set_remote(&mut self, peers: &[(u64, String, Vec<String>)]) {
+    /// `camera` : l'ordinateur dont la caméra sert ici en ce moment.
+    pub fn set_remote(&mut self, peers: &[(u64, String, Vec<String>)], camera: Option<u64>) {
+        #[cfg(not(windows))]
+        let _ = camera;
         for s in self.remote_subs.drain(..) {
             let _ = self.remote.remove(&s);
         }
@@ -319,6 +325,12 @@ impl Tray {
                 let item = MenuItem::new(crate::i18n::tr(label), true, None);
                 let _ = view.append(&item);
                 self.remote_items.push((item.id().clone(), Action::Preview(*id, q)));
+            }
+            #[cfg(windows)]
+            {
+                let cam = MenuItem::new(crate::i18n::tr(if camera == Some(*id) { "Arrêter sa caméra" } else { "Utiliser sa caméra" }), true, None);
+                let _ = sub.append(&cam);
+                self.remote_items.push((cam.id().clone(), Action::Camera(*id)));
             }
             let _ = sub.append(&shot);
             let _ = sub.append(&print);

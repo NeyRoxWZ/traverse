@@ -43,6 +43,8 @@ pub struct Config {
     /// Fichier glissé : déposé dans le dossier (Finder, Explorateur, bureau) où on le lâche,
     /// sinon dans le dossier des fichiers reçus.
     pub drop_here: bool,
+    /// Mes autres ordinateurs peuvent se servir de la caméra de ce Mac.
+    pub cam_share: bool,
     /// Appli du téléphone (page sur l'écran d'accueil) ouverte sur le réseau local.
     pub phone_app: bool,
     /// Raccourci pour passer sur l'autre ordinateur (et revenir) : activé, modificateurs, touche.
@@ -190,6 +192,7 @@ impl Config {
             switch_on: false,
             locate_mouse: true,
             drop_here: true,
+            cam_share: false,
             phone_app: false,
             switch_mods: 3,
             switch_key: 0x4F, // Ctrl+Alt+→
@@ -264,6 +267,7 @@ impl Config {
                     "switch" => c.switch_on = v == "1",
                     "locate_mouse" => c.locate_mouse = v != "0",
                     "drop_here" => c.drop_here = v != "0",
+                    "cam_share" => c.cam_share = v == "1",
                     "phone_app" => c.phone_app = v == "1",
                     "switch_key" => {
                         if let Some((m, k)) = v.split_once(':') {
@@ -338,7 +342,7 @@ impl Config {
     pub fn save(&self) {
         let _ = std::fs::create_dir_all(dir());
         let mut text = format!(
-            "id={}\nname={}\ncode={}\nhold={}\ntheme={}\npanic={}:{}\nenabled={}\nclipboard={}\nlock_sync={}\npeer_ip={}\nexclude={}\nblock_fullscreen={}\ndrop_files={}\ndrop_links={}\nshortcuts={}\nlang={}\nsetup={}\ndrop_dir={}\nlast_version={}\nnever_sleep={}\nbeta={}\nsound_in={}\nsound_share={}\nmic_share={}\ntheme_sync={}\nwake={}\ngame_mode={}\nsnippets={}\nsnippet_prefix={}\nsnippet_trigger={}\nshared_folder={}\nsound_out_dev={}\nmic_dev={}\nsound_mute={}\npomo_work={}\npomo_break={}\npomo_sound={}\nswitch={}\nswitch_key={}:{}\nlocate_mouse={}\ndrop_here={}\nphone_app={}\n",
+            "id={}\nname={}\ncode={}\nhold={}\ntheme={}\npanic={}:{}\nenabled={}\nclipboard={}\nlock_sync={}\npeer_ip={}\nexclude={}\nblock_fullscreen={}\ndrop_files={}\ndrop_links={}\nshortcuts={}\nlang={}\nsetup={}\ndrop_dir={}\nlast_version={}\nnever_sleep={}\nbeta={}\nsound_in={}\nsound_share={}\nmic_share={}\ntheme_sync={}\nwake={}\ngame_mode={}\nsnippets={}\nsnippet_prefix={}\nsnippet_trigger={}\nshared_folder={}\nsound_out_dev={}\nmic_dev={}\nsound_mute={}\npomo_work={}\npomo_break={}\npomo_sound={}\nswitch={}\nswitch_key={}:{}\nlocate_mouse={}\ndrop_here={}\ncam_share={}\nphone_app={}\n",
             self.id,
             self.name,
             self.code,
@@ -382,6 +386,7 @@ impl Config {
             self.switch_key,
             self.locate_mouse as u8,
             self.drop_here as u8,
+            self.cam_share as u8,
             self.phone_app as u8,
         );
         for p in &self.peers {

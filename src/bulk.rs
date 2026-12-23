@@ -169,6 +169,8 @@ pub enum Purpose {
     Print,
     /// Écran en direct : suite d'images JPEG, chacune remplace la précédente.
     Screen,
+    /// Caméra : suite d'images JPEG, gardées en mémoire.
+    Camera,
 }
 
 /// Ce qui arrive de l'autre appareil.
@@ -180,6 +182,8 @@ pub enum Incoming {
     Opened(Vec<PathBuf>),
     /// Fichiers à imprimer ici.
     Printed(Vec<PathBuf>),
+    /// Image JPEG de la caméra de l'autre.
+    Camera(Vec<u8>),
 }
 
 const HELLO: u8 = 1;
@@ -306,6 +310,7 @@ fn send_files(w: &mut Writer, paths: &[PathBuf], purpose: Purpose, max: Option<u
         Purpose::Preview => 4,
         Purpose::Print => 5,
         Purpose::Screen => 6,
+        Purpose::Camera => 7,
     }];
     head.extend_from_slice(&total.to_le_bytes());
     if purpose == Purpose::Folder {
@@ -409,15 +414,28 @@ pub const LIVE_FILE: &str = "traverse-live.jpg";
 
 /// Écran en direct : envoie des images JPEG tant que `next` en fournit (elle règle aussi la cadence).
 /// Renvoie quand `next` rend `None` ou que la connexion tombe.
-pub fn stream_screen(target: Target, mut next: impl FnMut() -> Option<Vec<u8>>) {
+pub fn stream_screen(target: Target, next: impl FnMut() -> Option<Vec<u8>>) {
+    stream(target, 6, "écran en direct", next);
+}
+
+/// Plus grosse image de caméra acceptée.
+pub const CAMERA_MAX: usize = 4 << 20;
+
+/// Caméra : même chose, mais les images restent en mémoire à l'arrivée.
+#[cfg(any(target_os = "macos", test))]
+pub fn stream_camera(target: Target, next: impl FnMut() -> Option<Vec<u8>>) {
+    stream(target, 7, "caméra", next);
+}
+
+fn stream(target: Target, purpose: u8, what: &str, mut next: impl FnMut() -> Option<Vec<u8>>) {
     let r = (|| -> std::io::Result<()> {
         let mut w = Writer::connect(target)?;
-        let mut head = vec![6u8];
+        let mut head = vec![purpose];
         head.extend_from_slice(&0u64.to_le_bytes());
         w.frame(FILES, &head)?;
         while let Some(jpg) = next() {
             let mut h = (jpg.len() as u64).to_le_bytes().to_vec();
-            h.extend_from_slice(b"ecran.jpg");
+            h.extend_from_slice(b"image.jpg");
             w.frame(FILE, &h)?;
             for c in jpg.chunks(CHUNK_SIZE) {
                 w.frame(CHUNK, c)?;
@@ -427,7 +445,7 @@ pub fn stream_screen(target: Target, mut next: impl FnMut() -> Option<Vec<u8>>) 
         w.finish()
     })();
     if let Err(e) = r {
-        config::log(&format!("écran en direct interrompu : {e}"));
+        config::log(&format!("{what} : envoi interrompu ({e})"));
     }
 }
 
@@ -568,6 +586,8 @@ struct Receive {
     xfer: Option<u64>,
     /// Dossier partagé : date d'origine du fichier reçu.
     folder_mtime: u64,
+    /// Image de caméra en cours (octets, taille annoncée).
+    image: (Vec<u8>, usize),
 }
 
 impl Receive {
@@ -669,6 +689,7 @@ fn handle_inner(
                     Some(&4) => Purpose::Preview,
                     Some(&5) => Purpose::Print,
                     Some(&6) => Purpose::Screen,
+                    Some(&7) => Purpose::Camera,
                     _ => Purpose::Clipboard,
                 };
                 let mut folder_mtime = 0;
@@ -679,7 +700,7 @@ fn handle_inner(
                         let sub = String::from_utf8_lossy(data.get(17..).unwrap_or(&[])).into_owned();
                         crate::shared::dest_dir(&sub).ok_or("dossier partagé : chemin refusé")?
                     }
-                    Purpose::Preview | Purpose::Screen => std::env::temp_dir(),
+                    Purpose::Preview | Purpose::Screen | Purpose::Camera => std::env::temp_dir(),
                     Purpose::Print => std::env::temp_dir().join("traverse-print"),
                     _ => downloads_dir(),
                 };
@@ -687,7 +708,7 @@ fn handle_inner(
                 let total = data.get(1..9).map(|b| u64::from_le_bytes(b.try_into().unwrap())).unwrap_or(0);
                 let xfer = matches!(purpose, Purpose::Drop | Purpose::Open | Purpose::Print).then(|| xfer_start(false, String::new(), 0, total));
                 *current = xfer;
-                rx = Some(Receive { dest, purpose, tops: Vec::new(), file: None, xfer, folder_mtime });
+                rx = Some(Receive { dest, purpose, tops: Vec::new(), file: None, xfer, folder_mtime, image: (Vec::new(), 0) });
             }
             DIR => {
                 let r = rx.as_mut().ok_or("dossier hors transfert")?;
@@ -700,6 +721,13 @@ fn handle_inner(
                     return Err("fichier invalide".into());
                 }
                 let size = u64::from_le_bytes(data[..8].try_into().unwrap());
+                if r.purpose == Purpose::Camera {
+                    if size as usize > CAMERA_MAX {
+                        return Err("image de caméra trop grande".into());
+                    }
+                    r.image = (Vec::with_capacity(size as usize), size as usize);
+                    continue;
+                }
                 let p = r.path_for(&String::from_utf8_lossy(&data[8..])).ok_or("chemin refusé")?;
                 if let Some(parent) = p.parent() {
                     std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
@@ -716,6 +744,17 @@ fn handle_inner(
             }
             CHUNK => {
                 let r = rx.as_mut().ok_or("morceau hors transfert")?;
+                if r.purpose == Purpose::Camera {
+                    let (img, size) = &mut r.image;
+                    if img.len() + data.len() > *size {
+                        return Err("image plus longue qu'annoncé".into());
+                    }
+                    img.extend_from_slice(data);
+                    if img.len() == *size {
+                        deliver(Incoming::Camera(std::mem::take(img)));
+                    }
+                    continue;
+                }
                 let (f, left) = r.file.as_mut().ok_or("morceau sans fichier")?;
                 if data.len() as u64 > *left {
                     return Err("fichier plus long qu'annoncé".into());
@@ -750,7 +789,7 @@ fn handle_inner(
                             Purpose::Drop => Incoming::Dropped(paths),
                             Purpose::Open => Incoming::Opened(paths),
                             Purpose::Print => Incoming::Printed(paths),
-                            Purpose::Preview | Purpose::Screen => return Ok(()),
+                            Purpose::Preview | Purpose::Screen | Purpose::Camera => return Ok(()),
                             Purpose::Folder => {
                                 for p in &paths {
                                     crate::shared::received(p, r.folder_mtime);
@@ -835,6 +874,27 @@ mod tests {
         server.join().unwrap();
         let got = std::fs::read(std::env::temp_dir().join(LIVE_FILE)).unwrap();
         assert_eq!(got, vec![3u8; 3000]);
+    }
+
+    #[test]
+    fn camera_images_stay_in_memory() {
+        let cipher = Cipher::new("ABCD-EFGH");
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let addr = listener.local_addr().unwrap();
+        let c2 = cipher.clone();
+        let server = std::thread::spawn(move || {
+            let (s, _) = listener.accept().unwrap();
+            let got = std::sync::Mutex::new(Vec::new());
+            let opener = move |b: &[u8]| proto::decode_bulk(b, &c2).map(|(_, p)| p);
+            handle(s, &opener, &|i| if let Incoming::Camera(j) = i { got.lock().unwrap().push((j[0], j.len())) }).unwrap();
+            got.into_inner().unwrap()
+        });
+        let mut n = 0u8;
+        stream_camera((addr, cipher, 7), || {
+            n += 1;
+            (n <= 2).then(|| vec![n; CHUNK_SIZE + n as usize])
+        });
+        assert_eq!(server.join().unwrap(), [(1, CHUNK_SIZE + 1), (2, CHUNK_SIZE + 2)]);
     }
 
     #[test]

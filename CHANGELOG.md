@@ -2,6 +2,9 @@
 
 All notable changes to Traverse. Versions follow [semantic versioning](https://semver.org).
 
+## 0.6.35 (experimental)
+- New: use the Mac's camera on the PC (Discord, video calls). Turn on "Share my camera" on the Mac, then on the PC: icon menu > Other computers > Use its camera. Needs OBS Studio installed on the PC (not running) for its virtual camera. Off by default, and the Mac's camera is on only while the PC uses it.
+
 ## 0.6.34 (experimental)
 - Changed: the live screen window shows only the screen: no title bar, frame or black bars. Controls appear when the mouse is over it (top edge on Windows).
 - Fixed (Windows): the live screen, search and shelf windows could not be resized. Drag the edges; the live screen also has a maximize button.

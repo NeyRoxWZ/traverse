@@ -1150,6 +1150,13 @@ pub fn capture_preview(path: &Path) -> bool {
         && std::process::Command::new("sips").args(["-Z", "1280"]).arg(path).output().is_ok_and(|o| o.status.success())
 }
 
+/// Assistant qui filme et écrit les images sur sa sortie (voir camera.rs). Lancé directement, pas
+/// par `open` : l'autorisation Caméra est alors celle de Traverse.
+pub fn camera_process() -> Option<std::process::Child> {
+    let bin = app_bundle()?.join("Contents/Helpers/TraverseSettings.app/Contents/MacOS/TraverseSettings");
+    std::process::Command::new(bin).arg("--camera").stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).spawn().ok()
+}
+
 /// Fenêtre d'aperçu de l'écran d'un autre ordinateur ; rend la main à sa fermeture.
 pub fn show_preview(image: &Path, name: &str) {
     let Some(app) = app_bundle() else { return };

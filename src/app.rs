@@ -107,6 +107,10 @@ pub fn start_clipboard_sync() {
     platform::with_rt(|rt| bulk::set_drop_dir(&rt.engine.cfg.drop_dir));
     if let Some(Some(opener)) = platform::with_rt(|rt| rt.engine.net.as_ref().map(|n| n.bulk_opener())) {
         bulk::serve(opener, |inc| {
+            #[cfg(windows)]
+            if let bulk::Incoming::Camera(jpeg) = &inc {
+                return crate::camera::feed(jpeg);
+            }
             platform::run_on_main(move || {
                 platform::with_rt(|rt| rt.on_incoming(inc));
             })
@@ -134,6 +138,12 @@ static PREVIEW_TARGET: Mutex<Option<(u64, std::time::Instant)>> = Mutex::new(Non
 static PREVIEW_FOR: Mutex<Option<(u64, std::time::Instant, u8)>> = Mutex::new(None);
 /// Qualité choisie pour l'écran de l'autre : 0 aperçu simple, 1 à 3 direct.
 static PREVIEW_QUALITY: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+/// Caméra : l'ordinateur dont on se sert (et dernier « continue ») ; celui qui se sert de la nôtre.
+static CAM_TARGET: Mutex<Option<(u64, std::time::Instant)>> = Mutex::new(None);
+#[cfg(target_os = "macos")]
+static CAM_FOR: Mutex<Option<(u64, std::time::Instant)>> = Mutex::new(None);
+#[cfg(target_os = "macos")]
+static CAM_RUNNING: AtomicBool = AtomicBool::new(false);
 static PREVIEW_RUNNING: AtomicBool = AtomicBool::new(false);
 
 /// Versions déjà proposées dans une fenêtre (une seule fois chacune).
@@ -270,21 +280,97 @@ impl<B: Backend> Runtime<B> {
         }
     }
 
+    /// Un autre ordinateur veut l'image de la caméra d'ici.
+    fn camera_wanted(&mut self, from: u64) {
+        let deny = |n: &Option<crate::net::Net>, why: u8| {
+            if let Some(n) = n {
+                n.send_to(from, Msg::CamDenied(why));
+            }
+        };
+        #[cfg(not(target_os = "macos"))]
+        deny(&self.engine.net, 3);
+        #[cfg(target_os = "macos")]
+        {
+            let who = self.engine.peers().iter().find(|p| p.id == from).map(|p| p.name.clone()).unwrap_or_default();
+            if !self.engine.cfg.cam_share {
+                platform::notify(&crate::i18n::trf("{} demande ta caméra. Pour accepter : Réglages › Général › Partager ma caméra.", &[&who]));
+                return deny(&self.engine.net, 1);
+            }
+            *CAM_FOR.lock().unwrap() = Some((from, std::time::Instant::now()));
+            if CAM_RUNNING.swap(true, Ordering::SeqCst) {
+                return;
+            }
+            let Some(target) = self.engine.net.as_ref().and_then(|n| n.bulk_target(from)) else {
+                CAM_RUNNING.store(false, Ordering::SeqCst);
+                return;
+            };
+            platform::notify(&crate::i18n::trf("{} utilise ta caméra", &[&who]));
+            std::thread::spawn(move || {
+                let wanted = move || CAM_FOR.lock().unwrap().is_some_and(|(id, t)| id == from && t.elapsed() < std::time::Duration::from_secs(4));
+                let r = crate::camera::send(target, wanted);
+                CAM_RUNNING.store(false, Ordering::SeqCst);
+                if let Err(why) = r {
+                    platform::run_on_main(move || {
+                        platform::with_rt(|rt| {
+                            if let Some(n) = &rt.engine.net {
+                                n.send_to(from, Msg::CamDenied(why));
+                            }
+                        });
+                    });
+                }
+            });
+        }
+    }
+
+    /// Se sert de la caméra de `id` ici, ou arrête si c'est déjà le cas.
+    #[cfg(windows)]
+    fn toggle_camera(&mut self, id: u64) {
+        let was = CAM_TARGET.lock().unwrap().take().map(|(id, _)| id);
+        if let Some(old) = was {
+            crate::camera::stop();
+            if let Some(n) = &self.engine.net {
+                n.send_to(old, Msg::CamStop);
+            }
+            if old == id {
+                return;
+            }
+        }
+        if !crate::camera::driver_installed() {
+            let text = crate::i18n::tr("Pour que Discord voie la caméra du Mac, il faut OBS Studio (gratuit) sur ce PC. Installe-le une fois, sans l'ouvrir, puis recommence.");
+            platform::ask_choice(text.into(), crate::i18n::tr("Ouvrir obsproject.com"), crate::i18n::tr("Annuler"), |yes| {
+                if yes {
+                    platform::open_url("https://obsproject.com/download");
+                }
+            });
+            return;
+        }
+        *CAM_TARGET.lock().unwrap() = Some((id, std::time::Instant::now()));
+        crate::camera::start(|| {
+            platform::notify(crate::i18n::tr("OBS utilise déjà sa caméra virtuelle : arrête-la dans OBS, puis recommence."));
+            *CAM_TARGET.lock().unwrap() = None;
+        });
+        if let Some(n) = &self.engine.net {
+            n.send_to(id, Msg::CamStart);
+        }
+        platform::notify(crate::i18n::tr("Caméra prête : dans Discord, choisis « OBS Virtual Camera »."));
+    }
+
     /// À appeler après chaque évènement : répercute l'état dans le menu et les réglages.
     pub fn after(&mut self) {
         BUSY.store(self.engine.mode() != Mode::Idle, Ordering::Relaxed);
         // Menu « Autres ordinateurs » : refait quand la liste ou leurs applis changent.
         {
-            static SHOWN: Mutex<Vec<(u64, String)>> = Mutex::new(Vec::new());
+            static SHOWN: Mutex<(Vec<(u64, String)>, Option<u64>)> = Mutex::new((Vec::new(), None));
+            let cam = CAM_TARGET.lock().unwrap().map(|(id, _)| id);
             let peers: Vec<(u64, String)> = self.engine.peers().iter().map(|p| (p.id, p.name.clone())).collect();
             let dirty = crate::extras::take_apps_dirty();
             let mut shown = SHOWN.lock().unwrap();
-            if dirty || *shown != peers {
+            if dirty || shown.0 != peers || shown.1 != cam {
                 let full: Vec<(u64, String, Vec<String>)> = peers.iter().map(|(id, n)| (*id, n.clone(), crate::extras::remote_apps(*id))).collect();
                 if let Some(t) = self.tray.as_mut() {
-                    t.set_remote(&full);
+                    t.set_remote(&full, cam);
                 }
-                *shown = peers;
+                *shown = (peers, cam);
             }
         }
         // Épinglés : le menu suit le fichier (modifié ici, ou reçu d'un autre ordinateur).
@@ -571,6 +657,37 @@ impl<B: Backend> Runtime<B> {
                 }
                 return;
             }
+            NetEvent::Msg(from, Msg::CamStart) => {
+                if self.engine.cfg.enabled {
+                    self.camera_wanted(from);
+                }
+                return;
+            }
+            NetEvent::Msg(_from, Msg::CamStop) => {
+                #[cfg(target_os = "macos")]
+                {
+                    let mut g = CAM_FOR.lock().unwrap();
+                    if g.is_some_and(|(id, _)| id == _from) {
+                        *g = None;
+                    }
+                }
+                return;
+            }
+            NetEvent::Msg(from, Msg::CamDenied(why)) => {
+                let mut g = CAM_TARGET.lock().unwrap();
+                if g.is_some_and(|(id, _)| id == from) {
+                    *g = None;
+                    drop(g);
+                    #[cfg(windows)]
+                    crate::camera::stop();
+                    platform::notify(crate::i18n::tr(match why {
+                        1 => "Caméra coupée : sur le Mac, active « Partager ma caméra » dans Réglages › Général.",
+                        2 => "macOS bloque la caméra : sur le Mac, autorise Traverse dans Réglages Système › Confidentialité › Caméra.",
+                        _ => "Cet ordinateur n'a pas de caméra utilisable.",
+                    }));
+                }
+                return;
+            }
             NetEvent::Msg(from, Msg::PreviewStop) => {
                 let mut g = PREVIEW_FOR.lock().unwrap();
                 if g.is_some_and(|(id, _, _)| id == from) {
@@ -810,6 +927,15 @@ impl<B: Backend> Runtime<B> {
             if *last != Some(now) {
                 self.backend.set_switch_hotkey(now.0, now.1, now.2);
                 *last = Some(now);
+            }
+        }
+        // Caméra de l'autre en service : on redit de continuer.
+        if let Some((id, last)) = CAM_TARGET.lock().unwrap().as_mut() {
+            if last.elapsed() > std::time::Duration::from_secs(1) {
+                *last = std::time::Instant::now();
+                if let Some(n) = &self.engine.net {
+                    n.send_to(*id, Msg::CamStart);
+                }
             }
         }
         // Aperçu ouvert : on redit à l'autre de continuer (il s'arrête seul sinon).
@@ -1125,6 +1251,8 @@ impl<B: Backend> Runtime<B> {
     /// Contenu reçu de l'autre appareil.
     pub fn on_incoming(&mut self, inc: Incoming) {
         match inc {
+            // Déjà traitée dans le fil réseau (30 images par seconde).
+            Incoming::Camera(_) => {}
             Incoming::Clip(clip) => {
                 if !self.engine.cfg.clipboard || !self.engine.cfg.enabled {
                     return;
@@ -1399,6 +1527,8 @@ impl<B: Backend> Runtime<B> {
                     }
                 });
             }
+            #[cfg(windows)]
+            Some(Action::Camera(id)) => self.toggle_camera(id),
             Some(Action::Preview(id, quality)) => {
                 let mut target = PREVIEW_TARGET.lock().unwrap();
                 if target.is_some() {

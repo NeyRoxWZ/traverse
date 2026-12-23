@@ -3,6 +3,7 @@
 // arrière-plan via 127.0.0.1:24843 et partage son fichier config.txt.
 
 import SwiftUI
+import AVFoundation
 import AppKit
 import UniformTypeIdentifiers
 import Darwin
@@ -83,6 +84,7 @@ final class Model: ObservableObject {
     @Published var locateMouse = true
     @Published var dropHere = true
     @Published var phoneApp = false
+    @Published var camShare = false
     @Published var switchMods = 3
     @Published var switchKey = 0x4F
     @Published var panicError = ""
@@ -228,6 +230,7 @@ final class Model: ObservableObject {
         locateMouse = (values["locate_mouse"] ?? "1") != "0"
         dropHere = (values["drop_here"] ?? "1") != "0"
         phoneApp = (values["phone_app"] ?? "0") == "1"
+        camShare = (values["cam_share"] ?? "0") == "1"
         let sw = (values["switch_key"] ?? "3:79").split(separator: ":").compactMap { Int($0) }
         if sw.count == 2 { switchMods = sw[0]; switchKey = sw[1] }
         clipboard = (values["clipboard"] ?? "1") != "0"
@@ -271,6 +274,7 @@ final class Model: ObservableObject {
         values["locate_mouse"] = locateMouse ? "1" : "0"
         values["drop_here"] = dropHere ? "1" : "0"
         values["phone_app"] = phoneApp ? "1" : "0"
+        values["cam_share"] = camShare ? "1" : "0"
         values["switch_key"] = "\(switchMods):\(switchKey)"
         values["clipboard"] = clipboard ? "1" : "0"
         values["lock_sync"] = lockSync ? "1" : "0"
@@ -299,7 +303,7 @@ final class Model: ObservableObject {
         values["snippet_prefix"] = pre.isEmpty ? ";" : String(pre.prefix(3))
         values["snippet_trigger"] = snippetTrigger
         values["drop_dir"] = dropDir
-        let order = ["id", "name", "code", "pair", "edge", "hold", "theme", "panic", "enabled", "clipboard", "lock_sync", "peer_ip", "exclude", "block_fullscreen", "drop_files", "drop_links", "shortcuts", "drop_dir", "never_sleep", "beta", "sound_in", "sound_share", "mic_share", "theme_sync", "wake", "game_mode", "snippets", "snippet_prefix", "snippet_trigger", "shared_folder", "sound_out_dev", "mic_dev", "sound_mute", "pomo_work", "pomo_break", "pomo_sound", "switch", "switch_key", "locate_mouse", "drop_here", "phone_app"]
+        let order = ["id", "name", "code", "pair", "edge", "hold", "theme", "panic", "enabled", "clipboard", "lock_sync", "peer_ip", "exclude", "block_fullscreen", "drop_files", "drop_links", "shortcuts", "drop_dir", "never_sleep", "beta", "sound_in", "sound_share", "mic_share", "theme_sync", "wake", "game_mode", "snippets", "snippet_prefix", "snippet_trigger", "shared_folder", "sound_out_dev", "mic_dev", "sound_mute", "pomo_work", "pomo_break", "pomo_sound", "switch", "switch_key", "locate_mouse", "drop_here", "cam_share", "phone_app"]
         // Clés connues dans l'ordre, puis celles ajoutées par une version plus récente.
         let keys = order + values.keys.filter { !order.contains($0) }.sorted()
         let text = (keys.compactMap { k in values[k].map { "\(k)=\($0)" } } + peerLines).joined(separator: "\n") + "\n"
@@ -1328,6 +1332,14 @@ struct ContentView: View {
                     Text(T("Jeu ou vidéo en plein écran : presse-papier partagé et bulles en pause."))
                 }
                 .anchor("game_mode", m)
+                Toggle(isOn: Binding(get: { m.camShare }, set: { on in
+                    m.camShare = on
+                    m.save(T("Réglage enregistré"))
+                })) {
+                    Text(T("Partager ma caméra"))
+                    Text(T("Sur ton PC : menu de l'icône › Autres ordinateurs › Utiliser sa caméra. Allumée seulement quand le PC s'en sert (voyant vert)."))
+                }
+                .anchor("cam_share", m)
                 LabeledContent {
                     HStack(spacing: 12) {
                         Button(T("QR code")) { _ = control("phone-app-qr") }
@@ -1917,6 +1929,47 @@ struct ContentView: View {
             }
         }
         }
+    }
+}
+
+// MARK: - Caméra envoyée à un autre ordinateur
+
+/// Filme en 1280×720 et écrit chaque image JPEG sur la sortie standard, précédée de sa taille
+/// (4 octets). Traverse l'arrête quand l'autre ordinateur ne s'en sert plus.
+/// Codes de fin : 2 = macOS refuse la caméra, 3 = pas de caméra.
+final class CameraSender: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
+    private let session = AVCaptureSession()
+    private let ci = CIContext()
+    private let space = CGColorSpace(name: CGColorSpace.sRGB)!
+    private let quality = [CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String): 0.85]
+
+    func run() -> Never {
+        signal(SIGPIPE, SIG_DFL)  // Traverse fermé : on s'arrête aussi.
+        let ok = DispatchSemaphore(value: 0)
+        var allowed = false
+        AVCaptureDevice.requestAccess(for: .video) { allowed = $0; ok.signal() }
+        ok.wait()
+        guard allowed else { exit(2) }
+        // La caméra du Mac d'abord : macOS peut proposer celle de l'iPhone par défaut.
+        guard let cam = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .unspecified) ?? AVCaptureDevice.default(for: .video),
+              let input = try? AVCaptureDeviceInput(device: cam), session.canAddInput(input) else { exit(3) }
+        session.addInput(input)
+        session.sessionPreset = session.canSetSessionPreset(.hd1280x720) ? .hd1280x720 : .high
+        let out = AVCaptureVideoDataOutput()
+        out.alwaysDiscardsLateVideoFrames = true
+        out.setSampleBufferDelegate(self, queue: DispatchQueue(label: "camera"))
+        guard session.canAddOutput(out) else { exit(3) }
+        session.addOutput(out)
+        session.startRunning()
+        guard session.isRunning else { exit(3) }
+        dispatchMain()
+    }
+
+    func captureOutput(_ output: AVCaptureOutput, didOutput sample: CMSampleBuffer, from connection: AVCaptureConnection) {
+        guard let px = CMSampleBufferGetImageBuffer(sample),
+              let jpg = ci.jpegRepresentation(of: CIImage(cvPixelBuffer: px), colorSpace: space, options: quality) else { return }
+        var n = UInt32(jpg.count).littleEndian
+        FileHandle.standardOutput.write(Data(bytes: &n, count: 4) + jpg)
     }
 }
 
@@ -2546,6 +2599,7 @@ struct TraverseSettingsApp: App {
     @StateObject private var model = Model()
 
     init() {
+        if CommandLine.arguments.contains("--camera") { CameraSender().run() }
         // Sinon macOS prend nos arguments (nom de l'ordinateur…) pour des fichiers à ouvrir, et
         // la fenêtre ne s'affiche pas.
         UserDefaults.standard.register(defaults: ["NSTreatUnknownArgumentsAsOpen": "NO"])

@@ -167,6 +167,11 @@ pub enum Msg {
     PreviewStop,
     /// « Montre-moi ton écran en direct » (1 léger, 2 normal, 3 haute qualité), renvoyé chaque seconde.
     LiveStart(u8),
+    /// « Envoie-moi l'image de ta caméra » (renvoyé chaque seconde tant qu'on s'en sert).
+    CamStart,
+    CamStop,
+    /// Pas de caméra : 1 partage coupé dans ses réglages, 2 refusée par macOS, 3 aucune caméra.
+    CamDenied(u8),
     /// Presse-papier épinglé (contenu de pins.txt) et date d'enregistrement.
     Pins { ts: u64, text: String },
     /// Cet ordinateur vient d'être déverrouillé : rallumez vos écrans.
@@ -272,6 +277,12 @@ impl Msg {
                 out.extend_from_slice(text.as_bytes());
             }
             Msg::PreviewStop => out.push(33),
+            Msg::CamStart => out.push(41),
+            Msg::CamStop => out.push(42),
+            Msg::CamDenied(why) => {
+                out.push(43);
+                out.push(why);
+            }
             Msg::LiveStart(q) => {
                 out.push(40);
                 out.push(q);
@@ -399,6 +410,9 @@ impl Msg {
             34 => Msg::Pins { ts: u64::from_le_bytes(r.get(..8)?.try_into().ok()?), text: String::from_utf8(r.get(8..)?.to_vec()).ok()? },
             33 => Msg::PreviewStop,
             40 => Msg::LiveStart(*r.first()?),
+            41 => Msg::CamStart,
+            42 => Msg::CamStop,
+            43 => Msg::CamDenied(*r.first()?),
             35 => Msg::Unlock,
             37 => Msg::Search(String::from_utf8(r.to_vec()).ok()?),
             38 => Msg::Found(String::from_utf8(r.to_vec()).ok()?.lines().filter(|l| !l.is_empty()).map(String::from).collect()),
@@ -668,6 +682,9 @@ mod tests {
             Msg::Found(vec!["/Users/a/Rapport.pdf".into(), "C:\\x\\rapport.docx".into()]),
             Msg::Fetch("/Users/a/Rapport.pdf".into()),
             Msg::LiveStart(2),
+            Msg::CamStart,
+            Msg::CamStop,
+            Msg::CamDenied(2),
             Msg::KeyChar { hid: 0x27, ch: '@', text: true },
             Msg::KeyChar { hid: 0x14, ch: 'a', text: false },
             Msg::Sleep,

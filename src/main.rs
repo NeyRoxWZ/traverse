@@ -8,6 +8,7 @@
 mod app;
 mod audio;
 mod bulk;
+mod camera;
 mod config;
 mod ctl;
 mod detect;

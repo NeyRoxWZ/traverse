@@ -6,6 +6,7 @@ use crate::config;
 
 /// (version où c'est arrivé, titre, texte, page des réglages : "" = aucune).
 const ITEMS: &[(u16, &str, &str, &str)] = &[
+    (635, "Caméra du Mac sur le PC", "Sur le PC : menu de l'icône › Autres ordinateurs › Utiliser sa caméra. Discord la voit sous le nom « OBS Virtual Camera ».", "general#cam_share"),
     (628, "Écran en direct", "Menu de l'icône › Autres ordinateurs › Voir son écran : choisis Direct léger, normal ou haute qualité, puis partage la fenêtre dans Discord.", ""),
     (622, "Appli du téléphone", "Une page sur l'écran d'accueil du téléphone : envoie photos, fichiers et texte à cet ordinateur.", "general#phone_app"),
     (622, "Profils", "Enregistre tes réglages actuels sous un nom, puis reviens-y d'un clic.", "about#profiles"),
