@@ -986,6 +986,7 @@ impl Engine {
                     self.anchor = pt;
                 }
                 self.pressure.window = 0.12;
+                self.pressure.set_hold(self.cfg.hold);
                 if self.pressure.tick(now, dt, ok) {
                     self.approach_sent = None;
                     self.start_sending(b);
@@ -1001,6 +1002,9 @@ impl Engine {
                     self.anchor = pt;
                 }
                 self.pressure.window = crate::detect::REMOTE_PUSH_WINDOW;
+                // Le réglage de délai est propre à chaque ordinateur : le rendre au plus vite ici,
+                // sinon le retour exige un effort que l'autre poste n'a pas.
+                self.pressure.set_hold(self.cfg.hold.min(0.08));
                 if self.pressure.tick(now, dt, ok) {
                     self.approach_sent = None;
                     self.leave_back(b);
@@ -1354,11 +1358,14 @@ impl Engine {
             _ if self.mode != Mode::Receiving || self.controller != Some(from) => {}
             Msg::Motion { dx, dy } => {
                 let (dx, dy) = (dx as i32, dy as i32);
+                // Position lue avant l'injection : après, macOS peut encore renvoyer l'ancienne
+                // (l'événement est posté de façon asynchrone), et la poussée serait ignorée.
+                let before = b.cursor();
                 b.inject_motion(dx, dy);
                 let push = self.ret_edge().push_amount(dx, dy);
                 if push > 0 {
                     let pt = b.cursor();
-                    if b.at_outer_edge(self.ret_edge(), pt) {
+                    if b.at_outer_edge(self.ret_edge(), pt) || b.at_outer_edge(self.ret_edge(), before) {
                         let now = self.now();
                         self.pressure.push(now, push);
                         self.anchor = pt;

@@ -2,6 +2,9 @@
 
 All notable changes to Traverse. Versions follow [semantic versioning](https://semver.org).
 
+## 0.6.27 (experimental)
+- Fixed: returning from the controlled computer needed far too much pushing. The return delay now follows the quick setting on both computers, and the push is no longer missed when macOS reports the cursor position late.
+
 ## 0.6.26 (experimental)
 - Fixed: going back from the controlled computer could get stuck (cursor trapped, random clicks needed). The "give the mouse back" message was sent only once; it is now repeated until it gets through.
 - Fixed: going back is less sensitive to Wi-Fi hiccups.
