@@ -1943,8 +1943,39 @@ final class ViewerModel: ObservableObject {
         let m = (try? FileManager.default.attributesOfItem(atPath: path)[.modificationDate]) as? Date
         guard let m, m != seen, let img = NSImage(contentsOfFile: path) else { return }
         seen = m
+        if image == nil { fit(img) }
         image = img
+        bare()
     }
+}
+
+/// Fenêtre à la forme exacte de l'image, sans barre visible : rien d'autre que l'écran quand on la
+/// partage. Discord la filme à sa taille réelle : en direct, elle s'ouvre donc en grand.
+func fit(_ img: NSImage) {
+    guard let w = NSApp.windows.first(where: { $0.styleMask.contains(.titled) }), let rep = img.representations.first,
+          rep.pixelsWide > 0, rep.pixelsHigh > 0, let sc = (w.screen ?? NSScreen.main)?.visibleFrame else { return }
+    let ratio = CGFloat(rep.pixelsWide) / CGFloat(rep.pixelsHigh)
+    w.styleMask.insert(.fullSizeContentView)
+    w.isMovableByWindowBackground = true
+    w.contentAspectRatio = NSSize(width: ratio, height: 1)
+    showButtons(false, w)
+    let live = viewerArgs?.0.hasSuffix(".jpg") ?? false
+    let width = live ? min(sc.width, sc.height * ratio) : 720
+    let size = NSSize(width: width, height: width / ratio)
+    w.setFrame(NSRect(x: sc.midX - size.width / 2, y: sc.midY - size.height / 2, width: size.width, height: size.height), display: true)
+}
+
+/// SwiftUI remet la barre de titre à chaque mise à jour : on la recache.
+func bare() {
+    DispatchQueue.main.async {
+        guard let w = NSApp.windows.first(where: { $0.styleMask.contains(.titled) }) else { return }
+        if w.titleVisibility != .hidden { w.titleVisibility = .hidden }
+        if !w.titlebarAppearsTransparent { w.titlebarAppearsTransparent = true }
+    }
+}
+
+func showButtons(_ on: Bool, _ w: NSWindow?) {
+    for b in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] { w?.standardWindowButton(b)?.isHidden = !on }
 }
 
 struct ViewerView: View {
@@ -1968,6 +1999,9 @@ struct ViewerView: View {
             }
         }
         .frame(minWidth: 360, idealWidth: 720, maxWidth: .infinity, minHeight: 220, idealHeight: 450, maxHeight: .infinity)
+        .ignoresSafeArea()
+        // Les boutons de la fenêtre n'apparaissent que sous la souris.
+        .onHover { on in showButtons(on || model.image == nil, NSApp.windows.first { $0.styleMask.contains(.titled) }) }
         .navigationTitle(T("Écran de {}", name))
     }
 }
@@ -2500,12 +2534,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         DispatchQueue.main.async {
-            // Discord filme la fenêtre à sa taille réelle : en direct, elle s'ouvre en grand.
-            if let (path, _) = viewerArgs, path.hasSuffix(".jpg"), let w = NSApp.windows.first, let sc = (w.screen ?? NSScreen.main)?.visibleFrame {
-                w.setFrame(sc, display: true)
-            } else {
-                NSApp.windows.first?.center()
-            }
+            NSApp.windows.first?.center()
             NSApp.activate(ignoringOtherApps: true)
         }
     }

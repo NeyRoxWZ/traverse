@@ -2037,7 +2037,38 @@ fn title_bar(ui: &mut Ui, p: &Pal, sidebar: bool) {
     title_bar_with(ui, p, sidebar, WINDOW_TITLE);
 }
 
+/// Bords étirables : Windows n'en donne pas à une fenêtre sans cadre système. (Pas en haut :
+/// c'est la barre de titre, qui sert à déplacer.)
+fn resize_edges(ctx: &egui::Context) {
+    use egui::{CursorIcon, ResizeDirection as D};
+    const GRIP: f32 = 8.0;
+    let (pos, pressed, down, max) = ctx.input(|i| (i.pointer.latest_pos(), i.pointer.primary_pressed(), i.pointer.primary_down(), i.viewport().maximized.unwrap_or(false) || i.viewport().fullscreen.unwrap_or(false)));
+    let (Some(pos), false) = (pos, max) else { return };
+    let r = ctx.content_rect();
+    if !r.contains(pos) || pos.y < r.top() + TITLE_H || (down && !pressed) {
+        return;
+    }
+    let (left, right, bottom) = (pos.x < r.left() + GRIP, pos.x > r.right() - GRIP, pos.y > r.bottom() - GRIP);
+    let (dir, icon) = match (left, right, bottom) {
+        (true, _, true) => (D::SouthWest, CursorIcon::ResizeSouthWest),
+        (_, true, true) => (D::SouthEast, CursorIcon::ResizeSouthEast),
+        (true, _, _) => (D::West, CursorIcon::ResizeWest),
+        (_, true, _) => (D::East, CursorIcon::ResizeEast),
+        (_, _, true) => (D::South, CursorIcon::ResizeSouth),
+        _ => return,
+    };
+    ctx.set_cursor_icon(icon);
+    if pressed {
+        ctx.send_viewport_cmd(egui::ViewportCommand::BeginResize(dir));
+    }
+}
+
 fn title_bar_with(ui: &mut Ui, p: &Pal, sidebar: bool, title: &str) {
+    title_bar_full(ui, p, sidebar, title, false);
+}
+
+/// `grow` : avec un bouton « agrandir » (et le double-clic sur la barre).
+fn title_bar_full(ui: &mut Ui, p: &Pal, sidebar: bool, title: &str, grow: bool) {
     let r = ui.max_rect();
     let painter = ui.painter().clone();
     painter.rect_filled(r, 0.0, p.bg);
@@ -2051,7 +2082,19 @@ fn title_bar_with(ui: &mut Ui, p: &Pal, sidebar: bool, title: &str) {
     painter.text(Pos2::new(r.left() + 16.0, r.center().y), Align2::LEFT_CENTER, title, FontId::proportional(12.5), p.sub);
     let bw = 44.0;
     let close = Rect::from_min_max(Pos2::new(r.right() - bw, r.top()), r.max);
-    let min = close.translate(Vec2::new(-bw, 0.0));
+    let max = close.translate(Vec2::new(-bw, 0.0));
+    let min = if grow { max.translate(Vec2::new(-bw, 0.0)) } else { max };
+    if grow {
+        let r = ui.interact(max, egui::Id::new("tb-max"), Sense::click());
+        if r.hovered() {
+            painter.rect_filled(max, 0.0, p.hover);
+        }
+        painter.rect_stroke(Rect::from_center_size(max.center(), Vec2::splat(10.0)), 1.0, Stroke::new(1.2, if r.hovered() { p.text } else { p.sub }), egui::StrokeKind::Middle);
+        if r.clicked() || drag.double_clicked() {
+            let now = ui.input(|i| i.viewport().maximized.unwrap_or(false));
+            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Maximized(!now));
+        }
+    }
     let rc = ui.interact(close, egui::Id::new("tb-close"), Sense::click());
     let rm = ui.interact(min, egui::Id::new("tb-min"), Sense::click());
     let mut glyph = p.sub;
@@ -2135,6 +2178,26 @@ fn style_window(window_title: &str, dark: bool, caption: Color32, text: Color32)
         }
     }
     true
+}
+
+/// Coins droits et aucune bordure : rien d'autre que l'image dans un partage d'écran.
+fn bare_window(window_title: &str) {
+    #[link(name = "dwmapi")]
+    extern "system" {
+        fn DwmSetWindowAttribute(hwnd: *mut std::ffi::c_void, attr: u32, value: *const std::ffi::c_void, size: u32) -> i32;
+    }
+    #[link(name = "user32")]
+    extern "system" {
+        fn FindWindowW(class: *const u16, title: *const u16) -> *mut std::ffi::c_void;
+    }
+    let title: Vec<u16> = window_title.encode_utf16().chain(Some(0)).collect();
+    unsafe {
+        let hwnd = FindWindowW(std::ptr::null(), title.as_ptr());
+        // 33 : coins (1 = droits) ; 34 : bordure (0xFFFFFFFE = aucune).
+        for (attr, v) in [(33u32, 1u32), (34, 0xFFFF_FFFE)] {
+            DwmSetWindowAttribute(hwnd, attr, &v as *const u32 as *const _, 4);
+        }
+    }
 }
 
 /// Bordure fine un peu plus claire que le fond.
@@ -3169,6 +3232,8 @@ struct Viewer {
     frames: std::sync::mpsc::Receiver<egui::ColorImage>,
     styled: bool,
     full: bool,
+    /// À ouvrir en grand dès la première image (écran en direct).
+    grow: bool,
 }
 
 /// Image d'aperçu ou image de l'écran en direct (JPEG).
@@ -3210,10 +3275,8 @@ pub fn run_viewer(path: &std::path::Path, name: &str) {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title(title.clone())
-            .with_inner_size([720.0, 450.0 + TITLE_H])
+            .with_inner_size(if live { [1280.0, 720.0 + TITLE_H] } else { [720.0, 450.0 + TITLE_H] })
             .with_min_inner_size([360.0, 240.0])
-            // Discord filme la fenêtre à sa taille réelle : en direct, elle s'ouvre en grand.
-            .with_maximized(live)
             .with_decorations(false)
             .with_resizable(true)
             .with_icon(Arc::new(icon)),
@@ -3244,7 +3307,7 @@ pub fn run_viewer(path: &std::path::Path, name: &str) {
                     std::thread::sleep(Duration::from_millis(if live { 8 } else { 300 }));
                 }
             });
-            Ok(Box::new(Viewer { title, tex: None, frames, styled: false, full: false }))
+            Ok(Box::new(Viewer { title, tex: None, frames, styled: false, full: false, grow: live }))
         }),
     );
 }
@@ -3257,6 +3320,9 @@ impl eframe::App for Viewer {
         apply_style(&ctx, &p);
         if !self.styled {
             self.styled = style_window(&self.title, dark, p.bg, p.text);
+            if self.styled {
+                bare_window(&self.title);
+            }
         }
         while let Ok(img) = self.frames.try_recv() {
             let opts = egui::TextureOptions { mipmap_mode: Some(egui::TextureFilter::Linear), ..egui::TextureOptions::LINEAR };
@@ -3265,20 +3331,29 @@ impl eframe::App for Viewer {
                 None => self.tex = Some(ctx.load_texture("apercu", img, opts)),
             }
         }
+        // Fenêtre à la forme exacte de l'image : ni cadre ni bandes noires quand on la partage.
+        // Discord la filme à sa taille réelle : en direct, elle s'ouvre donc en grand.
+        if let Some(img) = self.tex.as_ref().map(|t| t.size_vec2()).filter(|s| s.x > 0.0 && s.y > 0.0) {
+            let (free, down, screen) = ctx.input(|i| {
+                let v = i.viewport();
+                (!v.maximized.unwrap_or(false) && !v.fullscreen.unwrap_or(false) && !self.full, i.pointer.any_down(), v.monitor_size)
+            });
+            let now = ctx.content_rect().size();
+            if let (true, Some(m)) = (self.grow, screen) {
+                self.grow = false;
+                let size = img * (m.x * 0.96 / img.x).min(m.y * 0.92 / img.y);
+                ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
+                ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(((m - size) * Vec2::new(0.5, 0.35)).to_pos2()));
+            } else if free && !down && (now.x * img.y / img.x - now.y).abs() > 2.0 {
+                ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(Vec2::new(now.x, now.x * img.y / img.x)));
+            }
+        }
         let was = self.full;
         if ctx.input(|i| i.key_pressed(egui::Key::F11)) {
             self.full = !self.full;
         }
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.full = false;
-        }
-        if !self.full {
-            egui::Panel::top("titlebar")
-                .exact_size(TITLE_H)
-                .resizable(false)
-                .show_separator_line(false)
-                .frame(Frame::NONE)
-                .show(ui, |ui| title_bar_with(ui, &p, false, &format!("{}   ·   {}", self.title, tr("double-clic : plein écran"))));
         }
         egui::CentralPanel::default().frame(Frame::default().fill(Color32::BLACK)).show(ui, |ui| {
             let area = ui.max_rect();
@@ -3297,6 +3372,18 @@ impl eframe::App for Viewer {
                 }
             }
         });
+        // Barre de titre par-dessus l'image, seulement quand la souris est en haut.
+        let r = ctx.content_rect();
+        if !self.full && ctx.input(|i| i.pointer.hover_pos()).is_some_and(|m| r.contains(m) && m.y < r.top() + TITLE_H) {
+            let bar = Rect::from_min_size(r.min, Vec2::new(r.width(), TITLE_H));
+            egui::Area::new(egui::Id::new("barre")).order(egui::Order::Foreground).fixed_pos(r.min).show(&ctx, |ui| {
+                ui.scope_builder(egui::UiBuilder::new().max_rect(bar), |ui| {
+                    ui.set_min_size(bar.size());
+                    title_bar_full(ui, &p, false, &format!("{}   ·   {}", self.title, tr("double-clic : plein écran")), true);
+                });
+            });
+        }
+        resize_edges(&ctx);
         if self.full != was {
             ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(self.full));
         }
@@ -3475,6 +3562,7 @@ impl eframe::App for SearchWin {
             .show_separator_line(false)
             .frame(Frame::NONE)
             .show(ui, |ui| title_bar_with(ui, &p, false, &self.title));
+        resize_edges(ui.ctx());
         egui::CentralPanel::default()
             .frame(Frame::default().fill(p.bg).inner_margin(Margin { left: 22, right: 22, top: 8, bottom: 18 }))
             .show(ui, |ui| {
@@ -3599,6 +3687,7 @@ impl eframe::App for ShelfWin {
             .show_separator_line(false)
             .frame(Frame::NONE)
             .show(ui, |ui| title_bar_with(ui, &p, false, tr("Étagère")));
+        resize_edges(ui.ctx());
         egui::CentralPanel::default()
             .frame(Frame::default().fill(p.bg).inner_margin(Margin { left: 14, right: 14, top: 6, bottom: 14 }))
             .show(ui, |ui| {
