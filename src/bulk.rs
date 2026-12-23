@@ -704,7 +704,14 @@ fn handle_inner(
                 if let Some(parent) = p.parent() {
                     std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
                 }
-                let f = File::create(&p).map_err(|e| format!("{} : {e}", p.display()))?;
+                let mut how = std::fs::OpenOptions::new();
+                how.write(true).create(true).truncate(true);
+                // Image remplacée 30 fois par seconde : Windows la garde en mémoire, sans user le disque.
+                #[cfg(windows)]
+                if r.purpose == Purpose::Screen {
+                    std::os::windows::fs::OpenOptionsExt::attributes(&mut how, 0x100); // FILE_ATTRIBUTE_TEMPORARY
+                }
+                let f = how.open(&p).map_err(|e| format!("{} : {e}", p.display()))?;
                 r.file = Some((BufWriter::with_capacity(CHUNK_SIZE, f), size));
             }
             CHUNK => {

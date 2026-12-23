@@ -1962,12 +1962,12 @@ struct ViewerView: View {
         ZStack {
             Color.black
             if let img = model.image {
-                Image(nsImage: img).resizable().aspectRatio(contentMode: .fit)
+                Image(nsImage: img).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
             } else {
                 Text(T("Connexion à l'écran…")).foregroundStyle(.secondary)
             }
         }
-        .frame(minWidth: 360, idealWidth: 720, minHeight: 220, idealHeight: 450)
+        .frame(minWidth: 360, idealWidth: 720, maxWidth: .infinity, minHeight: 220, idealHeight: 450, maxHeight: .infinity)
         .navigationTitle(T("Écran de {}", name))
     }
 }
@@ -2500,7 +2500,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         DispatchQueue.main.async {
-            NSApp.windows.first?.center()
+            // Discord filme la fenêtre à sa taille réelle : en direct, elle s'ouvre en grand.
+            if let (path, _) = viewerArgs, path.hasSuffix(".jpg"), let w = NSApp.windows.first, let sc = (w.screen ?? NSScreen.main)?.visibleFrame {
+                w.setFrame(sc, display: true)
+            } else {
+                NSApp.windows.first?.center()
+            }
             NSApp.activate(ignoringOtherApps: true)
         }
     }

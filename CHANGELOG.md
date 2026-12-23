@@ -2,6 +2,10 @@
 
 All notable changes to Traverse. Versions follow [semantic versioning](https://semver.org).
 
+## 0.6.32 (experimental)
+- Improved: the live screen window opens as large as the screen (Discord films a window at its real size, so the small window looked bad), with full screen on double-click or F11 on Windows.
+- Improved: sharper live screen: 1600 px / 15 fps (light), 1920 px / 30 fps (normal), 2560 px / 30 fps (high), and faster display on Windows.
+
 ## 0.6.31 (experimental)
 - Fixed: cursor barely moving on a controlled Mac when moves arrive in bursts over Wi-Fi, which made going back need a lot of pushing. macOS reports a stale cursor position right after a move, so grouped moves cancelled each other out.
 - Changed back: the return delay follows your setting again (0.6.27 forced it to 0.08 s, which did not address the cause).

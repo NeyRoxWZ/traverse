@@ -214,14 +214,23 @@ pub struct Frame {
 /// Écran en direct : (largeur max, images par seconde, qualité JPEG) selon le niveau demandé.
 fn live_params(q: u8) -> (usize, u64, u8) {
     match q {
-        0 | 1 => (1280, 15, 55),
-        2 => (1600, 24, 70),
-        _ => (1920, 30, 80),
+        0 | 1 => (1600, 15, 75),
+        2 => (1920, 30, 85),
+        _ => (2560, 30, 90),
     }
 }
 
 fn preview_wanted(from: u64, q: u8) -> bool {
     PREVIEW_FOR.lock().unwrap().is_some_and(|(id, t, want)| id == from && want == q && t.elapsed() < std::time::Duration::from_secs(3))
+}
+
+fn encode_jpeg(f: &Frame, quality: u8) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(f.w * f.h / 6);
+    let mut e = jpeg_encoder::Encoder::new(&mut out, quality);
+    // Couleurs à demi-résolution même en haute qualité : deux fois plus rapide, net à l'œil.
+    e.set_sampling_factor(jpeg_encoder::SamplingFactor::F_2_2);
+    e.encode(&f.px, f.w as u16, f.h as u16, jpeg_encoder::ColorType::Bgra).ok()?;
+    Some(out)
 }
 
 /// Envoie l'écran en JPEG à `from` tant qu'il redemande (une fois par seconde) la même qualité.
@@ -238,8 +247,7 @@ fn live_stream(from: u64, target: bulk::Target, q: u8) {
         }
         match screen.next(std::time::Duration::from_millis(250)).ok()? {
             Some(f) => {
-                let mut out = Vec::with_capacity(f.w * f.h / 8);
-                jpeg_encoder::Encoder::new(&mut out, quality).encode(&f.px, f.w as u16, f.h as u16, jpeg_encoder::ColorType::Bgra).ok()?;
+                let out = encode_jpeg(&f, quality)?;
                 last = (out.clone(), std::time::Instant::now());
                 return Some(out);
             }
@@ -1777,8 +1785,7 @@ mod live_tests {
             while t.elapsed().as_secs() < 2 {
                 let Some(f) = s.next(std::time::Duration::from_millis(250)).expect("flux") else { continue };
                 let e = std::time::Instant::now();
-                let mut out = Vec::new();
-                jpeg_encoder::Encoder::new(&mut out, quality).encode(&f.px, f.w as u16, f.h as u16, jpeg_encoder::ColorType::Bgra).unwrap();
+                let out = super::encode_jpeg(&f, quality).unwrap();
                 enc += e.elapsed().as_millis();
                 n += 1;
                 size = (f.w, f.h, out.len());

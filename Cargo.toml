@@ -1,6 +1,6 @@
 [package]
 name = "traverse"
-version = "0.6.31"
+version = "0.6.32"
 edition = "2021"
 description = "Une souris + un clavier pour plusieurs ordinateurs"
 
@@ -11,7 +11,7 @@ sha2 = "0.11.2"
 tray-icon = "0.27.0"
 x25519-dalek = { version = "2", features = ["static_secrets"] }
 cpal = "0.18"
-jpeg-encoder = "0.7.1"
+jpeg-encoder = { version = "0.7.1", features = ["simd"] }
 
 [target.'cfg(windows)'.dependencies]
 png = "0.17"
@@ -36,7 +36,7 @@ windows-sys = { version = "0.59", features = [
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }
-jpeg-decoder = { version = "0.3.2", default-features = false }
+zune-jpeg = "0.5"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6.5"

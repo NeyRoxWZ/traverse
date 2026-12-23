@@ -3163,11 +3163,12 @@ impl eframe::App for QrWin {
 // ---------------------------------------------------------------- aperçu de l'écran d'un autre ordinateur
 
 struct Viewer {
-    path: std::path::PathBuf,
     title: String,
     tex: Option<egui::TextureHandle>,
-    seen: Option<std::time::SystemTime>,
+    /// Images décodées dans un fil à part : l'affichage reste fluide.
+    frames: std::sync::mpsc::Receiver<egui::ColorImage>,
     styled: bool,
+    full: bool,
 }
 
 /// Image d'aperçu ou image de l'écran en direct (JPEG).
@@ -3175,16 +3176,13 @@ fn load_image(path: &std::path::Path) -> Option<egui::ColorImage> {
     if path.extension().is_none_or(|e| e != "jpg") {
         return load_png(path);
     }
-    let mut dec = jpeg_decoder::Decoder::new(std::io::BufReader::new(std::fs::File::open(path).ok()?));
+    use zune_jpeg::zune_core::{bytestream::ZCursor, colorspace::ColorSpace, options::DecoderOptions};
+    let data = std::fs::read(path).ok()?;
+    let opts = DecoderOptions::default().jpeg_set_out_colorspace(ColorSpace::RGBA);
+    let mut dec = zune_jpeg::JpegDecoder::new_with_options(ZCursor::new(&data[..]), opts);
     let px = dec.decode().ok()?;
-    let i = dec.info()?;
-    let (w, h) = (i.width as usize, i.height as usize);
-    let rgba: Vec<u8> = match i.pixel_format {
-        jpeg_decoder::PixelFormat::RGB24 if px.len() >= w * h * 3 => px[..w * h * 3].chunks_exact(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect(),
-        jpeg_decoder::PixelFormat::L8 if px.len() >= w * h => px[..w * h].iter().flat_map(|&l| [l, l, l, 255]).collect(),
-        _ => return None,
-    };
-    Some(egui::ColorImage::from_rgba_unmultiplied([w, h], &rgba))
+    let (w, h) = dec.dimensions()?;
+    (px.len() == w * h * 4).then(|| egui::ColorImage::from_rgba_premultiplied([w, h], &px))
 }
 
 fn load_png(path: &std::path::Path) -> Option<egui::ColorImage> {
@@ -3207,12 +3205,15 @@ pub fn run_viewer(path: &std::path::Path, name: &str) {
     let cfg = Config::load();
     crate::i18n::set_lang(&cfg.lang);
     let title = crate::i18n::trf("Écran de {}", &[name]);
+    let live = path.extension().is_some_and(|e| e == "jpg");
     let icon = egui::IconData { rgba: APP_ICON_64.to_vec(), width: 64, height: 64 };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title(title.clone())
             .with_inner_size([720.0, 450.0 + TITLE_H])
             .with_min_inner_size([360.0, 240.0])
+            // Discord filme la fenêtre à sa taille réelle : en direct, elle s'ouvre en grand.
+            .with_maximized(live)
             .with_decorations(false)
             .with_resizable(true)
             .with_icon(Arc::new(icon)),
@@ -3225,7 +3226,25 @@ pub fn run_viewer(path: &std::path::Path, name: &str) {
         options,
         Box::new(move |cc| {
             setup_fonts(&cc.egui_ctx);
-            Ok(Box::new(Viewer { path: p, title, tex: None, seen: None, styled: false }))
+            let (tx, frames) = std::sync::mpsc::sync_channel(1);
+            let ctx = cc.egui_ctx.clone();
+            std::thread::spawn(move || {
+                let mut seen = None;
+                loop {
+                    let m = std::fs::metadata(&p).and_then(|m| m.modified()).ok();
+                    if m.is_some() && m != seen {
+                        if let Some(img) = load_image(&p) {
+                            seen = m;
+                            if tx.send(img).is_err() {
+                                return;
+                            }
+                            ctx.request_repaint();
+                        }
+                    }
+                    std::thread::sleep(Duration::from_millis(if live { 8 } else { 300 }));
+                }
+            });
+            Ok(Box::new(Viewer { title, tex: None, frames, styled: false, full: false }))
         }),
     );
 }
@@ -3239,23 +3258,33 @@ impl eframe::App for Viewer {
         if !self.styled {
             self.styled = style_window(&self.title, dark, p.bg, p.text);
         }
-        let live = self.path.extension().is_some_and(|e| e == "jpg");
-        ctx.request_repaint_after(Duration::from_millis(if live { 25 } else { 300 }));
-        let m = std::fs::metadata(&self.path).and_then(|m| m.modified()).ok();
-        if m.is_some() && m != self.seen {
-            if let Some(img) = load_image(&self.path) {
-                self.tex = Some(ctx.load_texture("apercu", img, egui::TextureOptions::LINEAR));
-                self.seen = m;
+        while let Ok(img) = self.frames.try_recv() {
+            let opts = egui::TextureOptions { mipmap_mode: Some(egui::TextureFilter::Linear), ..egui::TextureOptions::LINEAR };
+            match &mut self.tex {
+                Some(t) => t.set(img, opts),
+                None => self.tex = Some(ctx.load_texture("apercu", img, opts)),
             }
         }
-        egui::Panel::top("titlebar")
-            .exact_size(TITLE_H)
-            .resizable(false)
-            .show_separator_line(false)
-            .frame(Frame::NONE)
-            .show(ui, |ui| title_bar_with(ui, &p, false, &self.title));
+        let was = self.full;
+        if ctx.input(|i| i.key_pressed(egui::Key::F11)) {
+            self.full = !self.full;
+        }
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.full = false;
+        }
+        if !self.full {
+            egui::Panel::top("titlebar")
+                .exact_size(TITLE_H)
+                .resizable(false)
+                .show_separator_line(false)
+                .frame(Frame::NONE)
+                .show(ui, |ui| title_bar_with(ui, &p, false, &format!("{}   ·   {}", self.title, tr("double-clic : plein écran"))));
+        }
         egui::CentralPanel::default().frame(Frame::default().fill(Color32::BLACK)).show(ui, |ui| {
             let area = ui.max_rect();
+            if ui.interact(area, egui::Id::new("ecran"), Sense::click()).double_clicked() {
+                self.full = !self.full;
+            }
             match &self.tex {
                 Some(t) => {
                     let s = t.size_vec2();
@@ -3268,6 +3297,9 @@ impl eframe::App for Viewer {
                 }
             }
         });
+        if self.full != was {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(self.full));
+        }
     }
 }
 

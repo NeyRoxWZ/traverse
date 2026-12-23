@@ -1153,8 +1153,9 @@ pub fn capture_preview(path: &Path) -> bool {
 /// Fenêtre d'aperçu de l'écran d'un autre ordinateur ; rend la main à sa fermeture.
 pub fn show_preview(image: &Path, name: &str) {
     let Some(app) = app_bundle() else { return };
-    let bin = app.join("Contents/Helpers/TraverseSettings.app/Contents/MacOS/TraverseSettings");
-    let _ = std::process::Command::new(bin).args(["--viewer"]).arg(image).arg(name).status();
+    let helper = app.join("Contents/Helpers/TraverseSettings.app");
+    // -W : attend la fermeture de la fenêtre.
+    let _ = std::process::Command::new("open").args(["-W", "-n"]).arg(helper).args(["--args", "--viewer"]).arg(image).arg(name).status();
 }
 
 /// Applis installées (nom → paquet .app), pour les ouvrir depuis un autre ordinateur.
