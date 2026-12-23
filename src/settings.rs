@@ -883,23 +883,6 @@ impl Settings {
                 cmd("phone-app-qr");
             }
             separator(ui, p);
-            let mut live_pick = None;
-            mark(ui, p, "live_view");
-            row(ui, p, tr("Voir l'écran de l'autre en direct"), Some(tr("Quand tu ouvres « Voir son écran » : fluide et partageable dans Discord, mais l'autre ordinateur travaille plus. Désactivé : une image par seconde, très léger.")), |ui| {
-                let names = [tr("Désactivé (image par seconde)"), tr("Direct léger"), tr("Direct normal"), tr("Direct haute qualité")];
-                egui::ComboBox::from_id_salt("live_view").selected_text(names[self.cfg.live_view as usize % 4]).width(190.0).show_ui(ui, |ui| {
-                    for (i, n) in names.iter().enumerate() {
-                        if ui.selectable_label(self.cfg.live_view as usize == i, *n).clicked() {
-                            live_pick = Some(i as u8);
-                        }
-                    }
-                });
-            });
-            if let Some(q) = live_pick {
-                self.cfg.live_view = q;
-                self.save(tr("Réglage enregistré"));
-            }
-            separator(ui, p);
             let (mut flip_shared, mut open_shared) = (false, false);
             mark(ui, p, "shared_folder");
             row(ui, p, tr("Dossier partagé"), Some(tr("Ce que tu ranges dans « Traverse partagé » (ton dossier personnel) est copié sur tes autres ordinateurs.")), |ui| {

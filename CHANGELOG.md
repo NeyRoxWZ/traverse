@@ -2,6 +2,9 @@
 
 All notable changes to Traverse. Versions follow [semantic versioning](https://semver.org).
 
+## 0.6.30 (experimental)
+- Changed: the live screen quality is now chosen right in the tray menu (computer > View screen > simple preview / light / normal / high quality). The settings row is gone.
+
 ## 0.6.29 (experimental)
 - New: the mouse pointer is now drawn in the live screen.
 

@@ -45,8 +45,6 @@ pub struct Config {
     pub drop_here: bool,
     /// Appli du téléphone (page sur l'écran d'accueil) ouverte sur le réseau local.
     pub phone_app: bool,
-    /// Écran de l'autre en direct : 0 aperçu simple, 1 léger, 2 normal, 3 haute qualité.
-    pub live_view: u8,
     /// Raccourci pour passer sur l'autre ordinateur (et revenir) : activé, modificateurs, touche.
     pub switch_on: bool,
     pub switch_mods: u8,
@@ -189,7 +187,6 @@ impl Config {
             locate_mouse: true,
             drop_here: true,
             phone_app: false,
-            live_view: 0,
             switch_mods: 3,
             switch_key: 0x4F, // Ctrl+Alt+→
             enabled: true,
@@ -264,7 +261,6 @@ impl Config {
                     "locate_mouse" => c.locate_mouse = v != "0",
                     "drop_here" => c.drop_here = v != "0",
                     "phone_app" => c.phone_app = v == "1",
-                    "live_view" => c.live_view = v.parse::<u8>().unwrap_or(0).min(3),
                     "switch_key" => {
                         if let Some((m, k)) = v.split_once(':') {
                             if let (Ok(m), Ok(k)) = (m.parse::<u8>(), k.parse::<u16>()) {
@@ -338,7 +334,7 @@ impl Config {
     pub fn save(&self) {
         let _ = std::fs::create_dir_all(dir());
         let mut text = format!(
-            "id={}\nname={}\ncode={}\nhold={}\ntheme={}\npanic={}:{}\nenabled={}\nclipboard={}\nlock_sync={}\npeer_ip={}\nexclude={}\nblock_fullscreen={}\ndrop_files={}\ndrop_links={}\nshortcuts={}\nlang={}\nsetup={}\ndrop_dir={}\nlast_version={}\nnever_sleep={}\nbeta={}\nsound_in={}\nsound_share={}\nmic_share={}\ntheme_sync={}\nwake={}\ngame_mode={}\nsnippets={}\nsnippet_prefix={}\nsnippet_trigger={}\nshared_folder={}\nsound_out_dev={}\nmic_dev={}\nsound_mute={}\npomo_work={}\npomo_break={}\npomo_sound={}\nswitch={}\nswitch_key={}:{}\nlocate_mouse={}\ndrop_here={}\nphone_app={}\nlive_view={}\n",
+            "id={}\nname={}\ncode={}\nhold={}\ntheme={}\npanic={}:{}\nenabled={}\nclipboard={}\nlock_sync={}\npeer_ip={}\nexclude={}\nblock_fullscreen={}\ndrop_files={}\ndrop_links={}\nshortcuts={}\nlang={}\nsetup={}\ndrop_dir={}\nlast_version={}\nnever_sleep={}\nbeta={}\nsound_in={}\nsound_share={}\nmic_share={}\ntheme_sync={}\nwake={}\ngame_mode={}\nsnippets={}\nsnippet_prefix={}\nsnippet_trigger={}\nshared_folder={}\nsound_out_dev={}\nmic_dev={}\nsound_mute={}\npomo_work={}\npomo_break={}\npomo_sound={}\nswitch={}\nswitch_key={}:{}\nlocate_mouse={}\ndrop_here={}\nphone_app={}\n",
             self.id,
             self.name,
             self.code,
@@ -383,7 +379,6 @@ impl Config {
             self.locate_mouse as u8,
             self.drop_here as u8,
             self.phone_app as u8,
-            self.live_view,
         );
         for p in &self.peers {
             text.push_str(&format!("peer={}|{}|{}|{:.3}|{:.3}\n", p.edge.name(), p.code, p.name.replace(['|', '\n'], " "), p.span.0, p.span.1));

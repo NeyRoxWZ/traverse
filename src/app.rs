@@ -132,6 +132,8 @@ pub fn start_clipboard_sync() {
 /// Aperçu d'écran : celui qu'on regarde (et dernier « continue ») ; celui qui nous regarde.
 static PREVIEW_TARGET: Mutex<Option<(u64, std::time::Instant)>> = Mutex::new(None);
 static PREVIEW_FOR: Mutex<Option<(u64, std::time::Instant)>> = Mutex::new(None);
+/// Qualité choisie pour l'écran de l'autre : 0 aperçu simple, 1 à 3 direct.
+static PREVIEW_QUALITY: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 static PREVIEW_RUNNING: AtomicBool = AtomicBool::new(false);
 
 /// Versions déjà proposées dans une fenêtre (une seule fois chacune).
@@ -271,7 +273,7 @@ fn live_stream(from: u64, target: bulk::Target, q: u8) {
 impl<B: Backend> Runtime<B> {
     /// Demande d'écran à l'autre : en direct (fluide) ou aperçu simple, selon le réglage.
     fn preview_request(&self) -> Msg {
-        match self.engine.cfg.live_view {
+        match PREVIEW_QUALITY.load(Ordering::Relaxed) {
             0 => Msg::PreviewStart,
             q => Msg::LiveStart(q),
         }
@@ -1407,14 +1409,15 @@ impl<B: Backend> Runtime<B> {
                     }
                 });
             }
-            Some(Action::Preview(id)) => {
+            Some(Action::Preview(id, quality)) => {
                 let mut target = PREVIEW_TARGET.lock().unwrap();
                 if target.is_some() {
                     return; // une fenêtre d'aperçu à la fois
                 }
                 *target = Some((id, std::time::Instant::now()));
                 drop(target);
-                let live = self.engine.cfg.live_view > 0;
+                PREVIEW_QUALITY.store(quality, Ordering::Relaxed);
+                let live = quality > 0;
                 let image = std::env::temp_dir().join(if live { bulk::LIVE_FILE } else { bulk::PREVIEW_FILE });
                 let _ = std::fs::remove_file(&image);
                 if let Some(n) = &self.engine.net {

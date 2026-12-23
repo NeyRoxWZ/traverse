@@ -83,7 +83,6 @@ final class Model: ObservableObject {
     @Published var locateMouse = true
     @Published var dropHere = true
     @Published var phoneApp = false
-    @Published var liveView = 0
     @Published var switchMods = 3
     @Published var switchKey = 0x4F
     @Published var panicError = ""
@@ -229,7 +228,6 @@ final class Model: ObservableObject {
         locateMouse = (values["locate_mouse"] ?? "1") != "0"
         dropHere = (values["drop_here"] ?? "1") != "0"
         phoneApp = (values["phone_app"] ?? "0") == "1"
-        liveView = min(3, max(0, Int(values["live_view"] ?? "0") ?? 0))
         let sw = (values["switch_key"] ?? "3:79").split(separator: ":").compactMap { Int($0) }
         if sw.count == 2 { switchMods = sw[0]; switchKey = sw[1] }
         clipboard = (values["clipboard"] ?? "1") != "0"
@@ -273,7 +271,6 @@ final class Model: ObservableObject {
         values["locate_mouse"] = locateMouse ? "1" : "0"
         values["drop_here"] = dropHere ? "1" : "0"
         values["phone_app"] = phoneApp ? "1" : "0"
-        values["live_view"] = String(liveView)
         values["switch_key"] = "\(switchMods):\(switchKey)"
         values["clipboard"] = clipboard ? "1" : "0"
         values["lock_sync"] = lockSync ? "1" : "0"
@@ -302,7 +299,7 @@ final class Model: ObservableObject {
         values["snippet_prefix"] = pre.isEmpty ? ";" : String(pre.prefix(3))
         values["snippet_trigger"] = snippetTrigger
         values["drop_dir"] = dropDir
-        let order = ["id", "name", "code", "pair", "edge", "hold", "theme", "panic", "enabled", "clipboard", "lock_sync", "peer_ip", "exclude", "block_fullscreen", "drop_files", "drop_links", "shortcuts", "drop_dir", "never_sleep", "beta", "sound_in", "sound_share", "mic_share", "theme_sync", "wake", "game_mode", "snippets", "snippet_prefix", "snippet_trigger", "shared_folder", "sound_out_dev", "mic_dev", "sound_mute", "pomo_work", "pomo_break", "pomo_sound", "switch", "switch_key", "locate_mouse", "drop_here", "phone_app", "live_view"]
+        let order = ["id", "name", "code", "pair", "edge", "hold", "theme", "panic", "enabled", "clipboard", "lock_sync", "peer_ip", "exclude", "block_fullscreen", "drop_files", "drop_links", "shortcuts", "drop_dir", "never_sleep", "beta", "sound_in", "sound_share", "mic_share", "theme_sync", "wake", "game_mode", "snippets", "snippet_prefix", "snippet_trigger", "shared_folder", "sound_out_dev", "mic_dev", "sound_mute", "pomo_work", "pomo_break", "pomo_sound", "switch", "switch_key", "locate_mouse", "drop_here", "phone_app"]
         // Clés connues dans l'ordre, puis celles ajoutées par une version plus récente.
         let keys = order + values.keys.filter { !order.contains($0) }.sorted()
         let text = (keys.compactMap { k in values[k].map { "\(k)=\($0)" } } + peerLines).joined(separator: "\n") + "\n"
@@ -1342,19 +1339,6 @@ struct ContentView: View {
                     Text(T("Une page sur l'écran d'accueil du téléphone : envoie photos, fichiers et texte à cet ordinateur."))
                 }
                 .anchor("phone_app", m)
-                LabeledContent {
-                    Picker("", selection: Binding(get: { m.liveView }, set: { m.liveView = $0; m.save(T("Réglage enregistré")) })) {
-                        Text(T("Désactivé (image par seconde)")).tag(0)
-                        Text(T("Direct léger")).tag(1)
-                        Text(T("Direct normal")).tag(2)
-                        Text(T("Direct haute qualité")).tag(3)
-                    }
-                    .labelsHidden().frame(width: 220)
-                } label: {
-                    Text(T("Voir l'écran de l'autre en direct"))
-                    Text(T("Quand tu ouvres « Voir son écran » : fluide et partageable dans Discord, mais l'autre ordinateur travaille plus. Désactivé : une image par seconde, très léger."))
-                }
-                .anchor("live_view", m)
                 LabeledContent {
                     HStack(spacing: 12) {
                         Button(T("Ouvrir")) {

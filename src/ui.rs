@@ -38,7 +38,8 @@ pub enum Action {
     /// Capture d'écran de cet ordinateur.
     Shot(u64),
     /// Voir l'écran de cet ordinateur (petite fenêtre).
-    Preview(u64),
+    /// Écran de l'autre : 0 aperçu simple, 1 léger, 2 normal, 3 haute qualité.
+    Preview(u64, u8),
     /// Choisir des fichiers à imprimer sur cet ordinateur.
     Print(u64),
     /// Appliquer ce profil (rang dans la liste).
@@ -307,16 +308,20 @@ impl Tray {
         self.remote_items.clear();
         for (id, name, apps) in peers {
             let sub = Submenu::new(name, true);
-            let view = MenuItem::new(crate::i18n::tr("Voir son écran"), true, None);
+            let view = Submenu::new(crate::i18n::tr("Voir son écran"), true);
             let shot = MenuItem::new(crate::i18n::tr("Capture d'écran"), true, None);
             let print = MenuItem::new(crate::i18n::tr("Imprimer un fichier ici…"), true, None);
             let search = MenuItem::new(crate::i18n::tr("Chercher un fichier…"), true, None);
             let _ = sub.append(&search);
             self.remote_items.push((search.id().clone(), Action::Search(*id)));
             let _ = sub.append(&view);
+            for (q, label) in [(0u8, "Aperçu simple (une image par seconde)"), (1, "Direct léger"), (2, "Direct normal"), (3, "Direct haute qualité")] {
+                let item = MenuItem::new(crate::i18n::tr(label), true, None);
+                let _ = view.append(&item);
+                self.remote_items.push((item.id().clone(), Action::Preview(*id, q)));
+            }
             let _ = sub.append(&shot);
             let _ = sub.append(&print);
-            self.remote_items.push((view.id().clone(), Action::Preview(*id)));
             self.remote_items.push((shot.id().clone(), Action::Shot(*id)));
             self.remote_items.push((print.id().clone(), Action::Print(*id)));
             if !apps.is_empty() {
