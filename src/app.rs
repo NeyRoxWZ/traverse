@@ -1765,8 +1765,9 @@ impl<B: Backend> Runtime<B> {
                     ctl::STATUS.lock().unwrap().lang = l.into();
                     crate::i18n::set_lang(l);
                     if let Some(t) = self.tray.as_mut() {
-                        t.relabel();
+                        t.relabel(self.engine.cfg.enabled, &crate::extras::pomodoro_label());
                     }
+                    crate::extras::mark_apps_dirty();
                     self.engine.mark_status_dirty();
                 }
             }

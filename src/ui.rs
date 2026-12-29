@@ -79,6 +79,7 @@ pub struct Tray {
     pomo_break: MenuItem,
     pomo_stop: MenuItem,
     remote: Submenu,
+    phone: Submenu,
     phone_files: MenuItem,
     phone_app: MenuItem,
     shelf: MenuItem,
@@ -155,37 +156,96 @@ fn make_icon(light: Light) -> (Icon, bool) {
     (Icon::from_rgba(px, 32, 32).expect("icône"), template)
 }
 
+struct MenuLabels {
+    status: &'static str,
+    toggle: &'static str,
+    send: &'static str,
+    note: &'static str,
+    history: &'static str,
+    pin_latest: &'static str,
+    pins: &'static str,
+    pins_edit: &'static str,
+    profiles: &'static str,
+    profiles_manage: &'static str,
+    pomo: &'static str,
+    pomo_status: &'static str,
+    pomo_work: &'static str,
+    pomo_break: &'static str,
+    pomo_stop: &'static str,
+    remote: &'static str,
+    shared: &'static str,
+    shelf: &'static str,
+    phone: &'static str,
+    phone_files: &'static str,
+    phone_clip: &'static str,
+    phone_app: &'static str,
+    settings: &'static str,
+    quit: &'static str,
+}
+
+impl MenuLabels {
+    fn resolve(enabled: bool, tr: impl Fn(&'static str) -> &'static str) -> Self {
+        Self {
+            status: tr("Looking for a device…"),
+            toggle: tr(if enabled { "Pause" } else { "Resume Traverse" }),
+            send: tr("Send files…"),
+            note: tr("Shared note…"),
+            history: tr("Recent clipboard"),
+            pin_latest: tr("Pin latest copy"),
+            pins: tr("Pinned"),
+            pins_edit: tr("Edit list…"),
+            profiles: tr("Profiles"),
+            profiles_manage: tr("Manage profiles…"),
+            pomo: tr("Pomodoro"),
+            pomo_status: tr("Timer stopped"),
+            pomo_work: tr("Focus (25 min)"),
+            pomo_break: tr("Break (5 min)"),
+            pomo_stop: tr("Stop"),
+            remote: tr("Other computers"),
+            shared: tr("Shared folder"),
+            shelf: tr("Shelf"),
+            phone: tr("Send to phone"),
+            phone_files: tr("Files…"),
+            phone_clip: tr("The clipboard"),
+            phone_app: tr("Phone app…"),
+            settings: tr("Settings…"),
+            quit: tr("Quit Traverse"),
+        }
+    }
+}
+
 impl Tray {
     pub fn new() -> Result<Tray, String> {
-        let status = MenuItem::new(crate::i18n::tr("Looking for a device…"), false, None);
-        let toggle = MenuItem::new(crate::i18n::tr("Pause"), true, None);
-        let send = MenuItem::new(crate::i18n::tr("Send files…"), true, None);
-        let note = MenuItem::new(crate::i18n::tr("Shared note…"), true, None);
-        let history = Submenu::new(crate::i18n::tr("Recent clipboard"), false);
-        let pin_latest = MenuItem::new(crate::i18n::tr("Pin latest copy"), true, None);
+        let l = MenuLabels::resolve(true, crate::i18n::tr);
+        let status = MenuItem::new(l.status, false, None);
+        let toggle = MenuItem::new(l.toggle, true, None);
+        let send = MenuItem::new(l.send, true, None);
+        let note = MenuItem::new(l.note, true, None);
+        let history = Submenu::new(l.history, false);
+        let pin_latest = MenuItem::new(l.pin_latest, true, None);
         history.append_items(&[&pin_latest, &PredefinedMenuItem::separator()]).map_err(|e| e.to_string())?;
-        let pins = Submenu::new(crate::i18n::tr("Pinned"), true);
-        let pins_edit = MenuItem::new(crate::i18n::tr("Edit list…"), true, None);
+        let pins = Submenu::new(l.pins, true);
+        let pins_edit = MenuItem::new(l.pins_edit, true, None);
         pins.append_items(&[&PredefinedMenuItem::separator(), &pins_edit]).map_err(|e| e.to_string())?;
-        let profiles = Submenu::new(crate::i18n::tr("Profiles"), true);
-        let profiles_manage = MenuItem::new(crate::i18n::tr("Manage profiles…"), true, None);
+        let profiles = Submenu::new(l.profiles, true);
+        let profiles_manage = MenuItem::new(l.profiles_manage, true, None);
         profiles.append_items(&[&PredefinedMenuItem::separator(), &profiles_manage]).map_err(|e| e.to_string())?;
-        let pomo = Submenu::new(crate::i18n::tr("Pomodoro"), true);
-        let pomo_status = MenuItem::new(crate::i18n::tr("Timer stopped"), false, None);
-        let pomo_work = MenuItem::new(crate::i18n::tr("Focus (25 min)"), true, None);
-        let pomo_break = MenuItem::new(crate::i18n::tr("Break (5 min)"), true, None);
-        let pomo_stop = MenuItem::new(crate::i18n::tr("Stop"), false, None);
+        let pomo = Submenu::new(l.pomo, true);
+        let pomo_status = MenuItem::new(l.pomo_status, false, None);
+        let pomo_work = MenuItem::new(l.pomo_work, true, None);
+        let pomo_break = MenuItem::new(l.pomo_break, true, None);
+        let pomo_stop = MenuItem::new(l.pomo_stop, false, None);
         pomo.append_items(&[&pomo_status, &PredefinedMenuItem::separator(), &pomo_work, &pomo_break, &pomo_stop]).map_err(|e| e.to_string())?;
-        let remote = Submenu::new(crate::i18n::tr("Other computers"), false);
-        let shared = MenuItem::new(crate::i18n::tr("Shared folder"), true, None);
-        let shelf = MenuItem::new(crate::i18n::tr("Shelf"), true, None);
-        let phone = Submenu::new(crate::i18n::tr("Send to phone"), true);
-        let phone_files = MenuItem::new(crate::i18n::tr("Files…"), true, None);
-        let phone_clip = MenuItem::new(crate::i18n::tr("The clipboard"), true, None);
-        let phone_app = MenuItem::new(crate::i18n::tr("Phone app…"), true, None);
+        let remote = Submenu::new(l.remote, false);
+        let shared = MenuItem::new(l.shared, true, None);
+        let shelf = MenuItem::new(l.shelf, true, None);
+        let phone = Submenu::new(l.phone, true);
+        let phone_files = MenuItem::new(l.phone_files, true, None);
+        let phone_clip = MenuItem::new(l.phone_clip, true, None);
+        let phone_app = MenuItem::new(l.phone_app, true, None);
         phone.append_items(&[&phone_files, &phone_clip, &PredefinedMenuItem::separator(), &phone_app]).map_err(|e| e.to_string())?;
-        let settings = MenuItem::new(crate::i18n::tr("Settings…"), true, None);
-        let quit = MenuItem::new(crate::i18n::tr("Quit Traverse"), true, None);
+        let settings = MenuItem::new(l.settings, true, None);
+        let quit = MenuItem::new(l.quit, true, None);
         let menu = Menu::new();
         menu.append_items(&[&status, &PredefinedMenuItem::separator(), &send, &phone, &shared, &shelf, &remote, &history, &pins, &note, &pomo, &profiles, &PredefinedMenuItem::separator(), &toggle, &settings, &quit])
             .map_err(|e| e.to_string())?;
@@ -223,6 +283,7 @@ impl Tray {
             pomo_break,
             pomo_stop,
             remote,
+            phone,
             phone_files,
             phone_app,
             shelf,
@@ -288,12 +349,55 @@ impl Tray {
     }
 
     /// Textes du menu dans la langue en cours.
-    pub fn relabel(&mut self) {
-        self.settings.set_text(crate::i18n::tr("Settings…"));
-        self.send.set_text(crate::i18n::tr("Send files…"));
-        self.quit.set_text(crate::i18n::tr("Quit Traverse"));
-        self.note.set_text(crate::i18n::tr("Shared note…"));
-        self.history.set_text(crate::i18n::tr("Recent clipboard"));
+    pub fn relabel(&mut self, enabled: bool, pomo_label: &str) {
+        let MenuLabels {
+            status: _,
+            toggle,
+            send,
+            note,
+            history,
+            pin_latest,
+            pins,
+            pins_edit,
+            profiles,
+            profiles_manage,
+            pomo: _,
+            pomo_status: _,
+            pomo_work,
+            pomo_break,
+            pomo_stop,
+            remote,
+            shared,
+            shelf,
+            phone,
+            phone_files,
+            phone_clip,
+            phone_app,
+            settings,
+            quit,
+        } = MenuLabels::resolve(enabled, crate::i18n::tr);
+        self.toggle.set_text(toggle);
+        self.send.set_text(send);
+        self.note.set_text(note);
+        self.history.set_text(history);
+        self.pin_latest.set_text(pin_latest);
+        self.pins.set_text(pins);
+        self.pins_edit.set_text(pins_edit);
+        self.profiles.set_text(profiles);
+        self.profiles_manage.set_text(profiles_manage);
+        self.pomo_work.set_text(pomo_work);
+        self.pomo_break.set_text(pomo_break);
+        self.pomo_stop.set_text(pomo_stop);
+        self.remote.set_text(remote);
+        self.shared.set_text(shared);
+        self.shelf.set_text(shelf);
+        self.phone.set_text(phone);
+        self.phone_files.set_text(phone_files);
+        self.phone_clip.set_text(phone_clip);
+        self.phone_app.set_text(phone_app);
+        self.settings.set_text(settings);
+        self.quit.set_text(quit);
+        self.set_pomodoro(pomo_label);
     }
 
     pub fn set_enabled(&mut self, on: bool) {
@@ -429,6 +533,53 @@ impl Tray {
             let _ = if _template { self.icon.set_icon_templated(Some(icon)) } else { self.icon.set_icon(Some(icon)) };
             #[cfg(not(target_os = "macos"))]
             let _ = self.icon.set_icon(Some(icon));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn menu_labels_cover_all_tray_items_with_translations() {
+        let on = MenuLabels::resolve(true, |k| k);
+        let off = MenuLabels::resolve(false, |k| k);
+        assert_eq!(on.toggle, "Pause");
+        assert_eq!(off.toggle, "Resume Traverse");
+        assert_eq!(on.phone, "Send to phone");
+        assert_eq!(on.remote, "Other computers");
+        assert_eq!(on.pomo, "Pomodoro");
+
+        for key in [
+            on.status,
+            on.toggle,
+            off.toggle,
+            on.send,
+            on.note,
+            on.history,
+            on.pin_latest,
+            on.pins,
+            on.pins_edit,
+            on.profiles,
+            on.profiles_manage,
+            on.pomo,
+            on.pomo_status,
+            on.pomo_work,
+            on.pomo_break,
+            on.pomo_stop,
+            on.remote,
+            on.shared,
+            on.shelf,
+            on.phone,
+            on.phone_files,
+            on.phone_clip,
+            on.phone_app,
+            on.settings,
+            on.quit,
+        ] {
+            let trs = crate::i18n::all_translations(key);
+            assert!(trs.len() > 1, "clé de menu sans traduction : {key}");
         }
     }
 }

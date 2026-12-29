@@ -449,6 +449,11 @@ pub fn take_apps_dirty() -> bool {
     std::mem::take(&mut REMOTE_APPS.lock().unwrap().1)
 }
 
+/// Force la reconstruction du menu « Autres ordinateurs » (ex. changement de langue).
+pub fn mark_apps_dirty() {
+    REMOTE_APPS.lock().unwrap().1 = true;
+}
+
 // ---------------------------------------------------------------- statistiques
 
 #[derive(Clone, Copy, Default)]
@@ -984,4 +989,18 @@ pub fn shelf() -> Vec<std::path::PathBuf> {
 pub fn set_shelf(list: &[std::path::PathBuf]) {
     let text: String = list.iter().map(|p| format!("{}\n", p.display())).collect();
     let _ = std::fs::write(config::dir().join(SHELF), text);
+}
+
+#[cfg(test)]
+mod apps_dirty_tests {
+    use super::*;
+
+    #[test]
+    fn mark_apps_dirty_triggers_rebuild_once() {
+        let _ = take_apps_dirty();
+        assert!(!take_apps_dirty());
+        mark_apps_dirty();
+        assert!(take_apps_dirty());
+        assert!(!take_apps_dirty());
+    }
 }

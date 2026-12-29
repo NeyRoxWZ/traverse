@@ -58,6 +58,9 @@ struct Snip: Identifiable {
     var text: String
 }
 
+let traverseConfigURL = FileManager.default.homeDirectoryForCurrentUser
+    .appendingPathComponent("Library/Application Support/Traverse/config.txt")
+
 final class Model: ObservableObject {
     @Published var name = ""
     @Published var code = ""
@@ -201,8 +204,7 @@ final class Model: ObservableObject {
     private var peerLines: [String] = []
     private var timer: Timer?
 
-    let configURL = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent("Library/Application Support/Traverse/config.txt")
+    let configURL = traverseConfigURL
 
     init() {
         load()
@@ -260,6 +262,9 @@ final class Model: ObservableObject {
         snippetTrigger = values["snippet_trigger"] ?? "space"
         loadSnips()
         dropDir = values["drop_dir"] ?? ""
+        let saved = (values["lang"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        lang = saved.isEmpty ? "auto" : saved
+        Translator.shared.setLang(lang)
     }
 
     func save(_ message: String) {
@@ -386,7 +391,7 @@ final class Model: ObservableObject {
             case "setup": setupDone = parts[1] == "1"
             case "access": accessAllowed = parts[1] == "1"
             case "lang":
-                if lang != parts[1] { lang = parts[1]; Translator.shared.setLang(parts[1]) }
+                if lang != parts[1] { Translator.shared.setLang(parts[1]); lang = parts[1] }
             case "pairmsg": pairMsg = parts[1]
             case "avail": avail = parts[1]
             case "audio": audioText = parts[1]
@@ -701,8 +706,8 @@ final class Translator {
     private var current: [String: String] = [:]
     private var isEnglish = true
 
-    init() {
-        if let dir = Bundle.main.url(forResource: "i18n", withExtension: nil),
+    init(i18nDir: URL? = Bundle.main.url(forResource: "i18n", withExtension: nil), configURL: URL = traverseConfigURL) {
+        if let dir = i18nDir,
            let raw = try? String(contentsOf: dir.appendingPathComponent("langs.tsv"), encoding: .utf8) {
             let text = raw.replacingOccurrences(of: "\r\n", with: "\n")
             for line in text.split(separator: "\n", omittingEmptySubsequences: true) {
@@ -727,7 +732,19 @@ final class Translator {
                 tables[code] = dict
             }
         }
-        setLang("auto")
+        let cfg = (try? String(contentsOf: configURL, encoding: .utf8)) ?? ""
+        setLang(Translator.savedLang(from: cfg))
+    }
+
+    static func savedLang(from text: String) -> String {
+        for line in text.replacingOccurrences(of: "\r\n", with: "\n").split(separator: "\n") {
+            let parts = line.split(separator: "=", maxSplits: 1)
+            if parts.count == 2 && parts[0] == "lang" {
+                let v = String(parts[1]).trimmingCharacters(in: .whitespacesAndNewlines)
+                if !v.isEmpty { return v }
+            }
+        }
+        return "auto"
     }
 
     static func code(for locale: String) -> String {
@@ -884,8 +901,8 @@ struct WizardView: View {
     }
 
     func pick(_ l: String) {
-        m.lang = l
         Translator.shared.setLang(l)
+        m.lang = l
         _ = control("lang=\(l)")
     }
 
@@ -948,16 +965,27 @@ struct WizardView: View {
         }
     }
 
-    func option(_ title: String, _ sub: String, _ on: Binding<Bool>) -> some View {
-        Toggle(isOn: on) {
+    func optionRow(_ title: String, _ sub: String, _ on: Binding<Bool>) -> some View {
+        HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                Text(sub).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(title).fixedSize(horizontal: false, vertical: true)
+                if !sub.isEmpty {
+                    Text(sub).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
             }
+            Spacer(minLength: 0)
+            Toggle("", isOn: on)
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .accessibilityLabel(title)
         }
-        .toggleStyle(.switch)
-        .padding(12)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color.secondary.opacity(0.08)))
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    func option(_ title: String, _ sub: String, _ on: Binding<Bool>) -> some View {
+        optionRow(title, sub, on)
+            .padding(12)
+            .background(RoundedRectangle(cornerRadius: 10).fill(Color.secondary.opacity(0.08)))
     }
 
     /// Dernière étape : son, micro, adresse pour ;mail, dossier partagé, versions expérimentales.
@@ -1009,10 +1037,11 @@ struct WizardView: View {
                    Binding(get: { m.neverSleep }, set: { m.neverSleep = $0; m.save(T("Setting saved")) }))
             if m.dropFiles {
                 VStack(alignment: .leading, spacing: 8) {
-                    Toggle(isOn: Binding(get: { m.dropHere }, set: { m.dropHere = $0; m.save(T("Setting saved")) })) {
-                        Text(T("Drop where I release"))
-                        Text(T("Into the Explorer or Finder window, or onto the desktop, under the mouse. Otherwise: the folder below.")).font(.caption).foregroundStyle(.secondary)
-                    }
+                    optionRow(
+                        T("Drop where I release"),
+                        T("Into the Explorer or Finder window, or onto the desktop, under the mouse. Otherwise: the folder below."),
+                        Binding(get: { m.dropHere }, set: { m.dropHere = $0; m.save(T("Setting saved")) })
+                    )
                     Divider()
                     Text(T("Folder for received files"))
                     Text(m.dropDirShown).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
@@ -1195,7 +1224,6 @@ struct ContentView: View {
         .preferredColorScheme(m.theme == "dark" ? .dark : (m.theme == "light" ? .light : nil))
     }
 
-    @ViewBuilder
     func saveProfile() {
         let name = m.newProfile.trimmingCharacters(in: .whitespaces)
         guard !name.isEmpty else { return }
@@ -1272,8 +1300,8 @@ struct ContentView: View {
                 }
                 .pickerStyle(.segmented)
                 Picker(T("Language"), selection: Binding(get: { m.lang.isEmpty ? "auto" : m.lang }, set: { l in
-                    m.lang = l
                     Translator.shared.setLang(l)
+                    m.lang = l
                     _ = control("lang=\(l)")
                 })) {
                     Text(T("Automatic (system language)")).tag("auto")
@@ -2649,7 +2677,7 @@ struct TraverseSettingsApp: App {
     }
 
     var body: some Scene {
-        Window("Réglages Traverse", id: "settings") {
+        Window("Traverse — \(T("Settings"))", id: "settings") {
             if let t = toastText {
                 ToastView(text: t)
             } else if let (path, name) = viewerArgs {

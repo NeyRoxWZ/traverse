@@ -183,6 +183,7 @@ pub enum Incoming {
     /// Fichiers à imprimer ici.
     Printed(Vec<PathBuf>),
     /// Image JPEG de la caméra de l'autre.
+    #[cfg_attr(not(windows), allow(dead_code))]
     Camera(Vec<u8>),
 }
 
