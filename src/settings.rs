@@ -114,7 +114,21 @@ fn semibold() -> FontFamily {
     FontFamily::Name("semibold".into())
 }
 
-fn setup_fonts(ctx: &egui::Context) {
+fn load_font(windir: &str, candidates: &[(&str, u32)]) -> Option<FontData> {
+    for &(file, wanted) in candidates {
+        let Ok(bytes) = std::fs::read(format!(r"{windir}\Fonts\{file}")) else { continue };
+        let index = if bytes.get(..4) == Some(b"ttcf") && bytes.len() >= 12 {
+            let count = u32::from_be_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]);
+            if wanted < count { wanted } else { 0 }
+        } else {
+            0
+        };
+        return Some(FontData::from_blob(Arc::new(bytes), index));
+    }
+    None
+}
+
+fn build_fonts(hant: bool) -> FontDefinitions {
     let mut fonts = FontDefinitions::default();
     let windir = std::env::var("WINDIR").unwrap_or_else(|_| r"C:\Windows".into());
     let mut regular = false;
@@ -123,15 +137,46 @@ fn setup_fonts(ctx: &egui::Context) {
         fonts.families.entry(FontFamily::Proportional).or_default().insert(0, "segoe".into());
         regular = true;
     }
+    let cjk_regular: &[(&str, u32)] = if hant {
+        &[("msjh.ttc", 1), ("msjh.ttf", 0), ("msyh.ttc", 1), ("msyh.ttf", 0), ("simhei.ttf", 0), ("simsun.ttc", 0)]
+    } else {
+        &[("msyh.ttc", 1), ("msyh.ttf", 0), ("msjh.ttc", 1), ("msjh.ttf", 0), ("simhei.ttf", 0), ("simsun.ttc", 0)]
+    };
+    let has_cjk = if let Some(fd) = load_font(&windir, cjk_regular) {
+        fonts.font_data.insert("cjk".into(), Arc::new(fd));
+        let prop = fonts.families.entry(FontFamily::Proportional).or_default();
+        prop.insert(usize::from(regular).min(prop.len()), "cjk".into());
+        let mono = fonts.families.entry(FontFamily::Monospace).or_default();
+        mono.insert(1.min(mono.len()), "cjk".into());
+        true
+    } else {
+        false
+    };
     let mut sb = fonts.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
+    let mut has_sb = false;
     if let Ok(b) = std::fs::read(format!(r"{windir}\Fonts\seguisb.ttf")) {
         fonts.font_data.insert("segoe-sb".into(), Arc::new(FontData::from_owned(b)));
         sb.insert(0, "segoe-sb".into());
-    } else if regular {
-        // pas de semi-gras : on garde la police normale
+        has_sb = true;
+    }
+    let cjk_bold: &[(&str, u32)] = if hant {
+        &[("msjhbd.ttc", 1), ("msjhbd.ttf", 0), ("msyhbd.ttc", 1), ("msyhbd.ttf", 0)]
+    } else {
+        &[("msyhbd.ttc", 1), ("msyhbd.ttf", 0), ("msjhbd.ttc", 1), ("msjhbd.ttf", 0)]
+    };
+    if let Some(fd) = load_font(&windir, cjk_bold) {
+        fonts.font_data.insert("cjk-bold".into(), Arc::new(fd));
+        let pos = usize::from(has_sb) + usize::from(regular && !has_sb);
+        sb.insert(pos.min(sb.len()), "cjk-bold".into());
+    } else if !has_cjk && regular {
+        // pas de semi-gras ni CJK : on garde la police normale
     }
     fonts.families.insert(semibold(), sb);
-    ctx.set_fonts(fonts);
+    fonts
+}
+
+fn setup_fonts(ctx: &egui::Context) {
+    ctx.set_fonts(build_fonts(crate::i18n::current_lang() == "zh-Hant"));
 }
 
 fn apply_style(ctx: &egui::Context, p: &Pal) {
@@ -2034,7 +2079,7 @@ fn edge_line(ui: &mut Ui, p: &Pal, edge: &str) -> Option<&'static str> {
 
 /// Barre de titre maison : glisser pour déplacer, réduire, fermer (pas de plein écran).
 fn title_bar(ui: &mut Ui, p: &Pal, sidebar: bool) {
-    title_bar_with(ui, p, sidebar, WINDOW_TITLE);
+    title_bar_with(ui, p, sidebar, &format!("Traverse — {}", tr("Settings")));
 }
 
 /// Bords étirables : Windows n'en donne pas à une fenêtre sans cadre système. (Pas en haut :
@@ -2379,8 +2424,12 @@ impl eframe::App for Settings {
         let wizard = st.as_ref().is_some_and(|s| !s.setup_done);
         if let Some(s) = &st {
             if !s.lang.is_empty() && s.lang != self.lang_seen {
+                let was_hant = crate::i18n::current_lang() == "zh-Hant";
                 self.lang_seen = s.lang.clone();
                 crate::i18n::set_lang(&s.lang);
+                if (crate::i18n::current_lang() == "zh-Hant") != was_hant {
+                    setup_fonts(&ctx);
+                }
             }
             if self.narrow != Some(!s.setup_done) {
                 self.narrow = Some(!s.setup_done);
@@ -2481,7 +2530,7 @@ impl eframe::App for Transfers {
             .resizable(false)
             .show_separator_line(false)
             .frame(Frame::NONE)
-            .show(ui, |ui| title_bar_with(ui, &p, false, TRANSFER_TITLE));
+            .show(ui, |ui| title_bar_with(ui, &p, false, &format!("Traverse — {}", tr("Transfers"))));
         egui::CentralPanel::default()
             .frame(Frame::default().fill(p.bg).inner_margin(Margin { left: 18, right: 18, top: 4, bottom: 16 }))
             .show(ui, |ui| {
@@ -2769,7 +2818,7 @@ impl eframe::App for Installer {
             .resizable(false)
             .show_separator_line(false)
             .frame(Frame::NONE)
-            .show(ui, |ui| title_bar_with(ui, &p, false, INSTALL_TITLE));
+            .show(ui, |ui| title_bar_with(ui, &p, false, &format!("Traverse — {}", tr("Install"))));
         egui::CentralPanel::default()
             .frame(Frame::default().fill(p.bg).inner_margin(Margin { left: 32, right: 32, top: 6, bottom: 26 }))
             .show(ui, |ui| {
@@ -3725,5 +3774,27 @@ impl eframe::App for ShelfWin {
                     crate::extras::set_shelf(&self.items);
                 }
             });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn windows_fonts_include_cjk_fallback() {
+        for hant in [false, true] {
+            let defs = build_fonts(hant);
+            assert!(defs.font_data.contains_key("cjk"), "police CJK manquante (hant={hant})");
+            let prop = &defs.families[&FontFamily::Proportional];
+            let mono = &defs.families[&FontFamily::Monospace];
+            let sb = &defs.families[&semibold()];
+            assert!(prop.iter().any(|f| f == "cjk"));
+            assert!(mono.iter().any(|f| f == "cjk"));
+            if let (Some(si), Some(ci)) = (prop.iter().position(|f| f == "segoe"), prop.iter().position(|f| f == "cjk")) {
+                assert_eq!(ci, si + 1, "cjk doit suivre segoe");
+            }
+            assert!(sb.iter().any(|f| f == "cjk-bold" || f == "cjk"));
+        }
     }
 }
