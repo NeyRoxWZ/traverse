@@ -4,7 +4,7 @@ use crate::bulk::{self, Clip, Incoming};
 use crate::config::{self, Config};
 use crate::ctl;
 use crate::engine::{Backend, Engine, Mode};
-use crate::net::NetEvent;
+use crate::net::{NetEvent, NetInbox};
 use crate::platform;
 use crate::proto::Msg;
 use crate::ui::{Action, Light, Tray};
@@ -21,6 +21,18 @@ pub struct Runtime<B: Backend> {
     pub engine: Engine,
     pub backend: B,
     pub tray: Option<Tray>,
+}
+
+/// Enfile un évènement réseau pour le fil principal en fusionnant les `Motion` consécutifs.
+pub fn enqueue_net(ev: NetEvent) {
+    static INBOX: NetInbox = NetInbox::new();
+    if INBOX.push(ev) {
+        platform::run_on_main(|| {
+            for ev in INBOX.drain() {
+                platform::with_rt(|rt| rt.on_net(ev));
+            }
+        });
+    }
 }
 
 /// Démarre l'écoute des commandes des réglages (à appeler une fois, thread principal prêt).
@@ -446,6 +458,10 @@ impl<B: Backend> Runtime<B> {
     }
 
     pub fn on_net(&mut self, ev: NetEvent) {
+        if matches!(ev, NetEvent::Msg(_, Msg::Motion { .. })) {
+            self.engine.on_net(&mut self.backend, ev);
+            return;
+        }
         // Ordinateur d'une autre version : ni presse-papier, ni verrouillage, ni liens.
         if let NetEvent::Msg(from, ref m) = ev {
             let blocked = matches!(m, Msg::Clipboard(_) | Msg::Lock | Msg::Sleep | Msg::Enabled(_) | Msg::OpenUrl(_) | Msg::Shared(_));

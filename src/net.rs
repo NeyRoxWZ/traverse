@@ -52,6 +52,46 @@ pub enum NetEvent {
     Msg(u64, Msg),
 }
 
+/// File entre le fil réseau et le fil principal : les `Motion` consécutifs d'un même
+/// ordinateur sont additionnés si le fil principal est occupé (évite l'accumulation sur Mac).
+pub struct NetInbox {
+    inner: Mutex<(Vec<NetEvent>, bool)>,
+}
+
+impl NetInbox {
+    pub const fn new() -> Self {
+        Self { inner: Mutex::new((Vec::new(), false)) }
+    }
+
+    /// Ajoute un évènement. Renvoie vrai s'il faut réveiller le fil principal.
+    pub fn push(&self, ev: NetEvent) -> bool {
+        let mut g = self.inner.lock().unwrap();
+        if let NetEvent::Msg(from, Msg::Motion { dx, dy }) = ev {
+            if let Some(NetEvent::Msg(last_from, Msg::Motion { dx: ldx, dy: ldy })) = g.0.last_mut() {
+                if *last_from == from {
+                    *ldx = ldx.saturating_add(dx);
+                    *ldy = ldy.saturating_add(dy);
+                    return false;
+                }
+            }
+        }
+        g.0.push(ev);
+        if g.1 {
+            false
+        } else {
+            g.1 = true;
+            true
+        }
+    }
+
+    /// Récupère tous les évènements en attente (appelé sur le fil principal).
+    pub fn drain(&self) -> Vec<NetEvent> {
+        let mut g = self.inner.lock().unwrap();
+        g.1 = false;
+        std::mem::take(&mut g.0)
+    }
+}
+
 /// Demande d'appairage envoyée, en attente de réponse.
 struct Pending {
     id: u64,
@@ -154,6 +194,7 @@ struct Shared {
     /// IP de l'autre appareil saisie dans les réglages (annonces envoyées en direct).
     manual: Option<SocketAddr>,
     pending: Option<Pending>,
+    peers_dirty: bool,
 }
 
 impl Shared {
@@ -271,6 +312,7 @@ impl Net {
             counter: 0,
             manual: cfg.peer_addr(),
             pending: None,
+            peers_dirty: true,
         }));
         let rx_sock = sock.try_clone()?;
         let sh = shared.clone();
@@ -287,6 +329,7 @@ impl Net {
         for r in s.remotes.iter_mut() {
             r.msg_tag = None;
         }
+        s.peers_dirty = true;
     }
 
     /// Ordinateurs avec Traverse vus sur le réseau.
@@ -445,8 +488,10 @@ fn run(sock: UdpSocket, shared: Arc<Mutex<Shared>>, notify: impl Fn(NetEvent)) {
     let mut reported: Vec<PeerInfo> = Vec::new();
     let mut rx_count: u64 = 0;
     loop {
+        let mut peers_dirty = false;
         if last_beacon.elapsed() >= BEACON_EVERY {
             last_beacon = Instant::now();
+            peers_dirty = true;
             let (pkt, direct) = {
                 let mut s = shared.lock().unwrap();
                 s.remotes.retain(|r| r.last_seen.elapsed() < PEER_TIMEOUT * 4);
@@ -465,8 +510,12 @@ fn run(sock: UdpSocket, shared: Arc<Mutex<Shared>>, notify: impl Fn(NetEvent)) {
         }
 
         let mut events = Vec::new();
+        let mut audio_pkt: Option<(u64, u8, Vec<u8>)> = None;
         if let Ok((n, from)) = sock.recv_from(&mut buf) {
             let mut s = shared.lock().unwrap();
+            if std::mem::take(&mut s.peers_dirty) {
+                peers_dirty = true;
+            }
             let decoded = proto::decode(&buf[..n], None)
                 .filter(|p| matches!(p, Packet::Beacon(_) | Packet::PairRequest { .. } | Packet::PairReply { .. }))
                 .map(|p| (p, [0u8; 8]))
@@ -476,6 +525,7 @@ fn run(sock: UdpSocket, shared: Arc<Mutex<Shared>>, notify: impl Fn(NetEvent)) {
                     events.push(NetEvent::PairRequest { id, name, addr: from, public });
                 }
                 Some((Packet::PairReply { id, accepted, public }, _)) if id != s.me.id => {
+                    peers_dirty = true;
                     if let Some(p) = s.pending.take_if(|p| p.id == id && p.since.elapsed() < Duration::from_secs(120)) {
                         events.push(if !accepted {
                             NetEvent::PairRefused { name: p.name }
@@ -488,26 +538,30 @@ fn run(sock: UdpSocket, shared: Arc<Mutex<Shared>>, notify: impl Fn(NetEvent)) {
                         });
                     }
                 }
-                Some((Packet::Beacon(b), _)) if b.id != s.me.id => match s.remotes.iter_mut().find(|r| r.beacon.id == b.id) {
-                    Some(r) => {
-                        r.beacon = b;
-                        r.addr = from;
-                        r.last_seen = Instant::now();
+                Some((Packet::Beacon(b), _)) if b.id != s.me.id => {
+                    peers_dirty = true;
+                    match s.remotes.iter_mut().find(|r| r.beacon.id == b.id) {
+                        Some(r) => {
+                            r.beacon = b;
+                            r.addr = from;
+                            r.last_seen = Instant::now();
+                        }
+                        None => s.remotes.push(Remote {
+                            beacon: b,
+                            addr: from,
+                            last_seen: Instant::now(),
+                            msg_tag: None,
+                            last_rx: None,
+                            old_salts: Vec::new(),
+                            last_data: None,
+                        }),
                     }
-                    None => s.remotes.push(Remote {
-                        beacon: b,
-                        addr: from,
-                        last_seen: Instant::now(),
-                        msg_tag: None,
-                        last_rx: None,
-                        old_salts: Vec::new(),
-                        last_data: None,
-                    }),
-                },
+                }
                 Some((Packet::Data { id, salt, counter, msg: m }, key_tag)) if id != s.me.id => {
                     // Message déchiffré avec une de nos clés = appareil appairé, même si on n'a
                     // jamais reçu ses annonces (broadcast bloqué dans un sens).
                     if !s.remotes.iter().any(|r| r.beacon.id == id) {
+                        peers_dirty = true;
                         config::log(&format!("appareil appairé connu par ses messages ({from})"));
                         let edge = Edge::Right;
                         let beacon = Beacon { id, version: proto::app_version_code(), os: Os::Linux, edge, tag: [0; 8], name: "Autre appareil".into() };
@@ -544,13 +598,16 @@ fn run(sock: UdpSocket, shared: Arc<Mutex<Shared>>, notify: impl Fn(NetEvent)) {
                         }
                     };
                     if fresh {
-                        r.msg_tag = Some(key_tag);
+                        if r.msg_tag != Some(key_tag) {
+                            r.msg_tag = Some(key_tag);
+                            peers_dirty = true;
+                        }
                         r.last_seen = Instant::now();
                         r.last_data = Some(Instant::now());
                         r.addr = from;
                         match m {
-                            // Le son ne passe pas par le fil principal.
-                            Msg::Audio { kind, ref data, .. } => crate::audio::on_audio(id, kind, data),
+                            // Le son ne passe pas par le fil principal (traité hors du verrou shared).
+                            Msg::Audio { kind, data, .. } => audio_pkt = Some((id, kind, data)),
                             m => events.push(NetEvent::Msg(id, m)),
                         }
                     }
@@ -558,13 +615,18 @@ fn run(sock: UdpSocket, shared: Arc<Mutex<Shared>>, notify: impl Fn(NetEvent)) {
                 _ => {}
             }
         }
+        if let Some((id, kind, data)) = audio_pkt {
+            crate::audio::on_audio(id, kind, &data);
+        }
 
-        let info = shared.lock().unwrap().peers_info();
-        if info != reported {
-            reported = info.clone();
-            let names: Vec<String> = info.iter().map(|p| format!("{} ({:?}, {:?})", p.name, p.os, p.edge)).collect();
-            config::log(&format!("appareils connectés : {}", if names.is_empty() { "aucun".into() } else { names.join(", ") }));
-            notify(NetEvent::Peers(info));
+        if peers_dirty {
+            let info = shared.lock().unwrap().peers_info();
+            if info != reported {
+                reported = info.clone();
+                let names: Vec<String> = info.iter().map(|p| format!("{} ({:?}, {:?})", p.name, p.os, p.edge)).collect();
+                config::log(&format!("appareils connectés : {}", if names.is_empty() { "aucun".into() } else { names.join(", ") }));
+                notify(NetEvent::Peers(info));
+            }
         }
         for e in events {
             notify(e);
@@ -574,7 +636,8 @@ fn run(sock: UdpSocket, shared: Arc<Mutex<Shared>>, notify: impl Fn(NetEvent)) {
 
 #[cfg(test)]
 mod tests {
-    use super::Replay;
+    use super::{NetEvent, NetInbox, Replay};
+    use crate::proto::Msg;
 
     #[test]
     fn replay_window() {
@@ -585,5 +648,26 @@ mod tests {
         assert!(!r.accept(11));
         assert!(r.accept(10_000));
         assert!(!r.accept(12)); // trop ancien
+    }
+
+    #[test]
+    fn net_inbox_coalesces_adjacent_motion_preserving_order() {
+        let inbox = NetInbox::new();
+        assert!(inbox.push(NetEvent::Msg(1, Msg::Motion { dx: 1, dy: 2 })));
+        assert!(!inbox.push(NetEvent::Msg(1, Msg::Motion { dx: 3, dy: -1 })));
+        assert!(!inbox.push(NetEvent::Msg(1, Msg::Button { button: 0, down: true })));
+        assert!(!inbox.push(NetEvent::Msg(1, Msg::Motion { dx: 5, dy: 6 })));
+        assert!(!inbox.push(NetEvent::Msg(1, Msg::Motion { dx: -2, dy: 4 })));
+        assert!(!inbox.push(NetEvent::Msg(2, Msg::Motion { dx: 1, dy: 1 })));
+
+        let got = inbox.drain();
+        assert_eq!(got.len(), 4);
+        assert!(matches!(got[0], NetEvent::Msg(1, Msg::Motion { dx: 4, dy: 1 })));
+        assert!(matches!(got[1], NetEvent::Msg(1, Msg::Button { button: 0, down: true })));
+        assert!(matches!(got[2], NetEvent::Msg(1, Msg::Motion { dx: 3, dy: 10 })));
+        assert!(matches!(got[3], NetEvent::Msg(2, Msg::Motion { dx: 1, dy: 1 })));
+
+        // Après drain, un nouvel évènement demande de nouveau le réveil du fil principal.
+        assert!(inbox.push(NetEvent::Msg(1, Msg::Motion { dx: 2, dy: 0 })));
     }
 }
