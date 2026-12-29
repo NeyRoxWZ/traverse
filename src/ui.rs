@@ -157,35 +157,35 @@ fn make_icon(light: Light) -> (Icon, bool) {
 
 impl Tray {
     pub fn new() -> Result<Tray, String> {
-        let status = MenuItem::new(crate::i18n::tr("Recherche d'un appareil…"), false, None);
-        let toggle = MenuItem::new(crate::i18n::tr("Mettre en pause"), true, None);
-        let send = MenuItem::new(crate::i18n::tr("Envoyer des fichiers…"), true, None);
-        let note = MenuItem::new(crate::i18n::tr("Note partagée…"), true, None);
-        let history = Submenu::new(crate::i18n::tr("Presse-papier récent"), false);
-        let pin_latest = MenuItem::new(crate::i18n::tr("Épingler la dernière copie"), true, None);
+        let status = MenuItem::new(crate::i18n::tr("Looking for a device…"), false, None);
+        let toggle = MenuItem::new(crate::i18n::tr("Pause"), true, None);
+        let send = MenuItem::new(crate::i18n::tr("Send files…"), true, None);
+        let note = MenuItem::new(crate::i18n::tr("Shared note…"), true, None);
+        let history = Submenu::new(crate::i18n::tr("Recent clipboard"), false);
+        let pin_latest = MenuItem::new(crate::i18n::tr("Pin latest copy"), true, None);
         history.append_items(&[&pin_latest, &PredefinedMenuItem::separator()]).map_err(|e| e.to_string())?;
-        let pins = Submenu::new(crate::i18n::tr("Épinglés"), true);
-        let pins_edit = MenuItem::new(crate::i18n::tr("Modifier la liste…"), true, None);
+        let pins = Submenu::new(crate::i18n::tr("Pinned"), true);
+        let pins_edit = MenuItem::new(crate::i18n::tr("Edit list…"), true, None);
         pins.append_items(&[&PredefinedMenuItem::separator(), &pins_edit]).map_err(|e| e.to_string())?;
-        let profiles = Submenu::new(crate::i18n::tr("Profils"), true);
-        let profiles_manage = MenuItem::new(crate::i18n::tr("Gérer les profils…"), true, None);
+        let profiles = Submenu::new(crate::i18n::tr("Profiles"), true);
+        let profiles_manage = MenuItem::new(crate::i18n::tr("Manage profiles…"), true, None);
         profiles.append_items(&[&PredefinedMenuItem::separator(), &profiles_manage]).map_err(|e| e.to_string())?;
         let pomo = Submenu::new(crate::i18n::tr("Pomodoro"), true);
-        let pomo_status = MenuItem::new(crate::i18n::tr("Minuteur arrêté"), false, None);
-        let pomo_work = MenuItem::new(crate::i18n::tr("Concentration (25 min)"), true, None);
-        let pomo_break = MenuItem::new(crate::i18n::tr("Pause (5 min)"), true, None);
-        let pomo_stop = MenuItem::new(crate::i18n::tr("Arrêter"), false, None);
+        let pomo_status = MenuItem::new(crate::i18n::tr("Timer stopped"), false, None);
+        let pomo_work = MenuItem::new(crate::i18n::tr("Focus (25 min)"), true, None);
+        let pomo_break = MenuItem::new(crate::i18n::tr("Break (5 min)"), true, None);
+        let pomo_stop = MenuItem::new(crate::i18n::tr("Stop"), false, None);
         pomo.append_items(&[&pomo_status, &PredefinedMenuItem::separator(), &pomo_work, &pomo_break, &pomo_stop]).map_err(|e| e.to_string())?;
-        let remote = Submenu::new(crate::i18n::tr("Autres ordinateurs"), false);
-        let shared = MenuItem::new(crate::i18n::tr("Dossier partagé"), true, None);
-        let shelf = MenuItem::new(crate::i18n::tr("Étagère"), true, None);
-        let phone = Submenu::new(crate::i18n::tr("Envoyer au téléphone"), true);
-        let phone_files = MenuItem::new(crate::i18n::tr("Des fichiers…"), true, None);
-        let phone_clip = MenuItem::new(crate::i18n::tr("Le presse-papier"), true, None);
-        let phone_app = MenuItem::new(crate::i18n::tr("Appli du téléphone…"), true, None);
+        let remote = Submenu::new(crate::i18n::tr("Other computers"), false);
+        let shared = MenuItem::new(crate::i18n::tr("Shared folder"), true, None);
+        let shelf = MenuItem::new(crate::i18n::tr("Shelf"), true, None);
+        let phone = Submenu::new(crate::i18n::tr("Send to phone"), true);
+        let phone_files = MenuItem::new(crate::i18n::tr("Files…"), true, None);
+        let phone_clip = MenuItem::new(crate::i18n::tr("The clipboard"), true, None);
+        let phone_app = MenuItem::new(crate::i18n::tr("Phone app…"), true, None);
         phone.append_items(&[&phone_files, &phone_clip, &PredefinedMenuItem::separator(), &phone_app]).map_err(|e| e.to_string())?;
-        let settings = MenuItem::new(crate::i18n::tr("Réglages…"), true, None);
-        let quit = MenuItem::new(crate::i18n::tr("Quitter Traverse"), true, None);
+        let settings = MenuItem::new(crate::i18n::tr("Settings…"), true, None);
+        let quit = MenuItem::new(crate::i18n::tr("Quit Traverse"), true, None);
         let menu = Menu::new();
         menu.append_items(&[&status, &PredefinedMenuItem::separator(), &send, &phone, &shared, &shelf, &remote, &history, &pins, &note, &pomo, &profiles, &PredefinedMenuItem::separator(), &toggle, &settings, &quit])
             .map_err(|e| e.to_string())?;
@@ -289,15 +289,15 @@ impl Tray {
 
     /// Textes du menu dans la langue en cours.
     pub fn relabel(&mut self) {
-        self.settings.set_text(crate::i18n::tr("Réglages…"));
-        self.send.set_text(crate::i18n::tr("Envoyer des fichiers…"));
-        self.quit.set_text(crate::i18n::tr("Quitter Traverse"));
-        self.note.set_text(crate::i18n::tr("Note partagée…"));
-        self.history.set_text(crate::i18n::tr("Presse-papier récent"));
+        self.settings.set_text(crate::i18n::tr("Settings…"));
+        self.send.set_text(crate::i18n::tr("Send files…"));
+        self.quit.set_text(crate::i18n::tr("Quit Traverse"));
+        self.note.set_text(crate::i18n::tr("Shared note…"));
+        self.history.set_text(crate::i18n::tr("Recent clipboard"));
     }
 
     pub fn set_enabled(&mut self, on: bool) {
-        self.toggle.set_text(crate::i18n::tr(if on { "Mettre en pause" } else { "Réactiver Traverse" }));
+        self.toggle.set_text(crate::i18n::tr(if on { "Pause" } else { "Resume Traverse" }));
     }
 
     /// Sous-menu « Autres ordinateurs » : pour chacun, capture d'écran et ses applis.
@@ -314,21 +314,21 @@ impl Tray {
         self.remote_items.clear();
         for (id, name, apps) in peers {
             let sub = Submenu::new(name, true);
-            let view = Submenu::new(crate::i18n::tr("Voir son écran"), true);
-            let shot = MenuItem::new(crate::i18n::tr("Capture d'écran"), true, None);
-            let print = MenuItem::new(crate::i18n::tr("Imprimer un fichier ici…"), true, None);
-            let search = MenuItem::new(crate::i18n::tr("Chercher un fichier…"), true, None);
+            let view = Submenu::new(crate::i18n::tr("View its screen"), true);
+            let shot = MenuItem::new(crate::i18n::tr("Screenshot"), true, None);
+            let print = MenuItem::new(crate::i18n::tr("Print a file here…"), true, None);
+            let search = MenuItem::new(crate::i18n::tr("Find a file…"), true, None);
             let _ = sub.append(&search);
             self.remote_items.push((search.id().clone(), Action::Search(*id)));
             let _ = sub.append(&view);
-            for (q, label) in [(0u8, "Aperçu simple (une image par seconde)"), (1, "Direct léger"), (2, "Direct normal"), (3, "Direct haute qualité")] {
+            for (q, label) in [(0u8, "Simple preview (one image per second)"), (1, "Live, light"), (2, "Live, normal"), (3, "Live, high quality")] {
                 let item = MenuItem::new(crate::i18n::tr(label), true, None);
                 let _ = view.append(&item);
                 self.remote_items.push((item.id().clone(), Action::Preview(*id, q)));
             }
             #[cfg(windows)]
             {
-                let cam = MenuItem::new(crate::i18n::tr(if camera == Some(*id) { "Arrêter sa caméra" } else { "Utiliser sa caméra" }), true, None);
+                let cam = MenuItem::new(crate::i18n::tr(if camera == Some(*id) { "Stop its camera" } else { "Use its camera" }), true, None);
                 let _ = sub.append(&cam);
                 self.remote_items.push((cam.id().clone(), Action::Camera(*id)));
             }
@@ -338,7 +338,7 @@ impl Tray {
             self.remote_items.push((print.id().clone(), Action::Print(*id)));
             if !apps.is_empty() {
                 let _ = sub.append(&PredefinedMenuItem::separator());
-                let open = Submenu::new(crate::i18n::tr("Ouvrir une appli"), true);
+                let open = Submenu::new(crate::i18n::tr("Open an app"), true);
                 for a in apps.iter().take(120) {
                     let item = MenuItem::new(a, true, None);
                     let _ = open.append(&item);
@@ -363,7 +363,7 @@ impl Tray {
     /// État du minuteur (vide = arrêté).
     pub fn set_pomodoro(&mut self, label: &str) {
         let running = !label.is_empty();
-        self.pomo_status.set_text(if running { label } else { crate::i18n::tr("Minuteur arrêté") });
+        self.pomo_status.set_text(if running { label } else { crate::i18n::tr("Timer stopped") });
         self.pomo.set_text(if running { label } else { crate::i18n::tr("Pomodoro") });
         self.pomo_stop.set_enabled(running);
     }

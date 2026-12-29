@@ -188,24 +188,24 @@ pub fn hid_name(hid: u16) -> String {
         0x04..=0x1D => ((b'A' + (hid - 0x04) as u8) as char).to_string(),
         0x1E..=0x26 => ((b'1' + (hid - 0x1E) as u8) as char).to_string(),
         0x27 => "0".into(),
-        0x28 => "Entrée".into(),
-        0x29 => "Échap".into(),
-        0x2A => "Retour arrière".into(),
+        0x28 => crate::i18n::tr("Return").into(),
+        0x29 => crate::i18n::tr("Esc").into(),
+        0x2A => crate::i18n::tr("Backspace").into(),
         0x2B => "Tab".into(),
-        0x2C => "Espace".into(),
+        0x2C => crate::i18n::tr("Space").into(),
         0x3A..=0x45 => format!("F{}", hid - 0x3A + 1),
-        0x49 => "Inser".into(),
-        0x4A => "Début".into(),
-        0x4B => "Page haut".into(),
-        0x4C => "Suppr".into(),
-        0x4D => "Fin".into(),
-        0x4E => "Page bas".into(),
+        0x49 => crate::i18n::tr("Insert").into(),
+        0x4A => crate::i18n::tr("Home").into(),
+        0x4B => crate::i18n::tr("Page Up").into(),
+        0x4C => crate::i18n::tr("Del").into(),
+        0x4D => crate::i18n::tr("End").into(),
+        0x4E => crate::i18n::tr("Page Down").into(),
         0x4F => "→".into(),
         0x50 => "←".into(),
         0x51 => "↓".into(),
         0x52 => "↑".into(),
         0x68..=0x6F => format!("F{}", hid - 0x68 + 13),
-        _ => format!("Touche {hid:#04x}"),
+        _ => format!("{} {hid:#04x}", crate::i18n::tr("Key")),
     }
 }
 
@@ -220,7 +220,7 @@ pub fn shortcut_name(mods: u8, hid: u16) -> String {
         parts.push(if mac { "Option" } else { "Alt" }.into());
     }
     if mods & 4 != 0 {
-        parts.push("Maj".into());
+        parts.push(crate::i18n::tr("Shift").into());
     }
     if mods & 8 != 0 {
         parts.push(if mac { "Cmd" } else { "Win" }.into());

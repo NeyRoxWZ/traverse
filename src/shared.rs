@@ -29,7 +29,7 @@ pub fn root() -> PathBuf {
         .iter()
         .map(|n| home.join(n))
         .find(|p| p.is_dir());
-    let r = existing.unwrap_or_else(|| home.join(crate::i18n::tr("Traverse partagé")));
+    let r = existing.unwrap_or_else(|| home.join(crate::i18n::tr("Traverse Shared")));
     let _ = std::fs::create_dir_all(&r);
     S.lock().unwrap().root = Some(r.clone());
     r
