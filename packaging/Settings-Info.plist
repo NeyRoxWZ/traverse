@@ -2,8 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleName</key><string>Réglages Traverse</string>
-    <key>CFBundleDisplayName</key><string>Réglages Traverse</string>
+    <key>CFBundleName</key><string>Traverse</string>
+    <key>CFBundleDisplayName</key><string>Traverse</string>
     <key>CFBundleIdentifier</key><string>app.traverse.Settings</string>
     <key>CFBundleExecutable</key><string>TraverseSettings</string>
     <key>CFBundlePackageType</key><string>APPL</string>

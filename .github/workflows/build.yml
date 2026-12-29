@@ -72,6 +72,9 @@ jobs:
           mkdir -p "$HELPER/Contents/Resources"
           cp build/Traverse.icns "$APP/Contents/Resources/Traverse.icns"
           cp build/Traverse.icns "$HELPER/Contents/Resources/Traverse.icns"
+          # Traductions (mêmes fichiers que l'appli Rust)
+          mkdir -p "$HELPER/Contents/Resources/i18n"
+          cp i18n/*.tsv "$HELPER/Contents/Resources/i18n/"
       - name: Sign (certificat auto-signé stable → la permission Accessibilité survit aux mises à jour)
         env:
           MAC_CERT_P12: ${{ secrets.MAC_CERT_P12 }}

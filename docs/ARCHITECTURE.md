@@ -41,7 +41,7 @@ The background app has **no window of its own**: an icon in the menu bar (Mac) o
 | `src/shortcuts.rs` | Windows ↔ Mac shortcut translation table. |
 | `src/keymap.rs` | Physical key codes (USB HID) ↔ Windows scan codes ↔ Mac key codes. |
 | `src/overlay.rs` | Software-rendered edge animation (screen distortion or glow). |
-| `src/i18n.rs` + `i18n/strings.tsv` | Translations, shared with the SwiftUI settings. |
+| `src/i18n.rs` + `i18n/` | Translations (`i18n/langs.tsv` list + one `i18n/<code>.tsv` per language, English keys), shared with the SwiftUI settings. |
 | `src/config.rs` | Settings file (`key=value`) and log. |
 | `src/ctl.rs` | Local control channel between the background app and the settings window. |
 | `src/update.rs` | Automatic updates from GitHub Releases, SHA-256 checked. |

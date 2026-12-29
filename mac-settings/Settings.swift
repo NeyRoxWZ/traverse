@@ -58,6 +58,9 @@ struct Snip: Identifiable {
     var text: String
 }
 
+let traverseConfigURL = FileManager.default.homeDirectoryForCurrentUser
+    .appendingPathComponent("Library/Application Support/Traverse/config.txt")
+
 final class Model: ObservableObject {
     @Published var name = ""
     @Published var code = ""
@@ -201,8 +204,7 @@ final class Model: ObservableObject {
     private var peerLines: [String] = []
     private var timer: Timer?
 
-    let configURL = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent("Library/Application Support/Traverse/config.txt")
+    let configURL = traverseConfigURL
 
     init() {
         load()
@@ -260,6 +262,9 @@ final class Model: ObservableObject {
         snippetTrigger = values["snippet_trigger"] ?? "space"
         loadSnips()
         dropDir = values["drop_dir"] ?? ""
+        let saved = (values["lang"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        lang = saved.isEmpty ? "auto" : saved
+        Translator.shared.setLang(lang)
     }
 
     func save(_ message: String) {
@@ -386,7 +391,7 @@ final class Model: ObservableObject {
             case "setup": setupDone = parts[1] == "1"
             case "access": accessAllowed = parts[1] == "1"
             case "lang":
-                if lang != parts[1] { lang = parts[1]; Translator.shared.setLang(parts[1]) }
+                if lang != parts[1] { Translator.shared.setLang(parts[1]); lang = parts[1] }
             case "pairmsg": pairMsg = parts[1]
             case "avail": avail = parts[1]
             case "audio": audioText = parts[1]
@@ -423,9 +428,9 @@ final class Model: ObservableObject {
         let parts = ip.split(separator: ".").compactMap { Int($0) }
         if ip.isEmpty || (parts.count == 4 && parts.allSatisfy { (0...255).contains($0) } && ip.split(separator: ".").count == 4) {
             peerIP = ip
-            save(T("Adresse enregistrée"))
+            save(T("Address saved"))
         } else {
-            show(T("Adresse invalide (ex. 192.168.1.20)"))
+            show(T("Invalid address (e.g. 192.168.1.20)"))
         }
     }
 
@@ -461,7 +466,7 @@ final class Model: ObservableObject {
             .map { $0.key.lowercased().replacingOccurrences(of: " ", with: "").replacingOccurrences(of: "\t", with: "") + "\t" + $0.text.replacingOccurrences(of: "\n", with: "\\n") + "\n" }
             .joined()
         try? text.write(to: snipsURL, atomically: true, encoding: .utf8)
-        show(T("Raccourcis enregistrés (aussi sur tes autres ordinateurs)"))
+        show(T("Shortcuts saved (on your other computers too)"))
     }
 
     func show(_ message: String) {
@@ -484,7 +489,7 @@ final class Model: ObservableObject {
 
     func forget(_ code: String) {
         _ = control("peer-forget=\(code)")
-        show(T("Ordinateur oublié"))
+        show(T("Computer forgotten"))
     }
 
     /// Côtés choisis à l'instant : affichés tels quels le temps que l'appli confirme.
@@ -514,14 +519,14 @@ final class Model: ObservableObject {
             return "peer=" + f.joined(separator: "|")
         }
         _ = control(String(format: "peer-span=%@|%.3f|%.3f", code, s.0, s.1))
-        show(T("Alignement enregistré"))
+        show(T("Alignment saved"))
     }
 
     func setEdge(_ code: String, _ edge: String) {
         edgeChoices[code] = (edge, Date())
         peers = peers.map { $0.code == code ? (edge: edge, code: $0.code, online: $0.online, name: $0.name) : $0 }
         _ = control("peer-edge=\(code)|\(edge)")
-        show(T("Place enregistrée (aussi sur l'autre ordinateur)"))
+        show(T("Position saved (on the other computer too)"))
     }
 
     static func display(_ s: String) -> String {
@@ -533,14 +538,14 @@ final class Model: ObservableObject {
     func pair() {
         let c = Model.normalize(otherCode)
         if c.count != 8 {
-            pairError = true; pairMessage = T("Erreur : le code fait 8 caractères (ex. ABCD-EFGH).")
+            pairError = true; pairMessage = T("Error: the code has 8 characters (e.g. ABCD-EFGH).")
         } else if c == Model.normalize(code) {
             pairError = true
-            pairMessage = T("Erreur : c'est le code de cet appareil. Tape celui affiché sur l'autre ordinateur.")
+            pairMessage = T("Error: that's this device's code. Type the one shown on the other computer.")
         } else {
             _ = control("peer-add=\(c)")
             otherCode = ""
-            pairError = false; pairMessage = T("Code enregistré : connexion en cours…")
+            pairError = false; pairMessage = T("Code saved: connecting…")
         }
     }
 
@@ -580,28 +585,28 @@ final class Model: ObservableObject {
         if f.contains(.command) { mods |= 8 }
         if ev.keyCode == 0x35 && mods == 0 { stopRecording(); return }
         guard let hid = Model.macToHid[Int(ev.keyCode)] else {
-            panicError = T("Erreur : cette touche n'est pas prise en charge."); return
+            panicError = T("Error: this key isn't supported."); return
         }
         guard mods != 0 else {
-            panicError = T("Erreur : ajoute au moins Ctrl, Option ou Maj à la combinaison."); return
+            panicError = T("Error: add at least Ctrl, Option or Shift to the combination."); return
         }
         if recordingSwitch {
             switchMods = mods
             switchKey = hid
             switchOn = true
             stopRecording()
-            save(T("Raccourci enregistré"))
+            save(T("Shortcut saved"))
             return
         }
         panicMods = mods
         panicKey = hid
         stopRecording()
-        save(T("Touche panique enregistrée"))
+        save(T("Panic key saved"))
     }
 
     func resetPanic() {
         panicMods = 3; panicKey = 0x29
-        save(T("Touche panique réinitialisée"))
+        save(T("Panic key reset"))
     }
 
     /// keycode Mac → code HID (touches utilisables pour la touche panique).
@@ -626,22 +631,22 @@ final class Model: ObservableObject {
         case 0x04...0x1D: return String(UnicodeScalar(UInt8(65 + hid - 0x04)))
         case 0x1E...0x26: return String(hid - 0x1E + 1)
         case 0x27: return "0"
-        case 0x28: return T("Entrée")
-        case 0x29: return T("Échap")
-        case 0x2A: return T("Retour arrière")
+        case 0x28: return T("Return")
+        case 0x29: return T("Esc")
+        case 0x2A: return T("Backspace")
         case 0x2B: return T("Tab")
-        case 0x2C: return T("Espace")
+        case 0x2C: return T("Space")
         case 0x3A...0x45: return "F\(hid - 0x3A + 1)"
-        case 0x4A: return T("Début")
-        case 0x4B: return T("Page haut")
-        case 0x4C: return T("Suppr")
-        case 0x4D: return T("Fin")
-        case 0x4E: return T("Page bas")
+        case 0x4A: return T("Home")
+        case 0x4B: return T("Page Up")
+        case 0x4C: return T("Del")
+        case 0x4D: return T("End")
+        case 0x4E: return T("Page Down")
         case 0x4F: return "→"
         case 0x50: return "←"
         case 0x51: return "↓"
         case 0x52: return "↑"
-        default: return T("Touche {}", String(hid))
+        default: return "\(T("Key")) \(String(hid))"
         }
     }
 
@@ -649,7 +654,7 @@ final class Model: ObservableObject {
         var parts: [String] = []
         if mods & 1 != 0 { parts.append(T("Ctrl")) }
         if mods & 2 != 0 { parts.append(T("Option")) }
-        if mods & 4 != 0 { parts.append(T("Maj")) }
+        if mods & 4 != 0 { parts.append(T("Shift")) }
         if mods & 8 != 0 { parts.append(T("Cmd")) }
         parts.append(keyName(hid))
         return parts.joined(separator: " + ")
@@ -660,7 +665,7 @@ final class Model: ObservableObject {
         var raw = ""
         for _ in 0..<8 { raw.append(alphabet[Int.random(in: 0..<alphabet.count)]) }
         code = Model.display(raw)
-        save(T("Nouveau code généré"))
+        save(T("New code generated"))
     }
 
     func setAutostart(_ on: Bool) {
@@ -673,64 +678,119 @@ final class Model: ObservableObject {
 let shortcutList: [(String, String)] = [
     ("Alt + Tab", "Cmd + Tab"),
     ("Alt + F4", "Cmd + Q"),
-    ("Win + Maj + S", "Cmd + Maj + 4"),
-    ("Impr. écran", "Cmd + Maj + 3"),
-    ("Ctrl + Maj + Échap", "Cmd + Option + Échap"),
-    ("Win", "Cmd + Espace"),
-    ("Win + E", "Cmd + Option + Espace"),
+    ("Win + Shift + S", "Cmd + Shift + 4"),
+    ("Print Screen", "Cmd + Shift + 3"),
+    ("Ctrl + Shift + Esc", "Cmd + Option + Esc"),
+    ("Win", "Cmd + Space"),
+    ("Win + E", "Cmd + Option + Space"),
     ("Win + D", "Cmd + F3"),
-    ("Ctrl + Y", "Cmd + Maj + Z"),
+    ("Ctrl + Y", "Cmd + Shift + Z"),
     ("Ctrl + ← →", "Option + ← →"),
-    ("Début / Fin", "Cmd + ← →"),
+    ("Home / End", "Cmd + ← →"),
     ("Ctrl + Tab", "Ctrl + Tab"),
     ("Win + Tab", "Ctrl + ↑"),
     ("Ctrl + Win + ← →", "Ctrl + ← →"),
     ("Win + L", "Ctrl + Cmd + Q"),
     ("Win + ↓", "Cmd + M"),
-    ("Win + R", "Cmd + Espace"),
+    ("Win + R", "Cmd + Space"),
     ("F5", "Cmd + R"),
-    ("Ctrl + molette", "Cmd + = / -"),
+    ("Ctrl + wheel", "Cmd + = / -"),
 ]
 
-// MARK: - Traductions (même fichier que l'appli : i18n/strings.tsv, copié dans le .app)
+// MARK: - Traductions (mêmes fichiers que l'appli : i18n/langs.tsv + i18n/<code>.tsv, copiés dans le .app)
 
 final class Translator {
     static let shared = Translator()
-    static let langs = [("fr", "Français"), ("en", "English"), ("es", "Español"), ("de", "Deutsch"), ("pt", "Português"), ("it", "Italiano")]
-    private var table: [String: [String]] = [:]
-    private var index = 1
+    private(set) var langs: [(String, String)] = []
+    private var tables: [String: [String: String]] = [:]
+    private var current: [String: String] = [:]
+    private var isEnglish = true
 
-    init() {
-        if let url = Bundle.main.url(forResource: "strings", withExtension: "tsv"),
-           let text = try? String(contentsOf: url, encoding: .utf8) {
-            for line in text.split(separator: "\n").dropFirst() {
-                let cols = line.split(separator: "\t", omittingEmptySubsequences: false).map { String($0).replacingOccurrences(of: "\\n", with: "\n") }
-                if cols.count == 6 { table[cols[0]] = cols }
+    init(i18nDir: URL? = Bundle.main.url(forResource: "i18n", withExtension: nil), configURL: URL = traverseConfigURL) {
+        if let dir = i18nDir,
+           let raw = try? String(contentsOf: dir.appendingPathComponent("langs.tsv"), encoding: .utf8) {
+            let text = raw.replacingOccurrences(of: "\r\n", with: "\n")
+            for line in text.split(separator: "\n", omittingEmptySubsequences: true) {
+                let cols = line.split(separator: "\t", omittingEmptySubsequences: false)
+                guard let first = cols.first else { continue }
+                let code = String(first).trimmingCharacters(in: .whitespaces)
+                guard !code.isEmpty else { continue }
+                let rawName = cols.count > 1 ? String(cols[1]).trimmingCharacters(in: .whitespaces) : ""
+                let name = rawName.isEmpty ? code : rawName
+                langs.append((code, name))
+            }
+            for (code, _) in langs where code != "en" {
+                guard let t = try? String(contentsOf: dir.appendingPathComponent("\(code).tsv"), encoding: .utf8) else { continue }
+                var dict: [String: String] = [:]
+                for line in t.replacingOccurrences(of: "\r\n", with: "\n").split(separator: "\n", omittingEmptySubsequences: false).dropFirst() {
+                    let parts = line.split(separator: "\t", maxSplits: 1, omittingEmptySubsequences: false)
+                    if parts.count == 2 {
+                        let key = String(parts[0]).replacingOccurrences(of: "\\n", with: "\n")
+                        dict[key] = String(parts[1]).replacingOccurrences(of: "\\n", with: "\n")
+                    }
+                }
+                tables[code] = dict
             }
         }
-        setLang("auto")
+        let cfg = (try? String(contentsOf: configURL, encoding: .utf8)) ?? ""
+        setLang(Translator.savedLang(from: cfg))
+    }
+
+    static func savedLang(from text: String) -> String {
+        for line in text.replacingOccurrences(of: "\r\n", with: "\n").split(separator: "\n") {
+            let parts = line.split(separator: "=", maxSplits: 1)
+            if parts.count == 2 && parts[0] == "lang" {
+                let v = String(parts[1]).trimmingCharacters(in: .whitespacesAndNewlines)
+                if !v.isEmpty { return v }
+            }
+        }
+        return "auto"
+    }
+
+    static func code(for locale: String) -> String {
+        let l = locale.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "_", with: "-").lowercased()
+        if l == "zh" || l.hasPrefix("zh-") {
+            if l.contains("hans") { return "zh-Hans" }
+            if l.contains("hant") || l.contains("-tw") || l.contains("-hk") || l.contains("-mo") { return "zh-Hant" }
+            return "zh-Hans"
+        }
+        let code = String(l.prefix(2))
+        return code.count == 2 && code.allSatisfy { $0.isASCII && $0.isLetter } ? code : "en"
+    }
+
+    func allTranslations(for key: String) -> [String] {
+        var out = [key]
+        for (code, _) in langs where code != "en" {
+            if let val = tables[code]?[key], !val.isEmpty, !out.contains(val) {
+                out.append(val)
+            }
+        }
+        return out
     }
 
     func setLang(_ code: String) {
         var c = code
-        if c == "auto" || c.isEmpty { c = String((Locale.preferredLanguages.first ?? "en").prefix(2)) }
-        index = Translator.langs.firstIndex { $0.0 == c } ?? 1
+        if c == "auto" || c.isEmpty { c = Translator.code(for: Locale.preferredLanguages.first ?? "en") }
+        if !langs.contains(where: { $0.0 == c }) {
+            c = langs.contains(where: { $0.0 == "en" }) ? "en" : (langs.first?.0 ?? "en")
+        }
+        isEnglish = c == "en"
+        current = tables[c] ?? [:]
     }
 
-    func tr(_ fr: String) -> String {
-        if index == 0 { return fr }
-        guard let cols = table[fr] else { return fr }
-        if !cols[index].isEmpty { return cols[index] }
-        return cols[1].isEmpty ? fr : cols[1]
+    func tr(_ key: String) -> String {
+        if isEnglish { return key }
+        guard let s = current[key], !s.isEmpty else { return key }
+        return s
     }
 }
 
-/// Texte traduit (clé = texte français).
-func T(_ fr: String) -> String { Translator.shared.tr(fr) }
+/// Texte traduit (clé = texte anglais).
+func T(_ key: String) -> String { Translator.shared.tr(key) }
 
 /// Texte traduit avec des trous {} remplis dans l'ordre.
-func T(_ fr: String, _ args: String...) -> String {
-    var out = T(fr)
+func T(_ key: String, _ args: String...) -> String {
+    var out = T(key)
     for a in args {
         if let r = out.range(of: "{}") { out.replaceSubrange(r, with: a) }
     }
@@ -749,7 +809,7 @@ struct WizardView: View {
                 .resizable()
                 .frame(width: 64, height: 64)
                 .padding(.top, 28)
-            Text(T("Étape {} sur {}", String(m.wizardStep + 1), "6"))
+            Text(T("Step {} of {}", String(m.wizardStep + 1), "6"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .padding(.top, 10)
@@ -781,7 +841,7 @@ struct WizardView: View {
                 Button {
                     if m.wizardStep < 5 { m.wizardStep += 1 } else { _ = control("setup-done") }
                 } label: {
-                    Text(m.wizardStep == 5 ? T("Terminer") : (m.wizardStep == 2 && m.peers.isEmpty ? T("Passer") : T("Suivant")))
+                    Text(m.wizardStep == 5 ? T("Finish") : (m.wizardStep == 2 && m.peers.isEmpty ? T("Skip") : T("Next")))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 4)
                 }
@@ -790,11 +850,11 @@ struct WizardView: View {
                 .keyboardShortcut(.defaultAction)
                 HStack {
                     if m.wizardStep > 0 {
-                        Button(T("Retour")) { m.wizardStep -= 1 }.buttonStyle(.link)
+                        Button(T("Back")) { m.wizardStep -= 1 }.buttonStyle(.link)
                     }
                     Spacer()
                     if m.wizardStep < 5 {
-                        Button(T("Plus tard")) { _ = control("setup-done") }.buttonStyle(.link).foregroundStyle(.secondary)
+                        Button(T("Later")) { _ = control("setup-done") }.buttonStyle(.link).foregroundStyle(.secondary)
                     }
                 }
             }
@@ -831,18 +891,18 @@ struct WizardView: View {
 
     var language: some View {
         VStack(spacing: 8) {
-            header(T("Bienvenue dans Traverse"), T("Une souris et un clavier pour tous tes ordinateurs. Quelques réglages et c'est parti."))
+            header(T("Welcome to Traverse"), T("One mouse and keyboard for all your computers. A few settings and you're ready."))
             let cur = m.lang.isEmpty ? "auto" : m.lang
-            choice(T("Automatique (langue du système)"), selected: cur == "auto") { pick("auto") }
-            ForEach(Translator.langs, id: \.0) { l in
+            choice(T("Automatic (system language)"), selected: cur == "auto") { pick("auto") }
+            ForEach(Translator.shared.langs, id: \.0) { l in
                 choice(l.1, selected: cur == l.0) { pick(l.0) }
             }
         }
     }
 
     func pick(_ l: String) {
-        m.lang = l
         Translator.shared.setLang(l)
+        m.lang = l
         _ = control("lang=\(l)")
     }
 
@@ -856,7 +916,7 @@ struct WizardView: View {
             }
             Text(why).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if !ok {
-                Button(T("Ouvrir les Réglages")) {
+                Button(T("Open Settings")) {
                     if pane == "ScreenCapture" { _ = control("screen-permission") }
                     NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_\(pane)")!)
                 }
@@ -869,19 +929,19 @@ struct WizardView: View {
 
     var permissions: some View {
         VStack(spacing: 10) {
-            header(T("Autorisations"), T("macOS demande ton accord. Active Traverse dans les deux listes (si Traverse y est déjà, enlève-le avec − puis rajoute-le avec +)."))
-            permission(m.accessAllowed, T("Accessibilité (obligatoire)"), T("Pour bouger la souris et taper au clavier sur ce Mac."), "Accessibility")
-            permission(m.screenAllowed, T("Enregistrement de l'écran (conseillé)"), T("Seulement pour l'animation de déformation au passage. Sans elle, une simple lueur s'affiche."), "ScreenCapture")
+            header(T("Permissions"), T("macOS needs your OK. Turn Traverse on in both lists (if Traverse is already there, remove it with − and add it back with +)."))
+            permission(m.accessAllowed, T("Accessibility (required)"), T("To move the mouse and type on this Mac."), "Accessibility")
+            permission(m.screenAllowed, T("Screen Recording (recommended)"), T("Only for the distortion animation when switching. Without it, a simple glow is shown."), "ScreenCapture")
         }
     }
 
     var find: some View {
         VStack(spacing: 10) {
-            header(T("Trouve ton autre ordinateur"), T("Installe Traverse sur l'autre ordinateur (même Wi-Fi ou même box), puis clique sur Connecter et accepte là-bas."))
+            header(T("Find your other computer"), T("Install Traverse on the other computer (same Wi-Fi or router), then click Connect and accept over there."))
             if m.devices.isEmpty {
                 VStack(spacing: 8) {
                     ProgressView().controlSize(.small)
-                    Text(T("Aucun autre ordinateur avec Traverse pour l'instant.")).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    Text(T("No other computer with Traverse yet.")).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 }
                 .padding(.vertical, 18)
             }
@@ -891,105 +951,117 @@ struct WizardView: View {
                     VStack(alignment: .leading) { Text(d.name); Text(d.os).foregroundStyle(.secondary).font(.caption) }
                     Spacer()
                     if d.paired {
-                        Label(T("Connecté"), systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                        Label(T("Connected"), systemImage: "checkmark.circle.fill").foregroundStyle(.green)
                     } else {
-                        Button(T("Connecter")) { _ = control("pair-request=\(d.id)") }.buttonStyle(.borderedProminent)
+                        Button(T("Connect")) { _ = control("pair-request=\(d.id)") }.buttonStyle(.borderedProminent)
                     }
                 }
                 .padding(12)
                 .background(RoundedRectangle(cornerRadius: 10).fill(Color.secondary.opacity(0.08)))
             }
             if !m.pairMsg.isEmpty { Text(m.pairMsg).foregroundStyle(Color.accentColor).multilineTextAlignment(.center) }
-            Text(T("Code de cet ordinateur, si besoin : {}", Model.display(m.code)))
+            Text(T("This computer's code, if needed: {}", Model.display(m.code)))
                 .foregroundStyle(.secondary).font(.callout).padding(.top, 4)
         }
     }
 
-    func option(_ title: String, _ sub: String, _ on: Binding<Bool>) -> some View {
-        Toggle(isOn: on) {
+    func optionRow(_ title: String, _ sub: String, _ on: Binding<Bool>) -> some View {
+        HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                Text(sub).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(title).fixedSize(horizontal: false, vertical: true)
+                if !sub.isEmpty {
+                    Text(sub).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
             }
+            Spacer(minLength: 0)
+            Toggle("", isOn: on)
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .accessibilityLabel(title)
         }
-        .toggleStyle(.switch)
-        .padding(12)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color.secondary.opacity(0.08)))
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    func option(_ title: String, _ sub: String, _ on: Binding<Bool>) -> some View {
+        optionRow(title, sub, on)
+            .padding(12)
+            .background(RoundedRectangle(cornerRadius: 10).fill(Color.secondary.opacity(0.08)))
     }
 
     /// Dernière étape : son, micro, adresse pour ;mail, dossier partagé, versions expérimentales.
     /// Tout est déjà réglé : on peut juste cliquer sur Terminer.
     var lastTouches: some View {
         VStack(spacing: 8) {
-            header(T("Dernières touches"), T("Déjà réglé pour toi : change ce que tu veux, ou clique sur Terminer."))
-            groupTitle(T("Dans ton casque, tu entends"), T("Le son des autres ordinateurs arrive dans celui-ci."))
-            Picker("", selection: Binding(get: { m.soundIn }, set: { m.soundIn = $0; m.save(T("Réglage enregistré")) })) {
-                Text(T("L'ordinateur que je pilote")).tag("follow")
-                Text(T("Tous en même temps")).tag("always")
-                Text(T("Seulement le son d'ici")).tag("never")
+            header(T("Final touches"), T("Already set up for you: change anything, or click Finish."))
+            groupTitle(T("In your headset, you hear"), T("Other computers' sound plays on this one."))
+            Picker("", selection: Binding(get: { m.soundIn }, set: { m.soundIn = $0; m.save(T("Setting saved")) })) {
+                Text(T("The computer I control")).tag("follow")
+                Text(T("All at the same time")).tag("always")
+                Text(T("Only this computer's sound")).tag("never")
             }
             .pickerStyle(.radioGroup)
             .labelsHidden()
             .frame(maxWidth: .infinity, alignment: .leading)
-            option(T("Mon micro sert sur l'ordinateur piloté"), "",
-                   Binding(get: { m.micShare }, set: { m.micShare = $0; m.save(T("Réglage enregistré")) }))
-            groupTitle(T("Raccourci ;mail"), T("Tape ;mail puis espace : ton adresse s'écrit toute seule. Facultatif."))
-            TextField(T("ton.adresse@exemple.fr"), text: Binding(
+            option(T("My microphone works on the controlled computer"), "",
+                   Binding(get: { m.micShare }, set: { m.micShare = $0; m.save(T("Setting saved")) }))
+            groupTitle(T("The ;mail shortcut"), T("Type ;mail then space: your address types itself. Optional."))
+            TextField(T("your.address@example.com"), text: Binding(
                 get: { m.snips.first(where: { $0.key == "mail" })?.text ?? "" },
                 set: { v in
                     if let i = m.snips.firstIndex(where: { $0.key == "mail" }) { m.snips[i].text = v } else { m.snips.insert(Snip(key: "mail", text: v), at: 0) }
                     m.saveSnipsQuietly()
                 }))
                 .textFieldStyle(.roundedBorder)
-            option(T("Dossier partagé"), T("« Traverse partagé » identique sur tous tes ordinateurs."),
-                   Binding(get: { m.sharedFolder }, set: { m.sharedFolder = $0; m.save(T("Réglage enregistré")) }))
-            option(T("Versions expérimentales"), T("Reçois les nouveautés avant tout le monde. Elles peuvent avoir des bugs."),
-                   Binding(get: { m.beta }, set: { m.beta = $0; m.save(T("Réglage enregistré")) }))
+            option(T("Shared folder"), T("\"Traverse Shared\" the same on all your computers."),
+                   Binding(get: { m.sharedFolder }, set: { m.sharedFolder = $0; m.save(T("Setting saved")) }))
+            option(T("Experimental versions"), T("Get new features before everyone else. They may have bugs."),
+                   Binding(get: { m.beta }, set: { m.beta = $0; m.save(T("Setting saved")) }))
         }
     }
 
     var options: some View {
         VStack(spacing: 8) {
-            header(T("Tes options"), T("Choisis ce que Traverse partage. Tout reste modifiable dans les réglages."))
-            groupTitle(T("Sur tous tes ordinateurs"), T("Changé ici, changé sur chaque ordinateur connecté."))
-            option(T("Presse-papier partagé"), T("Texte, images et fichiers copiés sur un ordinateur se collent sur l'autre."),
-                   Binding(get: { m.clipboard }, set: { m.clipboard = $0; m.save(T("Réglage enregistré")) }))
-            option(T("Verrouillage et veille synchronisés"), T("Verrouiller ou mettre en veille un ordinateur fait pareil sur l'autre."),
-                   Binding(get: { m.lockSync }, set: { m.lockSync = $0; m.save(T("Réglage enregistré")) }))
-            option(T("Glisser des fichiers"), T("Un fichier glissé contre le bord arrive dans Téléchargements sur l'autre ordinateur."),
-                   Binding(get: { m.dropFiles }, set: { m.dropFiles = $0; m.save(T("Réglage enregistré")) }))
-            option(T("Glisser des liens"), T("Un lien ou le cadenas de la barre d'adresse glissé contre le bord ouvre la page sur l'autre ordinateur."),
-                   Binding(get: { m.dropLinks }, set: { m.dropLinks = $0; m.save(T("Réglage enregistré")) }))
-            groupTitle(T("Sur cet ordinateur seulement"), T("Chaque ordinateur garde son propre choix."))
-            option(T("Ouvrir à la connexion"), T("Traverse démarre avec le Mac."), Binding(get: { m.autostart }, set: { m.setAutostart($0) }))
-            option(T("Ne jamais mettre en veille"), T("Cet ordinateur ne se met plus en veille et l'écran ne s'éteint plus tout seul."),
-                   Binding(get: { m.neverSleep }, set: { m.neverSleep = $0; m.save(T("Réglage enregistré")) }))
+            header(T("Your options"), T("Choose what Traverse shares. You can change everything later in settings."))
+            groupTitle(T("On all your computers"), T("Changed here, changed on every connected computer."))
+            option(T("Shared clipboard"), T("Text, images and files copied on one computer can be pasted on the other."),
+                   Binding(get: { m.clipboard }, set: { m.clipboard = $0; m.save(T("Setting saved")) }))
+            option(T("Synced lock and sleep"), T("Locking or sleeping one computer does the same on the other."),
+                   Binding(get: { m.lockSync }, set: { m.lockSync = $0; m.save(T("Setting saved")) }))
+            option(T("Drag files"), T("A file dragged against the edge lands in Downloads on the other computer."),
+                   Binding(get: { m.dropFiles }, set: { m.dropFiles = $0; m.save(T("Setting saved")) }))
+            option(T("Drag links"), T("A link, or the padlock in the address bar, dragged against the edge opens the page on the other computer."),
+                   Binding(get: { m.dropLinks }, set: { m.dropLinks = $0; m.save(T("Setting saved")) }))
+            groupTitle(T("On this computer only"), T("Each computer keeps its own choice."))
+            option(T("Open at login"), T("Traverse starts with the Mac."), Binding(get: { m.autostart }, set: { m.setAutostart($0) }))
+            option(T("Never sleep"), T("This computer no longer goes to sleep and the screen no longer turns off on its own."),
+                   Binding(get: { m.neverSleep }, set: { m.neverSleep = $0; m.save(T("Setting saved")) }))
             if m.dropFiles {
                 VStack(alignment: .leading, spacing: 8) {
-                    Toggle(isOn: Binding(get: { m.dropHere }, set: { m.dropHere = $0; m.save(T("Réglage enregistré")) })) {
-                        Text(T("Déposer là où je lâche"))
-                        Text(T("Dans la fenêtre de l'Explorateur ou du Finder, ou sur le bureau, sous la souris. Sinon : le dossier ci-dessous.")).font(.caption).foregroundStyle(.secondary)
-                    }
+                    optionRow(
+                        T("Drop where I release"),
+                        T("Into the Explorer or Finder window, or onto the desktop, under the mouse. Otherwise: the folder below."),
+                        Binding(get: { m.dropHere }, set: { m.dropHere = $0; m.save(T("Setting saved")) })
+                    )
                     Divider()
-                    Text(T("Dossier des fichiers reçus"))
+                    Text(T("Folder for received files"))
                     Text(m.dropDirShown).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                     HStack(spacing: 8) {
-                        Button(T("Choisir…")) {
+                        Button(T("Choose…")) {
                             let panel = NSOpenPanel()
                             panel.canChooseDirectories = true
                             panel.canChooseFiles = false
                             panel.canCreateDirectories = true
-                            panel.message = T("Où ranger les fichiers reçus ?")
+                            panel.message = T("Where should received files go?")
                             if panel.runModal() == .OK, let url = panel.url {
                                 m.dropDir = url.path
-                                m.save(T("Dossier enregistré"))
+                                m.save(T("Folder saved"))
                             }
                         }
-                        Button(T("Bureau")) {
+                        Button(T("Desktop")) {
                             m.dropDir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Desktop").path
-                            m.save(T("Dossier enregistré"))
+                            m.save(T("Folder saved"))
                         }
-                        Button(T("Téléchargements")) { m.dropDir = ""; m.save(T("Dossier enregistré")) }
+                        Button(T("Downloads")) { m.dropDir = ""; m.save(T("Folder saved")) }
                     }
                 }
                 .padding(12)
@@ -1010,9 +1082,9 @@ struct WizardView: View {
 
     var place: some View {
         VStack(spacing: 12) {
-            header(T("Où est-il ?"), T("Clique sur le côté de ton écran où se trouve chaque ordinateur. La souris passera par ce bord."))
+            header(T("Where is it?"), T("Click the side of your screen where each computer is. The mouse will cross through that edge."))
             if m.peers.isEmpty {
-                Text(T("Tu pourras en ajouter plus tard dans Réglages › Appareils.")).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                Text(T("You can add some later in Settings › Devices.")).foregroundStyle(.secondary).multilineTextAlignment(.center)
             }
             ForEach(m.peers, id: \.code) { p in
                 VStack(spacing: 8) {
@@ -1051,8 +1123,8 @@ struct EdgePicker: View {
             HStack(spacing: 8) {
                 spot("left", 78, 56)
                 VStack(spacing: 2) {
-                    Text(here.isEmpty ? T("Cet écran") : here).font(.callout.weight(.semibold)).lineLimit(1).truncationMode(.tail)
-                    Text(T("Ordinateur central")).font(.caption2).foregroundStyle(.secondary)
+                    Text(here.isEmpty ? T("This screen") : here).font(.callout.weight(.semibold)).lineLimit(1).truncationMode(.tail)
+                    Text(T("Main computer")).font(.caption2).foregroundStyle(.secondary)
                 }
                 .padding(.horizontal, 6)
                 .frame(width: 110, height: 68)
@@ -1068,14 +1140,14 @@ struct EdgePicker: View {
 // MARK: - Pages
 
 enum Page: String, CaseIterable, Identifiable {
-    case news = "Nouveautés"
-    case general = "Général"
-    case devices = "Appareils"
-    case passage = "Passage"
-    case snippets = "Raccourcis texte"
-    case sound = "Son"
-    case update = "Mise à jour"
-    case about = "À propos"
+    case news = "What's new"
+    case general = "General"
+    case devices = "Devices"
+    case passage = "Switching"
+    case snippets = "Text shortcuts"
+    case sound = "Sound"
+    case update = "Updates"
+    case about = "About"
 
     var id: Self { self }
 
@@ -1125,8 +1197,8 @@ struct ContentView: View {
         if m.installing {
             VStack(spacing: 18) {
                 ProgressView().controlSize(.large)
-                Text(T("Installation en cours, veuillez patienter…")).font(.title3.weight(.semibold))
-                Text(T("Traverse va redémarrer tout seul dans quelques secondes.")).foregroundStyle(.secondary)
+                Text(T("Installing, please wait…")).font(.title3.weight(.semibold))
+                Text(T("Traverse will restart by itself in a few seconds.")).foregroundStyle(.secondary)
             }
             .frame(minWidth: 700, idealWidth: 780, maxWidth: .infinity, minHeight: 460, idealHeight: 560, maxHeight: .infinity)
             .preferredColorScheme(m.theme == "dark" ? .dark : (m.theme == "light" ? .light : nil))
@@ -1152,7 +1224,6 @@ struct ContentView: View {
         .preferredColorScheme(m.theme == "dark" ? .dark : (m.theme == "light" ? .light : nil))
     }
 
-    @ViewBuilder
     func saveProfile() {
         let name = m.newProfile.trimmingCharacters(in: .whitespaces)
         guard !name.isEmpty else { return }
@@ -1167,8 +1238,8 @@ struct ContentView: View {
                 Section {
                     Label {
                         Text(o.newer
-                             ? T("{} a une ancienne version de Traverse ({}) : mets-la à jour en {} pour qu'ils fonctionnent ensemble.", o.name, o.version, Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
-                             : T("{} a une version plus récente de Traverse ({}) : mets à jour cet ordinateur pour qu'ils fonctionnent ensemble.", o.name, o.version))
+                             ? T("{} has an older version of Traverse ({}): update it to {} so they work together.", o.name, o.version, Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
+                             : T("{} has a newer version of Traverse ({}): update this computer so they work together.", o.name, o.version))
                     } icon: {
                         Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                     }
@@ -1176,8 +1247,8 @@ struct ContentView: View {
             }
             if !m.running {
                 Section {
-                    LabeledContent(T("Traverse n'est pas lancé")) {
-                        Button(T("Lancer")) {
+                    LabeledContent(T("Traverse isn't running")) {
+                        Button(T("Start")) {
                             NSWorkspace.shared.open(URL(fileURLWithPath: "/Applications/Traverse.app"))
                         }
                     }
@@ -1213,92 +1284,92 @@ struct ContentView: View {
                 Toggle(isOn: Binding(get: { m.enabled }, set: { on in
                     m.enabled = on
                     _ = control(on ? "enabled=1" : "enabled=0")
-                    m.show(on ? T("Traverse activé") : T("Traverse en pause"))
+                    m.show(on ? T("Traverse on") : T("Traverse paused"))
                 })) {
-                    Text(T("Traverse activé")).font(.headline)
+                    Text(T("Traverse on")).font(.headline)
                     Text(m.enabled
-                         ? T("Souris, clavier, presse-papier… Le basculer ici le bascule aussi sur l'autre ordinateur.")
-                         : T("En pause : on reste connecté mais plus rien ne passe d'un ordinateur à l'autre."))
+                         ? T("Mouse, keyboard, clipboard… Switching it here switches it on the other computer too.")
+                         : T("Paused: still connected, but nothing goes from one computer to the other."))
                 }
             }
             Section {
-                Picker(T("Apparence"), selection: Binding(get: { m.theme }, set: { m.theme = $0; m.save(T("Apparence enregistrée")) })) {
-                    Text(T("Système")).tag("system")
-                    Text(T("Clair")).tag("light")
-                    Text(T("Sombre")).tag("dark")
+                Picker(T("Appearance"), selection: Binding(get: { m.theme }, set: { m.theme = $0; m.save(T("Appearance saved")) })) {
+                    Text(T("System")).tag("system")
+                    Text(T("Light")).tag("light")
+                    Text(T("Dark")).tag("dark")
                 }
                 .pickerStyle(.segmented)
-                Picker(T("Langue"), selection: Binding(get: { m.lang.isEmpty ? "auto" : m.lang }, set: { l in
-                    m.lang = l
+                Picker(T("Language"), selection: Binding(get: { m.lang.isEmpty ? "auto" : m.lang }, set: { l in
                     Translator.shared.setLang(l)
+                    m.lang = l
                     _ = control("lang=\(l)")
                 })) {
-                    Text(T("Automatique (langue du système)")).tag("auto")
-                    ForEach(Translator.langs, id: \.0) { l in Text(l.1).tag(l.0) }
+                    Text(T("Automatic (system language)")).tag("auto")
+                    ForEach(Translator.shared.langs, id: \.0) { l in Text(l.1).tag(l.0) }
                 }
                 LabeledContent {
-                    Button(T("Relancer")) { m.wizardStep = 0; _ = control("setup-again") }
+                    Button(T("Restart")) { m.wizardStep = 0; _ = control("setup-again") }
                 } label: {
-                    Text(T("Configuration de départ"))
-                    Text(T("Refaire les étapes du premier lancement."))
+                    Text(T("Initial setup"))
+                    Text(T("Go through the first-launch steps again."))
                 }
                 Toggle(isOn: Binding(get: { m.autostart }, set: { m.setAutostart($0) })) {
-                    Text(T("Ouvrir à la connexion"))
-                    Text(T("Traverse démarre avec le Mac."))
+                    Text(T("Open at login"))
+                    Text(T("Traverse starts with the Mac."))
                 }
             }
             Section {
                 LabeledContent {
                     HStack(spacing: 8) {
-                        TextField("", text: $m.name, prompt: Text(T("Nom")))
+                        TextField("", text: $m.name, prompt: Text(T("Name")))
                             .frame(width: 220)
-                            .onSubmit { m.save(T("Nom enregistré")) }
-                        Button(T("Enregistrer")) { m.save(T("Nom enregistré")) }
+                            .onSubmit { m.save(T("Name saved")) }
+                        Button(T("Save")) { m.save(T("Name saved")) }
                     }
                 } label: {
-                    Text(T("Nom de cet appareil"))
-                    Text(T("Affiché sur l'autre ordinateur. Clique dans le champ pour le modifier."))
+                    Text(T("This device's name"))
+                    Text(T("Shown on the other computer. Click the field to change it."))
                 }
             }
             Section {
-                Toggle(isOn: Binding(get: { m.clipboard }, set: { m.clipboard = $0; m.save($0 ? T("Presse-papier partagé activé") : T("Presse-papier partagé désactivé")) })) {
-                    Text(T("Presse-papier partagé"))
-                    Text(T("Texte, images et fichiers copiés sur un ordinateur se collent sur l'autre."))
+                Toggle(isOn: Binding(get: { m.clipboard }, set: { m.clipboard = $0; m.save($0 ? T("Shared clipboard on") : T("Shared clipboard off")) })) {
+                    Text(T("Shared clipboard"))
+                    Text(T("Text, images and files copied on one computer can be pasted on the other."))
                 }
-                Toggle(isOn: Binding(get: { m.lockSync }, set: { m.lockSync = $0; m.save($0 ? T("Synchronisation activée") : T("Synchronisation désactivée")) })) {
-                    Text(T("Verrouillage et veille synchronisés"))
-                    Text(T("Verrouiller ou mettre en veille un ordinateur fait pareil sur l'autre."))
+                Toggle(isOn: Binding(get: { m.lockSync }, set: { m.lockSync = $0; m.save($0 ? T("Sync on") : T("Sync off")) })) {
+                    Text(T("Synced lock and sleep"))
+                    Text(T("Locking or sleeping one computer does the same on the other."))
                 }
                 .anchor("lock_sync", m)
-                Toggle(isOn: Binding(get: { m.dropFiles }, set: { m.dropFiles = $0; m.save(T("Réglage enregistré")) })) {
-                    Text(T("Glisser des fichiers"))
-                    Text(T("Un fichier glissé contre le bord arrive dans Téléchargements sur l'autre ordinateur."))
+                Toggle(isOn: Binding(get: { m.dropFiles }, set: { m.dropFiles = $0; m.save(T("Setting saved")) })) {
+                    Text(T("Drag files"))
+                    Text(T("A file dragged against the edge lands in Downloads on the other computer."))
                 }
-                Toggle(isOn: Binding(get: { m.dropLinks }, set: { m.dropLinks = $0; m.save(T("Réglage enregistré")) })) {
-                    Text(T("Glisser des liens"))
-                    Text(T("Un lien ou le cadenas de la barre d'adresse glissé contre le bord ouvre la page sur l'autre ordinateur."))
+                Toggle(isOn: Binding(get: { m.dropLinks }, set: { m.dropLinks = $0; m.save(T("Setting saved")) })) {
+                    Text(T("Drag links"))
+                    Text(T("A link, or the padlock in the address bar, dragged against the edge opens the page on the other computer."))
                 }
             } header: {
-                Text(T("Sur tous tes ordinateurs"))
+                Text(T("On all your computers"))
             } footer: {
-                Text(T("Changé ici, changé sur chaque ordinateur connecté.")).foregroundStyle(.secondary)
+                Text(T("Changed here, changed on every connected computer.")).foregroundStyle(.secondary)
             }
             Section {
-                Toggle(isOn: Binding(get: { m.neverSleep }, set: { m.neverSleep = $0; m.save(T("Réglage enregistré")) })) {
-                    Text(T("Ne jamais mettre en veille"))
-                    Text(T("Cet ordinateur ne se met plus en veille et l'écran ne s'éteint plus tout seul."))
+                Toggle(isOn: Binding(get: { m.neverSleep }, set: { m.neverSleep = $0; m.save(T("Setting saved")) })) {
+                    Text(T("Never sleep"))
+                    Text(T("This computer no longer goes to sleep and the screen no longer turns off on its own."))
                 }
-                Stepper(value: Binding(get: { m.pomoWork }, set: { m.pomoWork = $0; m.save(T("Réglage enregistré")) }), in: 5...180, step: 5) {
-                    Text(T("Pomodoro") + " · " + T("Concentration (minutes)") + " : \(m.pomoWork)").anchor("pomo", m)
-                    Text(T("Lance-le depuis le menu de l'icône. Le temps restant s'affiche en direct."))
+                Stepper(value: Binding(get: { m.pomoWork }, set: { m.pomoWork = $0; m.save(T("Setting saved")) }), in: 5...180, step: 5) {
+                    Text(T("Pomodoro") + " · " + T("Focus (minutes)") + " : \(m.pomoWork)").anchor("pomo", m)
+                    Text(T("Start it from the icon menu. The time left is shown live."))
                 }
-                Stepper(value: Binding(get: { m.pomoBreak }, set: { m.pomoBreak = $0; m.save(T("Réglage enregistré")) }), in: 1...60) {
-                    Text(T("Pause (minutes)") + " : \(m.pomoBreak)")
+                Stepper(value: Binding(get: { m.pomoBreak }, set: { m.pomoBreak = $0; m.save(T("Setting saved")) }), in: 1...60) {
+                    Text(T("Break (minutes)") + " : \(m.pomoBreak)")
                 }
                 LabeledContent {
                     HStack {
                         Picker("", selection: Binding(get: { m.pomoSound.isEmpty ? systemSounds().first?.path ?? "" : m.pomoSound }, set: {
-                            m.pomoSound = $0; m.save(T("Réglage enregistré")); NSSound(contentsOfFile: $0, byReference: true)?.play()
+                            m.pomoSound = $0; m.save(T("Setting saved")); NSSound(contentsOfFile: $0, byReference: true)?.play()
                         })) {
                             ForEach(systemSounds(), id: \.path) { Text($0.name).tag($0.path) }
                             if !m.pomoSound.isEmpty && !systemSounds().contains(where: { $0.path == m.pomoSound }) {
@@ -1307,99 +1378,99 @@ struct ContentView: View {
                         }
                         .labelsHidden()
                         .frame(width: 150)
-                        Button(T("Écouter")) {
+                        Button(T("Listen")) {
                             NSSound(contentsOfFile: m.pomoSound.isEmpty ? (systemSounds().first?.path ?? "") : m.pomoSound, byReference: true)?.play()
                         }
-                        Button(T("Fichier…")) {
+                        Button(T("File…")) {
                             let panel = NSOpenPanel()
                             panel.allowedContentTypes = [.audio]
-                            panel.title = T("Son de fin du Pomodoro")
+                            panel.title = T("Pomodoro end sound")
                             if panel.runModal() == .OK, let url = panel.url {
                                 m.pomoSound = url.path
-                                m.save(T("Réglage enregistré"))
+                                m.save(T("Setting saved"))
                             }
                         }
                     }
                 } label: {
-                    Text(T("Son de fin"))
+                    Text(T("End sound"))
                 }
-                Toggle(isOn: Binding(get: { m.themeSync }, set: { m.themeSync = $0; m.save(T("Réglage enregistré")) })) {
-                    Text(T("Thème clair/sombre synchronisé"))
-                    Text(T("Passe un ordinateur en sombre : les autres suivent."))
+                Toggle(isOn: Binding(get: { m.themeSync }, set: { m.themeSync = $0; m.save(T("Setting saved")) })) {
+                    Text(T("Synced light/dark theme"))
+                    Text(T("Switch one computer to dark mode: the others follow."))
                 }
-                Toggle(isOn: Binding(get: { m.gameMode }, set: { m.gameMode = $0; m.save(T("Réglage enregistré")) })) {
-                    Text(T("Mode jeu automatique"))
-                    Text(T("Jeu ou vidéo en plein écran : presse-papier partagé et bulles en pause."))
+                Toggle(isOn: Binding(get: { m.gameMode }, set: { m.gameMode = $0; m.save(T("Setting saved")) })) {
+                    Text(T("Automatic game mode"))
+                    Text(T("Fullscreen game or video: shared clipboard and pop-ups paused."))
                 }
                 .anchor("game_mode", m)
                 Toggle(isOn: Binding(get: { m.camShare }, set: { on in
                     m.camShare = on
-                    m.save(T("Réglage enregistré"))
+                    m.save(T("Setting saved"))
                 })) {
-                    Text(T("Partager ma caméra"))
-                    Text(T("Sur ton PC : menu de l'icône › Autres ordinateurs › Utiliser sa caméra. Allumée seulement quand le PC s'en sert (voyant vert)."))
+                    Text(T("Share my camera"))
+                    Text(T("On your PC: icon menu › Other computers › Use its camera. On only while the PC uses it (green light)."))
                 }
                 .anchor("cam_share", m)
                 LabeledContent {
                     HStack(spacing: 12) {
                         Button(T("QR code")) { _ = control("phone-app-qr") }
-                        Toggle("", isOn: Binding(get: { m.phoneApp }, set: { m.phoneApp = $0; m.save(T("Réglage enregistré")) }))
+                        Toggle("", isOn: Binding(get: { m.phoneApp }, set: { m.phoneApp = $0; m.save(T("Setting saved")) }))
                             .labelsHidden().toggleStyle(.switch)
                     }
                 } label: {
-                    Text(T("Appli du téléphone"))
-                    Text(T("Une page sur l'écran d'accueil du téléphone : envoie photos, fichiers et texte à cet ordinateur."))
+                    Text(T("Phone app"))
+                    Text(T("A page on the phone's home screen: send photos, files and text to this computer."))
                 }
                 .anchor("phone_app", m)
                 LabeledContent {
                     HStack(spacing: 12) {
-                        Button(T("Ouvrir")) {
+                        Button(T("Open")) {
                             let home = FileManager.default.homeDirectoryForCurrentUser
-                            let names = ["Traverse partagé", "Traverse Shared", "Traverse compartido", "Traverse geteilt", "Traverse compartilhado", "Traverse condiviso"]
+                            let names = Translator.shared.allTranslations(for: "Traverse Shared")
                             let dir = names.map { home.appendingPathComponent($0) }.first { FileManager.default.fileExists(atPath: $0.path) }
                             NSWorkspace.shared.open(dir ?? home)
                         }
-                        Toggle("", isOn: Binding(get: { m.sharedFolder }, set: { m.sharedFolder = $0; m.save(T("Réglage enregistré")) }))
+                        Toggle("", isOn: Binding(get: { m.sharedFolder }, set: { m.sharedFolder = $0; m.save(T("Setting saved")) }))
                             .labelsHidden().toggleStyle(.switch)
                     }
                 } label: {
-                    Text(T("Dossier partagé"))
-                    Text(T("Ce que tu ranges dans « Traverse partagé » (ton dossier personnel) est copié sur tes autres ordinateurs."))
+                    Text(T("Shared folder"))
+                    Text(T("What you put in \"Traverse Shared\" (your home folder) is copied to your other computers."))
                 }
                 .anchor("shared_folder", m)
                 if m.dropFiles {
-                    Toggle(isOn: Binding(get: { m.dropHere }, set: { m.dropHere = $0; m.save(T("Réglage enregistré")) })) {
-                        Text(T("Déposer là où je lâche"))
-                        Text(T("Dans la fenêtre de l'Explorateur ou du Finder, ou sur le bureau, sous la souris. Sinon : le dossier ci-dessous."))
+                    Toggle(isOn: Binding(get: { m.dropHere }, set: { m.dropHere = $0; m.save(T("Setting saved")) })) {
+                        Text(T("Drop where I release"))
+                        Text(T("Into the Explorer or Finder window, or onto the desktop, under the mouse. Otherwise: the folder below."))
                     }
                     .anchor("drop_here", m)
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(T("Dossier des fichiers reçus"))
+                        Text(T("Folder for received files"))
                         Text(m.dropDirShown).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                         HStack(spacing: 8) {
-                            Button(T("Téléchargements")) { m.dropDir = ""; m.save(T("Dossier enregistré")) }
-                            Button(T("Bureau")) {
+                            Button(T("Downloads")) { m.dropDir = ""; m.save(T("Folder saved")) }
+                            Button(T("Desktop")) {
                                 m.dropDir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Desktop").path
-                                m.save(T("Dossier enregistré"))
+                                m.save(T("Folder saved"))
                             }
-                            Button(T("Choisir…")) {
+                            Button(T("Choose…")) {
                                 let panel = NSOpenPanel()
                                 panel.canChooseDirectories = true
                                 panel.canChooseFiles = false
                                 panel.canCreateDirectories = true
-                                panel.message = T("Où ranger les fichiers reçus ?")
+                                panel.message = T("Where should received files go?")
                                 if panel.runModal() == .OK, let url = panel.url {
                                     m.dropDir = url.path
-                                    m.save(T("Dossier enregistré"))
+                                    m.save(T("Folder saved"))
                                 }
                             }
                         }
                     }
                 }
             } header: {
-                Text(T("Sur cet ordinateur seulement"))
+                Text(T("On this computer only"))
             } footer: {
-                Text(T("Chaque ordinateur garde son propre choix.")).foregroundStyle(.secondary)
+                Text(T("Each computer keeps its own choice.")).foregroundStyle(.secondary)
             }
         }
     }
@@ -1408,37 +1479,37 @@ struct ContentView: View {
         Group {
             Section {
                 if m.peers.isEmpty {
-                    Text(T("Aucun pour l'instant. Connecte un ordinateur de la liste ci-dessous (jusqu'à 4, un par côté de l'écran)."))
+                    Text(T("None yet. Connect a computer from the list below (up to 4, one per side of the screen)."))
                         .foregroundStyle(.secondary)
                 }
                 ForEach(m.peers, id: \.code) { p in
                     LabeledContent {
                         HStack(spacing: 10) {
                             Picker("", selection: Binding(get: { p.edge }, set: { m.setEdge(p.code, $0) })) {
-                                Text(T("Gauche")).tag("left")
-                                Text(T("Droite")).tag("right")
-                                Text(T("Haut")).tag("top")
-                                Text(T("Bas")).tag("bottom")
+                                Text(T("Left")).tag("left")
+                                Text(T("Right")).tag("right")
+                                Text(T("Top")).tag("top")
+                                Text(T("Bottom")).tag("bottom")
                             }
                             .pickerStyle(.segmented)
                             .labelsHidden()
                             .frame(width: 230)
                             if m.peerInfo[p.code]?.wake == true {
-                                Button(T("Réveiller")) { _ = control("wake=\(p.code)"); m.show(T("Signal de réveil envoyé")) }
+                                Button(T("Wake up")) { _ = control("wake=\(p.code)"); m.show(T("Wake-up signal sent")) }
                             }
-                            Button(T("Oublier")) { m.forget(p.code) }
+                            Button(T("Forget")) { m.forget(p.code) }
                         }
                     } label: {
                         Label {
                             Text(p.name)
-                            Text(!p.online ? T("Hors ligne") : ((m.peerInfo[p.code]?.battery ?? "").isEmpty ? T("Connecté. Choisis de quel côté de l'écran il se trouve.") : T("Connecté") + " · " + (m.peerInfo[p.code]?.battery ?? "")))
+                            Text(!p.online ? T("Offline") : ((m.peerInfo[p.code]?.battery ?? "").isEmpty ? T("Connected. Choose which side of the screen it's on.") : T("Connected") + " · " + (m.peerInfo[p.code]?.battery ?? "")))
                         } icon: {
                             Image(systemName: "circle.fill").foregroundStyle(p.online ? Color.green : Color.secondary).font(.system(size: 8))
                         }
                     }
                 }
             } header: {
-                Text(T("Mes ordinateurs"))
+                Text(T("My computers"))
             }
             Section {
                 let others = m.devices.filter { !$0.paired }
@@ -1446,30 +1517,30 @@ struct ContentView: View {
                     LabeledContent {
                         ProgressView().controlSize(.small)
                     } label: {
-                        Text(T("Recherche…"))
-                        Text(T("Lance Traverse sur l'autre ordinateur (même Wi-Fi ou même box)."))
+                        Text(T("Searching…"))
+                        Text(T("Start Traverse on the other computer (same Wi-Fi or router)."))
                     }
                 }
                 ForEach(others, id: \.id) { d in
                     LabeledContent {
-                        Button(T("Connecter")) { _ = control("pair-request=\(d.id)") }
+                        Button(T("Connect")) { _ = control("pair-request=\(d.id)") }
                             .buttonStyle(.borderedProminent)
                     } label: {
                         Label {
                             Text(d.name)
-                            Text(T("{}. Clique sur Connecter, puis accepte sur cet ordinateur.", d.os))
+                            Text(T("{}. Click Connect, then accept on that computer.", d.os))
                         } icon: {
                             Image(systemName: d.os == "Mac" ? "laptopcomputer" : "pc")
                         }
                     }
                 }
             } header: {
-                Text(T("Sur ce réseau"))
+                Text(T("On this network"))
             } footer: {
                 if !m.pairMsg.isEmpty { Text(m.pairMsg) }
             }
             Section {
-                LabeledContent(T("État")) {
+                LabeledContent(T("Status")) {
                     HStack(spacing: 6) {
                         Circle().fill(m.connected ? Color.green : Color.secondary).frame(width: 8, height: 8)
                         Text(m.statusText).foregroundStyle(.secondary)
@@ -1482,21 +1553,21 @@ struct ContentView: View {
                         Text(Model.display(m.code))
                             .font(.system(.title3, design: .monospaced).weight(.medium))
                             .textSelection(.enabled)
-                        Button(T("Copier")) {
+                        Button(T("Copy")) {
                             NSPasteboard.general.clearContents()
                             NSPasteboard.general.setString(Model.display(m.code), forType: .string)
-                            m.show(T("Code copié"))
+                            m.show(T("Code copied"))
                         }
                     }
                 } label: {
-                    Text(T("Code de cet appareil"))
-                    Text(T("À taper sur l'autre ordinateur."))
+                    Text(T("This device's code"))
+                    Text(T("To type on the other computer."))
                 }
                 LabeledContent {
-                    Button(T("Générer")) { m.regenerate() }
+                    Button(T("Generate")) { m.regenerate() }
                 } label: {
-                    Text(T("Nouveau code"))
-                    Text(T("Les appareils déjà appairés devront retaper le code."))
+                    Text(T("New code"))
+                    Text(T("Devices already paired will need to type the code again."))
                 }
             }
             Section {
@@ -1506,13 +1577,13 @@ struct ContentView: View {
                             .font(.system(.body, design: .monospaced))
                             .frame(width: 130)
                             .onSubmit { m.pair() }
-                        Button(T("Ajouter")) { m.pair() }
+                        Button(T("Add")) { m.pair() }
                             .buttonStyle(.borderedProminent)
                     }
                 } label: {
-                    Text(T("Code d'un autre ordinateur"))
+                    Text(T("Another computer's code"))
                     if m.pairMessage.isEmpty {
-                        Text(T("Autre méthode : tape le code affiché dans ses réglages, onglet Appareils."))
+                        Text(T("Other way: type the code shown in its settings, Devices tab."))
                     } else {
                         Text(m.pairMessage).foregroundStyle(m.pairError ? Color.red : Color.secondary)
                     }
@@ -1525,11 +1596,11 @@ struct ContentView: View {
                             .font(.system(.body, design: .monospaced))
                             .frame(width: 150)
                             .onSubmit { m.savePeerIP() }
-                        Button(T("Enregistrer")) { m.savePeerIP() }
+                        Button(T("Save")) { m.savePeerIP() }
                     }
                 } label: {
-                    Text(T("Adresse IP de l'autre appareil"))
-                    Text(m.localIP.isEmpty ? T("Facultatif, si les ordinateurs ne se trouvent pas tout seuls.") : T("Facultatif, si les ordinateurs ne se trouvent pas tout seuls. Cet ordinateur : {}", m.localIP))
+                    Text(T("Other device's IP address"))
+                    Text(m.localIP.isEmpty ? T("Optional, if the computers don't find each other.") : T("Optional, if the computers don't find each other. This computer: {}", m.localIP))
                 }
             }
         }
@@ -1538,7 +1609,7 @@ struct ContentView: View {
     var newsPage: some View {
         Group {
             Section {
-                Text(T("Traverse {} : voici ce qui a changé.", Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""))
+                Text(T("Traverse {}: here's what changed.", Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""))
                     .foregroundStyle(.secondary)
             }
             Section {
@@ -1546,7 +1617,7 @@ struct ContentView: View {
                     LabeledContent {
                         let parts = n.page.split(separator: "#", maxSplits: 1).map(String.init)
                         if let target = Page.allCases.first(where: { pageKey($0) == (parts.first ?? "") }) {
-                            Button(T("Régler")) { m.goTo(target, parts.count > 1 ? parts[1] : nil) }
+                            Button(T("Set up")) { m.goTo(target, parts.count > 1 ? parts[1] : nil) }
                         }
                     } label: {
                         Text(n.title)
@@ -1555,7 +1626,7 @@ struct ContentView: View {
                 }
             }
             Section {
-                Button(T("J'ai compris")) { m.dismissNews() }.buttonStyle(.borderedProminent)
+                Button(T("Got it")) { m.dismissNews() }.buttonStyle(.borderedProminent)
             }
         }
     }
@@ -1576,32 +1647,32 @@ struct ContentView: View {
     var snippets: some View {
         Group {
             Section {
-                Toggle(isOn: Binding(get: { m.snippetsOn }, set: { m.snippetsOn = $0; m.save(T("Réglage enregistré")) })) {
-                    Text(T("Raccourcis texte"))
-                    Text(T("Tape ;mail puis espace : remplacé par ton adresse, dans toutes les applis. Identiques sur tous tes ordinateurs."))
+                Toggle(isOn: Binding(get: { m.snippetsOn }, set: { m.snippetsOn = $0; m.save(T("Setting saved")) })) {
+                    Text(T("Text shortcuts"))
+                    Text(T("Type ;mail then space: replaced by your address, in every app. The same on all your computers."))
                 }
                 LabeledContent {
                     TextField("", text: Binding(get: { m.snippetPrefix }, set: { m.snippetPrefix = $0 }))
                         .frame(width: 60)
                         .font(.body.monospaced())
-                        .onSubmit { m.save(T("Réglage enregistré")) }
+                        .onSubmit { m.save(T("Setting saved")) }
                 } label: {
-                    Text(T("Préfixe"))
-                    Text(T("Ce qu'on tape avant le mot-clé."))
+                    Text(T("Prefix"))
+                    Text(T("What you type before the keyword."))
                 }
-                Picker(T("Remplacer"), selection: Binding(get: { m.snippetTrigger }, set: { m.snippetTrigger = $0; m.save(T("Réglage enregistré")) })) {
-                    Text(T("Remplacer après un espace")).tag("space")
-                    Text(T("Remplacer tout de suite")).tag("instant")
+                Picker(T("Replace"), selection: Binding(get: { m.snippetTrigger }, set: { m.snippetTrigger = $0; m.save(T("Setting saved")) })) {
+                    Text(T("Replace after a space")).tag("space")
+                    Text(T("Replace right away")).tag("instant")
                 }
             }
             Section {
                 ForEach(Array(m.snips.enumerated()), id: \.element.id) { i, s in
                     HStack {
-                        TextField(T("mot-clé"), text: Binding(get: { i < m.snips.count ? m.snips[i].key : "" }, set: { if i < m.snips.count { m.snips[i].key = $0 } }))
+                        TextField(T("keyword"), text: Binding(get: { i < m.snips.count ? m.snips[i].key : "" }, set: { if i < m.snips.count { m.snips[i].key = $0 } }))
                             .font(.body.monospaced())
                             .frame(width: 110)
                             .onSubmit { m.saveSnips() }
-                        TextField(T("texte (vide = désactivé)"), text: Binding(get: { i < m.snips.count ? m.snips[i].text : "" }, set: { if i < m.snips.count { m.snips[i].text = $0 } }))
+                        TextField(T("text (empty = off)"), text: Binding(get: { i < m.snips.count ? m.snips[i].text : "" }, set: { if i < m.snips.count { m.snips[i].text = $0 } }))
                             .onSubmit { m.saveSnips() }
                         Button {
                             m.snips.removeAll { $0.id == s.id }
@@ -1611,12 +1682,12 @@ struct ContentView: View {
                     }
                 }
                 HStack {
-                    Button(T("Ajouter")) { m.snips.append(Snip(key: "", text: "")) }
+                    Button(T("Add")) { m.snips.append(Snip(key: "", text: "")) }
                     Spacer()
-                    Button(T("Enregistrer")) { m.saveSnips() }.buttonStyle(.borderedProminent)
+                    Button(T("Save")) { m.saveSnips() }.buttonStyle(.borderedProminent)
                 }
             } footer: {
-                Text(T("{date} et {time} sont remplacés par la date et l'heure.")).foregroundStyle(.secondary)
+                Text(T("{date} and {time} are replaced by the date and time.")).foregroundStyle(.secondary)
             }
         }
     }
@@ -1624,62 +1695,62 @@ struct ContentView: View {
     var sound: some View {
         Group {
             Section {
-                Picker(selection: Binding(get: { m.soundIn }, set: { m.soundIn = $0; m.save(T("Réglage enregistré")) })) {
-                    Text(T("Celui de l'ordinateur que je pilote")).tag("follow")
-                    Text(T("Tous en même temps")).tag("always")
-                    Text(T("Seulement le son d'ici")).tag("never")
+                Picker(selection: Binding(get: { m.soundIn }, set: { m.soundIn = $0; m.save(T("Setting saved")) })) {
+                    Text(T("The computer I'm controlling")).tag("follow")
+                    Text(T("All at the same time")).tag("always")
+                    Text(T("Only this computer's sound")).tag("never")
                 } label: {
-                    Text(T("Son des autres ordinateurs"))
-                    Text(T("Ce que tu entends dans le casque ou les haut-parleurs de cet ordinateur."))
+                    Text(T("Sound from other computers"))
+                    Text(T("What you hear in this computer's headset or speakers."))
                 }
                 .pickerStyle(.inline)
             }
             Section {
-                Picker(selection: Binding(get: { m.soundOutDev }, set: { m.soundOutDev = $0; m.save(T("Réglage enregistré")) })) {
-                    Text(T("Celui du système")).tag("")
+                Picker(selection: Binding(get: { m.soundOutDev }, set: { m.soundOutDev = $0; m.save(T("Setting saved")) })) {
+                    Text(T("System default")).tag("")
                     ForEach(m.outDevs, id: \.self) { Text($0).tag($0) }
                 } label: {
-                    Text(T("Sortie du son des autres"))
-                    Text(T("Casque ou haut-parleurs où arrive le son des autres ordinateurs."))
+                    Text(T("Output for other computers' sound"))
+                    Text(T("Headset or speakers where the other computers' sound plays."))
                 }
                 .anchor("sound_out", m)
-                Picker(selection: Binding(get: { m.micDev }, set: { m.micDev = $0; m.save(T("Réglage enregistré")) })) {
-                    Text(T("Celui du système")).tag("")
+                Picker(selection: Binding(get: { m.micDev }, set: { m.micDev = $0; m.save(T("Setting saved")) })) {
+                    Text(T("System default")).tag("")
                     ForEach(m.inDevs, id: \.self) { Text($0).tag($0) }
                 } label: {
-                    Text(T("Micro"))
-                    Text(T("Celui qui part vers l'ordinateur que tu pilotes."))
+                    Text(T("Microphone"))
+                    Text(T("The one sent to the computer you're controlling."))
                 }
-                Toggle(isOn: Binding(get: { m.soundMute }, set: { m.soundMute = $0; m.save(T("Réglage enregistré")) })) {
-                    Text(T("Couper le son d'ici quand il part ailleurs"))
-                    Text(T("Quand le son de cet ordinateur part dans le casque d'un autre, on ne l'entend plus ici."))
+                Toggle(isOn: Binding(get: { m.soundMute }, set: { m.soundMute = $0; m.save(T("Setting saved")) })) {
+                    Text(T("Mute here when the sound goes elsewhere"))
+                    Text(T("When this computer's sound goes to another one's headset, it's no longer heard here."))
                 }
             }
             Section {
-                Toggle(isOn: Binding(get: { m.soundShare }, set: { m.soundShare = $0; m.save(T("Réglage enregistré")) })) {
-                    Text(T("Partager le son de cet ordinateur"))
-                    Text(T("Les autres l'entendent quand ils le pilotent (ou tout le temps, selon leur choix)."))
+                Toggle(isOn: Binding(get: { m.soundShare }, set: { m.soundShare = $0; m.save(T("Setting saved")) })) {
+                    Text(T("Share this computer's sound"))
+                    Text(T("Others hear it when they control it (or all the time, as they choose)."))
                 }
-                Toggle(isOn: Binding(get: { m.micShare }, set: { m.micShare = $0; m.save(T("Réglage enregistré")) })) {
-                    Text(T("Mon micro sert sur l'ordinateur piloté"))
-                    Text(T("L'autre ordinateur a besoin d'un micro virtuel : « Traverse Micro » sur Mac (Réglages › Son), VB-Cable sur Windows."))
+                Toggle(isOn: Binding(get: { m.micShare }, set: { m.micShare = $0; m.save(T("Setting saved")) })) {
+                    Text(T("My microphone works on the controlled computer"))
+                    Text(T("The other computer needs a virtual microphone: \"Traverse Micro\" on Mac (Settings › Sound), VB-Cable on Windows."))
                 }
             }
             Section {
                 LabeledContent {
                     if m.micInstalled {
-                        Label(T("Installé"), systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                        Label(T("Installed"), systemImage: "checkmark.circle.fill").foregroundStyle(.green)
                     } else {
-                        Button(T("Installer…")) { _ = control("install-mic") }
+                        Button(T("Install…")) { _ = control("install-mic") }
                     }
                 } label: {
-                    Text(T("Micro virtuel « Traverse Micro »"))
-                    Text(T("Le micro de l'ordinateur qui te pilote arrive ici : choisis « Traverse Micro » comme micro dans Discord, Zoom, FaceTime…"))
+                    Text(T("\"Traverse Micro\" virtual microphone"))
+                    Text(T("The microphone of the computer controlling this one arrives here: pick \"Traverse Micro\" as the microphone in Discord, Zoom, FaceTime…"))
                 }
             }
             Section {
-                Text(m.audioText.isEmpty ? T("Aucun son ne passe en ce moment.") : m.audioText).foregroundStyle(.secondary)
-                Text(T("Environ 50 ms de décalage : parfait pour la musique, les vidéos et les appels.")).font(.caption).foregroundStyle(.secondary)
+                Text(m.audioText.isEmpty ? T("No sound is being shared right now.") : m.audioText).foregroundStyle(.secondary)
+                Text(T("About 50 ms of delay: perfect for music, videos and calls.")).font(.caption).foregroundStyle(.secondary)
             }
         }
     }
@@ -1689,25 +1760,25 @@ struct ContentView: View {
             Section {
                 if m.peers.isEmpty {
                     LabeledContent {
-                        Button(T("Ouvrir")) { m.page = .devices }
+                        Button(T("Open")) { m.page = .devices }
                     } label: {
-                        Text(T("Côté de chaque ordinateur"))
-                        Text(T("Connecte d'abord un ordinateur dans Appareils."))
+                        Text(T("Side of each computer"))
+                        Text(T("Connect a computer in Devices first."))
                     }
                 }
                 ForEach(m.peers, id: \.code) { p in
                     Picker(selection: Binding(get: { p.edge }, set: { m.setEdge(p.code, $0) })) {
-                        Text(T("Gauche")).tag("left")
-                        Text(T("Droite")).tag("right")
-                        Text(T("Haut")).tag("top")
-                        Text(T("Bas")).tag("bottom")
+                        Text(T("Left")).tag("left")
+                        Text(T("Right")).tag("right")
+                        Text(T("Top")).tag("top")
+                        Text(T("Bottom")).tag("bottom")
                     } label: {
                         Text(p.name)
-                        Text(T("Côté de chaque ordinateur"))
+                        Text(T("Side of each computer"))
                     }
                     .pickerStyle(.segmented)
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(T("Alignement : tire les poignées pour choisir la partie du bord qui mène à cet ordinateur."))
+                        Text(T("Alignment: drag the handles to choose which part of the edge leads to this computer."))
                             .font(.caption).foregroundStyle(.secondary)
                             .anchor("span", m)
                         SpanEditor(edge: p.edge, span: m.span(p.code),
@@ -1719,7 +1790,7 @@ struct ContentView: View {
                 LabeledContent {
                     HStack(spacing: 10) {
                         Slider(value: $m.hold, in: 0.2...10, step: 0.1, onEditingChanged: { editing in
-                            if !editing { m.save(T("Durée enregistrée")) }
+                            if !editing { m.save(T("Duration saved")) }
                         })
                         .frame(width: 200)
                         Text(String(format: "%.1f s", m.hold).replacingOccurrences(of: ".", with: ","))
@@ -1727,22 +1798,22 @@ struct ContentView: View {
                             .frame(width: 48, alignment: .trailing)
                     }
                 } label: {
-                    Text(T("Temps de poussée"))
-                    Text(T("Durée à forcer contre le bord avant de passer (0,2 à 10 s)."))
+                    Text(T("Push time"))
+                    Text(T("How long to push against the edge before switching (0.2 to 10 s)."))
                 }
             }
             Section {
                 LabeledContent {
                     if m.screenAllowed {
-                        Text(T("Activé")).foregroundStyle(.secondary)
+                        Text(T("On")).foregroundStyle(.secondary)
                     } else {
-                        Button(T("Autoriser")) { _ = control("screen-permission") }
+                        Button(T("Allow")) { _ = control("screen-permission") }
                     }
                 } label: {
-                    Text(T("Effet de déformation"))
+                    Text(T("Distortion effect"))
                     Text(m.screenAllowed
-                         ? T("L'écran se déforme au passage d'un ordinateur à l'autre.")
-                         : T("Nécessite l'autorisation « Enregistrement de l'écran » pour Traverse. Sinon, une simple lueur s'affiche."))
+                         ? T("The screen bends when switching from one computer to the other.")
+                         : T("Needs the “Screen Recording” permission for Traverse. Otherwise, a simple glow is shown."))
                 }
             }
             Section {
@@ -1750,55 +1821,55 @@ struct ContentView: View {
                     HStack(spacing: 8) {
                         Text(m.recording && !m.recordingSwitch ? "…" : m.panicName)
                         if !m.recording && (m.panicMods != 3 || m.panicKey != 0x29) {
-                            Button(T("Par défaut")) { m.resetPanic() }
+                            Button(T("Default")) { m.resetPanic() }
                         }
-                        Button(m.recording && !m.recordingSwitch ? T("Annuler") : T("Modifier")) {
+                        Button(m.recording && !m.recordingSwitch ? T("Cancel") : T("Change")) {
                             if m.recording { m.stopRecording() } else { m.startRecording() }
                         }
                     }
                 } label: {
-                    Text(T("Touche panique"))
+                    Text(T("Panic key"))
                     if !m.panicError.isEmpty {
                         Text(m.panicError).foregroundStyle(Color.red)
                     } else if m.recording {
-                        Text(T("Appuie sur la nouvelle combinaison… (Échap seul pour annuler)")).foregroundStyle(Color.accentColor)
+                        Text(T("Press the new combination… (Esc alone to cancel)")).foregroundStyle(Color.accentColor)
                     } else {
-                        Text(T("Depuis n'importe quel clavier : chaque ordinateur reprend sa souris."))
+                        Text(T("From any keyboard: every computer gets its own mouse back."))
                     }
                 }
                 LabeledContent {
                     HStack(spacing: 8) {
-                        Toggle("", isOn: Binding(get: { m.switchOn }, set: { m.switchOn = $0; m.save(T("Réglage enregistré")) })).labelsHidden()
+                        Toggle("", isOn: Binding(get: { m.switchOn }, set: { m.switchOn = $0; m.save(T("Setting saved")) })).labelsHidden()
                         Text(m.recordingSwitch ? "…" : m.switchName)
-                        Button(m.recordingSwitch ? T("Annuler") : T("Modifier")) {
+                        Button(m.recordingSwitch ? T("Cancel") : T("Change")) {
                             if m.recording { m.stopRecording() } else { m.startRecordingSwitch() }
                         }
                     }
                 } label: {
-                    Text(T("Raccourci pour changer d'ordinateur"))
-                    Text(m.recordingSwitch ? T("Appuie sur la nouvelle combinaison… (Échap seul pour annuler)") : T("Une fois : tu passes sur l'autre ordinateur. Encore : tu reviens."))
+                    Text(T("Shortcut to switch computer"))
+                    Text(m.recordingSwitch ? T("Press the new combination… (Esc alone to cancel)") : T("Once: you go to the other computer. Again: you come back."))
                 }
                 .anchor("switch", m)
-                Toggle(isOn: Binding(get: { m.locateMouse }, set: { m.locateMouse = $0; m.save(T("Réglage enregistré")) })) {
-                    Text(T("Où est ma souris ?"))
-                    Text(T("Secoue la souris : un cercle montre où elle est."))
+                Toggle(isOn: Binding(get: { m.locateMouse }, set: { m.locateMouse = $0; m.save(T("Setting saved")) })) {
+                    Text(T("Where's my mouse?"))
+                    Text(T("Shake the mouse: a circle shows where it is."))
                 }
                 .anchor("locate_mouse", m)
                 LabeledContent {
                     EmptyView()
                 } label: {
-                    Text(T("Jeux"))
-                    Text(T("Désactivé quand une appli cache la souris."))
+                    Text(T("Games"))
+                    Text(T("Disabled when an app hides the mouse."))
                 }
             }
             Section {
-                Toggle(isOn: Binding(get: { m.shortcuts }, set: { m.shortcuts = $0; m.save(T("Réglage enregistré")) })) {
-                    Text(T("Raccourcis traduits"))
-                    Text(T("Avec le clavier d'un PC sur un Mac (ou l'inverse), les raccourcis font la même chose."))
+                Toggle(isOn: Binding(get: { m.shortcuts }, set: { m.shortcuts = $0; m.save(T("Setting saved")) })) {
+                    Text(T("Translated shortcuts"))
+                    Text(T("Using a PC keyboard on a Mac (or the other way round), shortcuts do the same thing."))
                 }
                 .anchor("shortcuts", m)
                 if m.shortcuts {
-                    DisclosureGroup(T("Raccourcis convertis")) {
+                    DisclosureGroup(T("Converted shortcuts")) {
                         ForEach(shortcutList, id: \.0) { s in
                             LabeledContent(T(s.0)) { Text("→  " + T(s.1)).foregroundStyle(.secondary) }
                         }
@@ -1806,20 +1877,20 @@ struct ContentView: View {
                 }
             }
             Section {
-                Toggle(isOn: Binding(get: { m.blockFullscreen }, set: { m.blockFullscreen = $0; m.save(T("Réglage enregistré")) })) {
-                    Text(T("Pas de passage en plein écran"))
-                    Text(T("Jeux (Roblox, Valorant…) et vidéos en plein écran : la souris ne change jamais d'ordinateur."))
+                Toggle(isOn: Binding(get: { m.blockFullscreen }, set: { m.blockFullscreen = $0; m.save(T("Setting saved")) })) {
+                    Text(T("No switching in fullscreen"))
+                    Text(T("Fullscreen games (Roblox, Valorant…) and videos: the mouse never switches computers."))
                 }
                 LabeledContent {
                     HStack(spacing: 8) {
                         TextField("", text: $m.exclude, prompt: Text("valorant, photoshop"))
                             .frame(width: 220)
-                            .onSubmit { m.save(T("Applis exclues enregistrées")) }
-                        Button(T("Enregistrer")) { m.save(T("Applis exclues enregistrées")) }
+                            .onSubmit { m.save(T("Excluded apps saved")) }
+                        Button(T("Save")) { m.save(T("Excluded apps saved")) }
                     }
                 } label: {
-                    Text(T("Applis exclues"))
-                    Text(T("Jamais de passage quand l'une d'elles est au premier plan. Noms séparés par des virgules."))
+                    Text(T("Excluded apps"))
+                    Text(T("Never switch while one of them is in front. Names separated by commas."))
                 }
             }
         }
@@ -1827,28 +1898,28 @@ struct ContentView: View {
 
     var update: some View {
         Section {
-            LabeledContent(T("Version installée"), value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
+            LabeledContent(T("Installed version"), value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
             LabeledContent {
-                Button(T("Rechercher")) { _ = control("update") }
+                Button(T("Check now")) { _ = control("update") }
             } label: {
-                Text(T("Mises à jour automatiques"))
-                Text(m.updateText.isEmpty ? T("Vérifiées toutes les heures.") : m.updateText)
+                Text(T("Automatic updates"))
+                Text(m.updateText.isEmpty ? T("Checked every hour.") : m.updateText)
             }
             if !m.avail.isEmpty {
                 LabeledContent {
-                    Button(T("Installer")) {
+                    Button(T("Install")) {
                         m.installingSince = Date()
                         _ = control("install-update")
                     }
                     .buttonStyle(.borderedProminent)
                 } label: {
-                    Text(T("Voulez-vous installer la mise à jour {} ?", m.avail))
-                    Text(T("Traverse redémarre tout seul, ça prend quelques secondes."))
+                    Text(T("Do you want to install update {}?", m.avail))
+                    Text(T("Traverse restarts by itself, it only takes a few seconds."))
                 }
             }
-            Toggle(isOn: Binding(get: { m.beta }, set: { m.beta = $0; m.save(T("Réglage enregistré")) })) {
-                Text(T("Versions expérimentales"))
-                Text(T("Reçois les nouveautés avant tout le monde. Elles peuvent avoir des bugs."))
+            Toggle(isOn: Binding(get: { m.beta }, set: { m.beta = $0; m.save(T("Setting saved")) })) {
+                Text(T("Experimental versions"))
+                Text(T("Get new features before everyone else. They may have bugs."))
             }
         }
     }
@@ -1858,20 +1929,20 @@ struct ContentView: View {
         Section {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Traverse").font(.title3.weight(.semibold))
-                Text(T("Une souris et un clavier pour plusieurs ordinateurs. Pousse la souris contre le bord choisi : elle passe sur l'autre écran."))
+                Text(T("One mouse and keyboard for several computers. Push the mouse against the chosen edge: it moves to the other screen."))
                     .foregroundStyle(.secondary)
             }
             .padding(.vertical, 4)
         }
         if !m.statsText.isEmpty {
             Section {
-                LabeledContent(T("Statistiques")) { EmptyView() }
+                LabeledContent(T("Statistics")) { EmptyView() }
                 Text(m.statsText).foregroundStyle(.secondary)
             }
         }
         if !m.usageText.isEmpty {
             Section {
-                LabeledContent(T("Temps passé sur chaque ordinateur")) { EmptyView() }
+                LabeledContent(T("Time spent on each computer")) { EmptyView() }
                     .anchor("usage", m)
                 Text(m.usageText).foregroundStyle(.secondary)
             }
@@ -1879,53 +1950,53 @@ struct ContentView: View {
         Section {
             LabeledContent {
                 HStack {
-                    TextField(T("Nom du profil"), text: Binding(get: { m.newProfile }, set: { m.newProfile = $0 }))
+                    TextField(T("Profile name"), text: Binding(get: { m.newProfile }, set: { m.newProfile = $0 }))
                         .frame(width: 150)
                         .onSubmit { saveProfile() }
-                    Button(T("Enregistrer")) { saveProfile() }
+                    Button(T("Save")) { saveProfile() }
                         .disabled(m.newProfile.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             } label: {
-                Text(T("Profils"))
-                Text(T("Enregistre tes réglages actuels sous un nom, puis reviens-y d'un clic."))
+                Text(T("Profiles"))
+                Text(T("Save your current settings under a name, then come back to them in one click."))
             }
             .anchor("profiles", m)
             ForEach(m.profiles, id: \.self) { name in
                 LabeledContent {
                     HStack {
-                        Button(T("Supprimer")) { m.profileCommand("profile-delete=\(name)") }
-                        Button(T("Appliquer")) { m.profileCommand("profile-apply=\(name)") }
+                        Button(T("Delete")) { m.profileCommand("profile-delete=\(name)") }
+                        Button(T("Apply")) { m.profileCommand("profile-apply=\(name)") }
                     }
                 } label: {
                     Text(name)
-                    if name == m.currentProfile { Text(T("Appliqué en dernier")) }
+                    if name == m.currentProfile { Text(T("Last applied")) }
                 }
             }
         }
         Section {
             LabeledContent {
                 HStack {
-                    Button(T("Importer…")) { _ = control("import-settings") }
-                    Button(T("Exporter")) { _ = control("export-settings") }
+                    Button(T("Import…")) { _ = control("import-settings") }
+                    Button(T("Export")) { _ = control("export-settings") }
                 }
             } label: {
-                Text(T("Réglages"))
-                Text(T("Garde une copie de tes réglages, ou reprends ceux d'un autre ordinateur."))
+                Text(T("Settings"))
+                Text(T("Keep a copy of your settings, or reuse another computer's."))
             }
         }
         Section {
             LabeledContent {
-                Button(T("Désinstaller…")) {
+                Button(T("Uninstall…")) {
                     let a = NSAlert()
-                    a.messageText = T("Désinstaller Traverse de cet ordinateur ?")
-                    a.informativeText = T("Retire l'appli de cet ordinateur. Tes réglages sont gardés.")
-                    a.addButton(withTitle: T("Désinstaller…"))
-                    a.addButton(withTitle: T("Annuler"))
+                    a.messageText = T("Uninstall Traverse from this computer?")
+                    a.informativeText = T("Removes the app from this computer. Your settings are kept.")
+                    a.addButton(withTitle: T("Uninstall…"))
+                    a.addButton(withTitle: T("Cancel"))
                     if a.runModal() == .alertFirstButtonReturn { _ = control("uninstall") }
                 }
             } label: {
-                Text(T("Désinstaller Traverse"))
-                Text(T("Retire l'appli de cet ordinateur. Tes réglages sont gardés."))
+                Text(T("Uninstall Traverse"))
+                Text(T("Removes the app from this computer. Your settings are kept."))
             }
         }
         }
@@ -2048,14 +2119,14 @@ struct ViewerView: View {
             if let img = model.image {
                 Image(nsImage: img).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
             } else {
-                Text(T("Connexion à l'écran…")).foregroundStyle(.secondary)
+                Text(T("Connecting to the screen…")).foregroundStyle(.secondary)
             }
         }
         .frame(minWidth: 360, idealWidth: 720, maxWidth: .infinity, minHeight: 220, idealHeight: 450, maxHeight: .infinity)
         .ignoresSafeArea()
         // Les boutons de la fenêtre n'apparaissent que sous la souris.
         .onHover { on in showButtons(on || model.image == nil, NSApp.windows.first { $0.styleMask.contains(.titled) }) }
-        .navigationTitle(T("Écran de {}", name))
+        .navigationTitle(T("{}'s screen", name))
     }
 }
 
@@ -2088,17 +2159,17 @@ struct QRView: View {
 
     var body: some View {
         VStack(spacing: 14) {
-            Text(T("Scanne avec l'appareil photo du téléphone")).font(.title3.weight(.semibold))
+            Text(T("Scan with your phone's camera")).font(.title3.weight(.semibold))
             TimelineView(.periodic(from: .now, by: 1)) { ctx in
                 let left = qrApp ? 1 : max(0, 600 - Int(ctx.date.timeIntervalSince(qrOpened)))
                 VStack(spacing: 14) {
                     if qrApp {
-                        Text(T("Ouvre la page, puis Partager › Sur l'écran d'accueil. Même Wi-Fi que cet ordinateur.")).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                        Text(T("Open the page, then Share › Add to Home Screen. Same Wi-Fi as this computer.")).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     } else if left > 0 {
-                        Text(T("Même Wi-Fi que cet ordinateur. Encore {}.", String(format: "%d:%02d", left / 60, left % 60)))
+                        Text(T("Same Wi-Fi as this computer. {} left.", String(format: "%d:%02d", left / 60, left % 60)))
                             .foregroundStyle(.secondary).monospacedDigit()
                     } else {
-                        Text(T("Expiré : renvoie depuis le menu de l'icône.")).foregroundStyle(.orange)
+                        Text(T("Expired: send again from the icon menu.")).foregroundStyle(.orange)
                     }
                     if let img = qrImage(url) {
                         Image(nsImage: img)
@@ -2112,11 +2183,11 @@ struct QRView: View {
                 }
             }
             Text(url).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
-            Button(T("Fermer")) { NSApp.terminate(nil) }.keyboardShortcut(.defaultAction)
+            Button(T("Close")) { NSApp.terminate(nil) }.keyboardShortcut(.defaultAction)
         }
         .padding(28)
         .frame(width: 360)
-        .navigationTitle(T("Envoyer au téléphone"))
+        .navigationTitle(T("Send to phone"))
     }
 }
 
@@ -2165,7 +2236,7 @@ struct SpanEditor: View {
             ZStack(alignment: .topLeading) {
                 RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.12))
                     .frame(width: screen.width, height: screen.height).position(x: screen.midX, y: screen.midY)
-                Text(T("Cet écran")).font(.caption).foregroundStyle(.secondary).position(x: screen.midX, y: screen.midY)
+                Text(T("This screen")).font(.caption).foregroundStyle(.secondary).position(x: screen.midX, y: screen.midY)
                 RoundedRectangle(cornerRadius: 6).fill(Color.accentColor.opacity(0.25))
                     .frame(width: other.width, height: other.height).position(x: other.midX, y: other.midY)
                 Path { p in p.move(to: a); p.addLine(to: b) }.stroke(Color.accentColor, lineWidth: 4)
@@ -2273,7 +2344,7 @@ struct ShelfView: View {
         VStack(alignment: .leading, spacing: 10) {
             if s.items.isEmpty {
                 Spacer()
-                Text(T("Glisse des fichiers ici pour les garder sous la main."))
+                Text(T("Drag files here to keep them at hand."))
                     .foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: .infinity)
                 Spacer()
             } else {
@@ -2286,10 +2357,10 @@ struct ShelfView: View {
                         .onDrag { NSItemProvider(contentsOf: url) ?? NSItemProvider() }
                         HStack {
                             ForEach(s.peers, id: \.code) { p in
-                                Button(T("Vers {}", p.name)) { _ = control("shelf-send=\(p.code)|\(url.path)") }
+                                Button(T("To {}", p.name)) { _ = control("shelf-send=\(p.code)|\(url.path)") }
                             }
-                            Button(T("Ouvrir")) { NSWorkspace.shared.open(url) }
-                            Button(T("Retirer")) { s.remove(url) }
+                            Button(T("Open")) { NSWorkspace.shared.open(url) }
+                            Button(T("Remove")) { s.remove(url) }
                         }
                         .controlSize(.small)
                     }
@@ -2307,7 +2378,7 @@ struct ShelfView: View {
             }
             return true
         }
-        .navigationTitle(T("Étagère"))
+        .navigationTitle(T("Shelf"))
     }
 }
 
@@ -2375,15 +2446,15 @@ struct SearchView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                TextField(T("Nom du fichier"), text: Binding(get: { s.query }, set: { s.query = $0 }))
+                TextField(T("File name"), text: Binding(get: { s.query }, set: { s.query = $0 }))
                     .textFieldStyle(.roundedBorder)
                     .onSubmit { s.search() }
-                Button(T("Chercher")) { s.search() }.keyboardShortcut(.defaultAction)
+                Button(T("Search")) { s.search() }.keyboardShortcut(.defaultAction)
             }
-            Text(!s.asked ? T("Tape une partie du nom, puis Entrée.")
-                 : s.searching ? T("Recherche…")
-                 : s.found.isEmpty ? T("Aucun fichier trouvé.")
-                 : T("Clique sur Récupérer : le fichier arrive dans Téléchargements."))
+            Text(!s.asked ? T("Type part of the name, then Enter.")
+                 : s.searching ? T("Searching…")
+                 : s.found.isEmpty ? T("No files found.")
+                 : T("Click Get: the file arrives in Downloads."))
                 .font(.caption).foregroundStyle(.secondary)
             List(s.found, id: \.self) { path in
                 HStack {
@@ -2392,14 +2463,14 @@ struct SearchView: View {
                         Text((path as NSString).deletingLastPathComponent).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                     }
                     Spacer()
-                    Button(s.fetched.contains(path) ? T("Demandé") : T("Récupérer")) { s.fetch(path) }
+                    Button(s.fetched.contains(path) ? T("Requested") : T("Get")) { s.fetch(path) }
                         .disabled(s.fetched.contains(path))
                 }
             }
         }
         .padding(20)
         .frame(width: 540, height: 480)
-        .navigationTitle(T("Chercher sur {}", name))
+        .navigationTitle(T("Search on {}", name))
     }
 }
 
@@ -2473,11 +2544,11 @@ struct TransferRow: View {
 
     var head: String {
         switch (x.sending, x.state) {
-        case (true, 0): return T("Envoi en cours")
-        case (true, 1): return T("Envoyé")
-        case (false, 0): return T("Réception en cours")
-        case (false, 1): return T("Reçu")
-        default: return T("Transfert interrompu")
+        case (true, 0): return T("Sending")
+        case (true, 1): return T("Sent")
+        case (false, 0): return T("Receiving")
+        case (false, 1): return T("Received")
+        default: return T("Transfer interrupted")
         }
     }
 
@@ -2486,19 +2557,19 @@ struct TransferRow: View {
         if x.state == 0 && x.rate > 0 {
             let left = Int((x.total - x.done) / max(x.rate, 1))
             let eta = left >= 60 ? "\(left / 60 + 1) min" : "\(max(left, 1)) s"
-            return T("{} sur {}, {}/s, encore {}", humanSize(x.done), humanSize(x.total), humanSize(x.rate), eta)
+            return T("{} of {}, {}/s, {} left", humanSize(x.done), humanSize(x.total), humanSize(x.rate), eta)
         }
-        return T("{} sur {}", humanSize(x.done), humanSize(x.total))
+        return T("{} of {}", humanSize(x.done), humanSize(x.total))
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(head).font(.caption).foregroundStyle(x.state == 2 ? Color.red : Color.secondary)
             HStack {
-                Text(x.name.isEmpty ? T("Fichiers") : x.name).font(.headline).lineLimit(1).truncationMode(.middle)
+                Text(x.name.isEmpty ? T("Files") : x.name).font(.headline).lineLimit(1).truncationMode(.middle)
                 Spacer()
                 if !x.sending && x.state == 1 && !x.path.isEmpty {
-                    Button(T("Afficher")) { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: x.path)]) }
+                    Button(T("Show")) { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: x.path)]) }
                 }
             }
             if x.total > 0 || x.state != 0 {
@@ -2519,7 +2590,7 @@ struct TransferView: View {
         VStack(alignment: .leading, spacing: 12) {
             ForEach(Array(t.xfers.reversed().prefix(2))) { x in TransferRow(x: x) }
             if t.xfers.count > 2 {
-                Text(T("Et {} autre(s)", String(t.xfers.count - 2))).font(.caption).foregroundStyle(.secondary)
+                Text(T("And {} more", String(t.xfers.count - 2))).font(.caption).foregroundStyle(.secondary)
             }
             if t.xfers.isEmpty { ProgressView().progressViewStyle(.linear) }
         }
@@ -2529,7 +2600,7 @@ struct TransferView: View {
             // Petite fenêtre flottante en bas à droite, sans plein écran.
             DispatchQueue.main.async {
                 guard let w = NSApp.windows.first(where: { $0.isVisible }) else { return }
-                w.title = T("Transferts")
+                w.title = T("Transfers")
                 w.level = .floating
                 w.styleMask.remove([.resizable, .miniaturizable])
                 w.collectionBehavior.insert(.canJoinAllSpaces)
@@ -2606,7 +2677,7 @@ struct TraverseSettingsApp: App {
     }
 
     var body: some Scene {
-        Window("Réglages Traverse", id: "settings") {
+        Window("Traverse — \(T("Settings"))", id: "settings") {
             if let t = toastText {
                 ToastView(text: t)
             } else if let (path, name) = viewerArgs {

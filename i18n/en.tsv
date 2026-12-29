@@ -1,0 +1,540 @@
+en	English
+Looking for a device…	Looking for a device…
+Pause	Pause
+Settings…	Settings…
+Quit Traverse	Quit Traverse
+Resume Traverse	Resume Traverse
+Failed: {}	Failed: {}
+Allow Traverse: Settings › Privacy › Accessibility	Allow Traverse: Settings › Privacy › Accessibility
+“{}” wants to connect to this computer with Traverse.\n\nAccept?	“{}” wants to connect to this computer with Traverse.\n\nAccept?
+Connected to {}	Connected to {}
+{} declined the connection	{} declined the connection
+Error: the code has 8 characters (e.g. ABCD-EFGH).	Error: the code has 8 characters (e.g. ABCD-EFGH).
+Error: that's this computer's code. Type the one shown on the other computer.	Error: that's this computer's code. Type the one shown on the other computer.
+Code saved: connecting…	Code saved: connecting…
+Request sent to {}: accept on that computer.	Request sent to {}: accept on that computer.
+Device not found: try again.	Device not found: try again.
+General	General
+Devices	Devices
+Switching	Switching
+Updates	Updates
+About	About
+Welcome to Traverse	Welcome to Traverse
+One mouse and keyboard for all your computers. A few settings and you're ready.	One mouse and keyboard for all your computers. A few settings and you're ready.
+Language	Language
+Automatic (system language)	Automatic (system language)
+Choose	Choose
+Find your other computer	Find your other computer
+Install Traverse on the other computer (same Wi-Fi or router), then click Connect and accept over there.	Install Traverse on the other computer (same Wi-Fi or router), then click Connect and accept over there.
+Searching…	Searching…
+No other computer with Traverse yet.	No other computer with Traverse yet.
+Connected	Connected
+Connect	Connect
+This computer's code, if needed: {}	This computer's code, if needed: {}
+Where is it?	Where is it?
+Click the side of your screen where each computer is. The mouse will cross through that edge.	Click the side of your screen where each computer is. The mouse will cross through that edge.
+No computer connected	No computer connected
+You can add some later in Settings › Devices.	You can add some later in Settings › Devices.
+Back	Back
+Finish	Finish
+Skip	Skip
+Next	Next
+Later	Later
+Press the new combination… (Esc alone to cancel)	Press the new combination… (Esc alone to cancel)
+From any keyboard: every computer gets its own mouse back.	From any keyboard: every computer gets its own mouse back.
+Panic key	Panic key
+Cancel	Cancel
+Change	Change
+Default	Default
+Panic key reset	Panic key reset
+Error: this key isn't supported.	Error: this key isn't supported.
+Error: add at least Ctrl, Alt or Shift to the combination.	Error: add at least Ctrl, Alt or Shift to the combination.
+Panic key saved	Panic key saved
+Traverse isn't running	Traverse isn't running
+Mouse/keyboard sharing is stopped.	Mouse/keyboard sharing is stopped.
+Start	Start
+Mouse, keyboard, clipboard… Switching it here switches it on the other computer too.	Mouse, keyboard, clipboard… Switching it here switches it on the other computer too.
+Paused: still connected, but nothing goes from one computer to the other.	Paused: still connected, but nothing goes from one computer to the other.
+Traverse on	Traverse on
+Traverse paused	Traverse paused
+Initial setup	Initial setup
+Go through the first-launch steps again.	Go through the first-launch steps again.
+Restart	Restart
+Appearance	Appearance
+System	System
+Light	Light
+Dark	Dark
+Appearance saved	Appearance saved
+Start with Windows	Start with Windows
+Traverse starts with the computer.	Traverse starts with the computer.
+This device's name	This device's name
+Shown on the other computer.	Shown on the other computer.
+Name	Name
+Name saved	Name saved
+Shared clipboard	Shared clipboard
+Text, images and files copied on one computer can be pasted on the other.	Text, images and files copied on one computer can be pasted on the other.
+Shared clipboard on	Shared clipboard on
+Shared clipboard off	Shared clipboard off
+Synced lock and sleep	Synced lock and sleep
+Locking or sleeping one computer does the same on the other.	Locking or sleeping one computer does the same on the other.
+Sync on	Sync on
+Sync off	Sync off
+Drag files	Drag files
+A file dragged against the edge lands in Downloads on the other computer.	A file dragged against the edge lands in Downloads on the other computer.
+Setting saved	Setting saved
+Drag links	Drag links
+A link, or the padlock in the address bar, dragged against the edge opens the page on the other computer.	A link, or the padlock in the address bar, dragged against the edge opens the page on the other computer.
+Status	Status
+My computers	My computers
+None yet	None yet
+Connect a computer from the list below (up to 4, one per side of the screen).	Connect a computer from the list below (up to 4, one per side of the screen).
+Connected. Choose which side of the screen it's on.	Connected. Choose which side of the screen it's on.
+Offline	Offline
+Forget	Forget
+Left	Left
+Right	Right
+Top	Top
+Bottom	Bottom
+Position saved (on the other computer too)	Position saved (on the other computer too)
+Computer forgotten	Computer forgotten
+On this network	On this network
+No other computer found	No other computer found
+Start Traverse on the other computer (same Wi-Fi or router).	Start Traverse on the other computer (same Wi-Fi or router).
+{}. Click Connect, then accept on that computer.	{}. Click Connect, then accept on that computer.
+This device's code	This device's code
+To type on the other computer.	To type on the other computer.
+Copy	Copy
+Code copied	Code copied
+New code	New code
+Devices already paired will need to type the code again.	Devices already paired will need to type the code again.
+Generate	Generate
+New code generated	New code generated
+Other way: type the code shown in its settings, Devices tab.	Other way: type the code shown in its settings, Devices tab.
+Another computer's code	Another computer's code
+Add	Add
+Optional, if the computers don't find each other.	Optional, if the computers don't find each other.
+Optional, if the computers don't find each other. This computer: {}	Optional, if the computers don't find each other. This computer: {}
+Other device's IP address	Other device's IP address
+Address saved	Address saved
+Invalid address (e.g. 192.168.1.20)	Invalid address (e.g. 192.168.1.20)
+Side of each computer	Side of each computer
+Set in Devices › My computers.	Set in Devices › My computers.
+Open	Open
+Push time	Push time
+How long to push against the edge before switching (0.2 to 10 s).	How long to push against the edge before switching (0.2 to 10 s).
+Duration saved	Duration saved
+Games	Games
+Disabled when a game hides or locks the mouse.	Disabled when a game hides or locks the mouse.
+Translated shortcuts	Translated shortcuts
+Using a PC keyboard on a Mac (or the other way round), shortcuts do the same thing.	Using a PC keyboard on a Mac (or the other way round), shortcuts do the same thing.
+No switching in fullscreen	No switching in fullscreen
+Fullscreen games (Roblox, Valorant…) and videos: the mouse never switches computers.	Fullscreen games (Roblox, Valorant…) and videos: the mouse never switches computers.
+Excluded apps	Excluded apps
+Never switch while one of them is in front. Names separated by commas.	Never switch while one of them is in front. Names separated by commas.
+Excluded apps saved	Excluded apps saved
+Installed version	Installed version
+Automatic updates	Automatic updates
+Checked every 6 hours.	Checked every 6 hours.
+Check now	Check now
+Version {}	Version {}
+One mouse and keyboard for several computers. Push the mouse against the chosen edge: it moves to the other screen.	One mouse and keyboard for several computers. Push the mouse against the chosen edge: it moves to the other screen.
+Settings and log: {}	Settings and log: {}
+This screen	This screen
+No device connected	No device connected
+Paused (connected to {})	Paused (connected to {})
+You're controlling {}	You're controlling {}
+Controlled by {}	Controlled by {}
+Uninstall Traverse from this computer?	Uninstall Traverse from this computer?
+Traverse has been uninstalled.	Traverse has been uninstalled.
+Installation failed: {}	Installation failed: {}
+Network unavailable (port {} in use?): {}	Network unavailable (port {} in use?): {}
+Decline	Decline
+Accept	Accept
+Win + Shift + S	Win + Shift + S
+Cmd + Shift + 4	Cmd + Shift + 4
+Print Screen	Print Screen
+Cmd + Shift + 3	Cmd + Shift + 3
+Ctrl + Shift + Esc	Ctrl + Shift + Esc
+Cmd + Option + Esc	Cmd + Option + Esc
+Cmd + Space	Cmd + Space
+Cmd + Option + Space	Cmd + Option + Space
+Cmd + Shift + Z	Cmd + Shift + Z
+Option + ← →	Option + ← →
+Home / End	Home / End
+Error: that's this device's code. Type the one shown on the other computer.	Error: that's this device's code. Type the one shown on the other computer.
+Error: add at least Ctrl, Option or Shift to the combination.	Error: add at least Ctrl, Option or Shift to the combination.
+Return	Return
+Esc	Esc
+Backspace	Backspace
+Space	Space
+Home	Home
+Page Up	Page Up
+Delete	Delete
+End	End
+Page Down	Page Down
+Key {}	Key {}
+Shift	Shift
+Option	Option
+Open Settings	Open Settings
+Permissions	Permissions
+macOS needs your OK. Turn Traverse on in both lists (if Traverse is already there, remove it with − and add it back with +).	macOS needs your OK. Turn Traverse on in both lists (if Traverse is already there, remove it with − and add it back with +).
+Accessibility (required)	Accessibility (required)
+To move the mouse and type on this Mac.	To move the mouse and type on this Mac.
+Screen Recording (recommended)	Screen Recording (recommended)
+Only for the distortion animation when switching. Without it, a simple glow is shown.	Only for the distortion animation when switching. Without it, a simple glow is shown.
+Open at login	Open at login
+Traverse starts with the Mac.	Traverse starts with the Mac.
+Save	Save
+Shown on the other computer. Click the field to change it.	Shown on the other computer. Click the field to change it.
+None yet. Connect a computer from the list below (up to 4, one per side of the screen).	None yet. Connect a computer from the list below (up to 4, one per side of the screen).
+On	On
+Distortion effect	Distortion effect
+The screen bends when switching from one computer to the other.	The screen bends when switching from one computer to the other.
+Needs the “Screen Recording” permission for Traverse. Otherwise, a simple glow is shown.	Needs the “Screen Recording” permission for Traverse. Otherwise, a simple glow is shown.
+Disabled when an app hides the mouse.	Disabled when an app hides the mouse.
+Converted shortcuts	Converted shortcuts
+Step {} of {}	Step {} of {}
+Folder for received files	Folder for received files
+Choose…	Choose…
+Desktop	Desktop
+Downloads	Downloads
+Where should received files go?	Where should received files go?
+Folder saved	Folder saved
+Traverse has been updated (v{}).	Traverse has been updated (v{}).
+Connect a computer in Devices first.	Connect a computer in Devices first.
+No answer from {}. Make sure Traverse is up to date there, then try again.	No answer from {}. Make sure Traverse is up to date there, then try again.
+Send files…	Send files…
+Sending {} item(s) to {}…	Sending {} item(s) to {}…
+Received: {}	Received: {}
+{} items received	{} items received
+Files to send to the other computer	Files to send to the other computer
+Send	Send
+Checked every hour.	Checked every hour.
+Uninstall Traverse	Uninstall Traverse
+Uninstall…	Uninstall…
+Removes the app from this computer. Your settings are kept.	Removes the app from this computer. Your settings are kept.
+Allow	Allow
+Never sleep	Never sleep
+This computer no longer goes to sleep and the screen no longer turns off on its own.	This computer no longer goes to sleep and the screen no longer turns off on its own.
+Your options	Your options
+Choose what Traverse shares. You can change everything later in settings.	Choose what Traverse shares. You can change everything later in settings.
+Sending	Sending
+Sent	Sent
+Receiving	Receiving
+Received	Received
+Transfer interrupted	Transfer interrupted
+Files	Files
+Show	Show
+{} of {}	{} of {}
+{} of {}, {}/s, {} left	{} of {}, {}/s, {} left
+And {} more	And {} more
+{} and {} more	{} and {} more
+Transfers	Transfers
+On all your computers	On all your computers
+Changed here, changed on every connected computer.	Changed here, changed on every connected computer.
+On this computer only	On this computer only
+Each computer keeps its own choice.	Each computer keeps its own choice.
+Main computer	Main computer
+{} has an older version of Traverse ({}): update it to {} so they work together.	{} has an older version of Traverse ({}): update it to {} so they work together.
+{} has a newer version of Traverse ({}): update this computer so they work together.	{} has a newer version of Traverse ({}): update this computer so they work together.
+A Traverse update is available ({}).\n\nDo you want to install it now?	A Traverse update is available ({}).\n\nDo you want to install it now?
+Version {} available.	Version {} available.
+Up to date (v{})	Up to date (v{})
+Installing, please wait…	Installing, please wait…
+Traverse will restart by itself in a few seconds.	Traverse will restart by itself in a few seconds.
+Install	Install
+Do you want to install update {}?	Do you want to install update {}?
+Traverse restarts by itself, it only takes a few seconds.	Traverse restarts by itself, it only takes a few seconds.
+Experimental versions	Experimental versions
+Get new features before everyone else. They may have bugs.	Get new features before everyone else. They may have bugs.
+One mouse and keyboard for all your computers.	One mouse and keyboard for all your computers.
+Traverse starts by itself when you sign in.	Traverse starts by itself when you sign in.
+Desktop shortcut	Desktop shortcut
+Copying Traverse…	Copying Traverse…
+Creating shortcuts…	Creating shortcuts…
+Almost done…	Almost done…
+Traverse is installed	Traverse is installed
+Install it on your other computer too, then click Connect.	Install it on your other computer too, then click Connect.
+Open Traverse	Open Traverse
+The installation could not finish.	The installation could not finish.
+Close	Close
+Sound	Sound
+Sound from other computers	Sound from other computers
+What you hear in this computer's headset or speakers.	What you hear in this computer's headset or speakers.
+The computer I'm controlling	The computer I'm controlling
+All at the same time	All at the same time
+Only this computer's sound	Only this computer's sound
+Share this computer's sound	Share this computer's sound
+Others hear it when they control it (or all the time, as they choose).	Others hear it when they control it (or all the time, as they choose).
+My microphone works on the controlled computer	My microphone works on the controlled computer
+The other computer needs a virtual microphone: "Traverse Micro" on Mac (Settings › Sound), VB-Cable on Windows.	The other computer needs a virtual microphone: "Traverse Micro" on Mac (Settings › Sound), VB-Cable on Windows.
+No sound is being shared right now.	No sound is being shared right now.
+About 50 ms of delay: perfect for music, videos and calls.	About 50 ms of delay: perfect for music, videos and calls.
+Installed	Installed
+Install…	Install…
+"Traverse Micro" virtual microphone	"Traverse Micro" virtual microphone
+The microphone of the computer controlling this one arrives here: pick "Traverse Micro" as the microphone in Discord, Zoom, FaceTime…	The microphone of the computer controlling this one arrives here: pick "Traverse Micro" as the microphone in Discord, Zoom, FaceTime…
+You're hearing {}	You're hearing {}
+This computer's sound goes to {}	This computer's sound goes to {}
+Your microphone goes to {}	Your microphone goes to {}
+"Traverse Micro" is installed: pick it as the microphone in your apps.	"Traverse Micro" is installed: pick it as the microphone in your apps.
+Settings	Settings
+Export	Export
+Import…	Import…
+Wake up	Wake up
+Wake-up signal sent	Wake-up signal sent
+Synced light/dark theme	Synced light/dark theme
+Switch one computer to dark mode: the others follow.	Switch one computer to dark mode: the others follow.
+Keep a copy of your settings, or reuse another computer's.	Keep a copy of your settings, or reuse another computer's.
+Settings exported to Downloads	Settings exported to Downloads
+Export failed	Export failed
+Settings imported: reopen the settings window to see them.	Settings imported: reopen the settings window to see them.
+Import failed: {}	Import failed: {}
+This computer's address is unknown: it must have been connected at least once.	This computer's address is unknown: it must have been connected at least once.
+Battery {}%, charged	Battery {}%, charged
+Battery {}%, charging (full in {})	Battery {}%, charging (full in {})
+Battery {}%, charging	Battery {}%, charging
+Battery {}%, {} left	Battery {}%, {} left
+Battery {}%	Battery {}%
+Update Traverse on {}	Update Traverse on {}
+Update Traverse on this computer	Update Traverse on this computer
+Shared note…	Shared note…
+Recent clipboard	Recent clipboard
+Image ({} KB)	Image ({} KB)
+{} files	{} files
+Note shared between your computers. Save it: it arrives on the others.\n	Note shared between your computers. Save it: it arrives on the others.\n
+OK	OK
+Uninstall	Uninstall
+Documents	Documents
+Pictures	Pictures
+Videos	Videos
+Music	Music
+Drive	Drive
+Choose this folder	Choose this folder
+Empty folder	Empty folder
+No file chosen (Ctrl to choose several)	No file chosen (Ctrl to choose several)
+{} item(s) chosen	{} item(s) chosen
+Automatic game mode	Automatic game mode
+Fullscreen game or video: shared clipboard and pop-ups paused.	Fullscreen game or video: shared clipboard and pop-ups paused.
+Game mode: clipboard paused	Game mode: clipboard paused
+Statistics	Statistics
+{} switches between computers · {} shared copies · {} files sent	{} switches between computers · {} shared copies · {} files sent
+Pomodoro	Pomodoro
+Timer stopped	Timer stopped
+Focus (25 min)	Focus (25 min)
+Break (5 min)	Break (5 min)
+Stop	Stop
+Focus: {} min left	Focus: {} min left
+Break: {} min left	Break: {} min left
+25 minutes of focus: take a 5-minute break.	25 minutes of focus: take a 5-minute break.
+Break's over: back to it!	Break's over: back to it!
+Other computers	Other computers
+Screenshot	Screenshot
+Open an app	Open an app
+Screenshot requested: it will arrive in Downloads.	Screenshot requested: it will arrive in Downloads.
+Text shortcuts	Text shortcuts
+Type ;mail then space: replaced by your address, in every app. The same on all your computers.	Type ;mail then space: replaced by your address, in every app. The same on all your computers.
+Prefix	Prefix
+What you type before the keyword.	What you type before the keyword.
+Replace after a space	Replace after a space
+Replace right away	Replace right away
+keyword	keyword
+text (empty = off)	text (empty = off)
+{date} and {time} are replaced by the date and time.	{date} and {time} are replaced by the date and time.
+Shortcuts saved (on your other computers too)	Shortcuts saved (on your other computers too)
+Replace	Replace
+Send to phone	Send to phone
+Files…	Files…
+The clipboard	The clipboard
+Scan with your phone's camera	Scan with your phone's camera
+Same Wi-Fi as this computer. Valid for 10 minutes.	Same Wi-Fi as this computer. Valid for 10 minutes.
+The clipboard is empty.	The clipboard is empty.
+Copied	Copied
+Copy text	Copy text
+Sent from your computer.	Sent from your computer.
+Image	Image
+Shared folder	Shared folder
+Traverse Shared	Traverse Shared
+What you put in "Traverse Shared" (your home folder) is copied to your other computers.	What you put in "Traverse Shared" (your home folder) is copied to your other computers.
+View its screen	View its screen
+{}'s screen	{}'s screen
+Connecting to the screen…	Connecting to the screen…
+{} is viewing your screen	{} is viewing your screen
+Microphone	Microphone
+Focus	Focus
+Break	Break
+Hide	Hide
+Listen	Listen
+File…	File…
+System default	System default
+Output for other computers' sound	Output for other computers' sound
+Headset or speakers where the other computers' sound plays.	Headset or speakers where the other computers' sound plays.
+The one sent to the computer you're controlling.	The one sent to the computer you're controlling.
+Mute here when the sound goes elsewhere	Mute here when the sound goes elsewhere
+When this computer's sound goes to another one's headset, it's no longer heard here.	When this computer's sound goes to another one's headset, it's no longer heard here.
+Focus time is over: take a break.	Focus time is over: take a break.
+Focus (minutes)	Focus (minutes)
+Break (minutes)	Break (minutes)
+Start it from the icon menu. The time left is shown live.	Start it from the icon menu. The time left is shown live.
+End sound	End sound
+Pomodoro end sound	Pomodoro end sound
+Keyword	Keyword
+Text (empty = off)	Text (empty = off)
+What's new	What's new
+Set up	Set up
+Got it	Got it
+Traverse {}: here's what changed.	Traverse {}: here's what changed.
+What's new page	What's new page
+After an update, here's what changed, with a shortcut to each setting.	After an update, here's what changed, with a shortcut to each setting.
+More complete first-time setup	More complete first-time setup
+One quick last step: sound, microphone, your address for ;mail, the shared folder.	One quick last step: sound, microphone, your address for ;mail, the shared folder.
+More reliable browser windows	More reliable browser windows
+Drag a browser window against the edge: its page opens on the other computer.	Drag a browser window against the edge: its page opens on the other computer.
+Sound: only the computer you control	Sound: only the computer you control
+The apps of the computer you're on go quiet while you control another one.	The apps of the computer you're on go quiet while you control another one.
+Choose the sound output and microphone	Choose the sound output and microphone
+Choose where other computers' sound plays and which microphone is sent.	Choose where other computers' sound plays and which microphone is sent.
+Live, adjustable Pomodoro	Live, adjustable Pomodoro
+Live time left, your own durations and end sound.	Live time left, your own durations and end sound.
+Type ;mail then space: replaced by your text, in every app.	Type ;mail then space: replaced by your text, in every app.
+Icon menu: files or the clipboard, with a QR code to scan.	Icon menu: files or the clipboard, with a QR code to scan.
+"Traverse Shared" is the same on all your computers.	"Traverse Shared" is the same on all your computers.
+View another computer's screen	View another computer's screen
+Icon menu › Other computers: a small live window.	Icon menu › Other computers: a small live window.
+Pomodoro, statistics, game mode	Pomodoro, statistics, game mode
+A shared timer, your usage numbers, and game mode in fullscreen.	A shared timer, your usage numbers, and game mode in fullscreen.
+Remote screenshot and apps	Remote screenshot and apps
+Icon menu › Other computers: take a screenshot or open one of its apps.	Icon menu › Other computers: take a screenshot or open one of its apps.
+Battery and wake-up	Battery and wake-up
+Every computer's battery, and a button to wake up one that's asleep.	Every computer's battery, and a button to wake up one that's asleep.
+Synced theme	Synced theme
+Recent clipboard and shared note	Recent clipboard and shared note
+In the icon menu: your latest copies and a shared note.	In the icon menu: your latest copies and a shared note.
+Export and import settings	Export and import settings
+Shared sound and microphone	Shared sound and microphone
+One computer's sound in the headset plugged into the other, and your microphone too.	One computer's sound in the headset plugged into the other, and your microphone too.
+Windows from one screen to another	Windows from one screen to another
+Browser and document windows move to the other computer.	Browser and document windows move to the other computer.
+Get new features before everyone else.	Get new features before everyone else.
+Final touches	Final touches
+Already set up for you: change anything, or click Finish.	Already set up for you: change anything, or click Finish.
+In your headset, you hear	In your headset, you hear
+Other computers' sound plays on this one.	Other computers' sound plays on this one.
+The computer I control	The computer I control
+The ;mail shortcut	The ;mail shortcut
+Type ;mail then space: your address types itself. Optional.	Type ;mail then space: your address types itself. Optional.
+your.address@example.com	your.address@example.com
+"Traverse Shared" the same on all your computers.	"Traverse Shared" the same on all your computers.
+Today: {} — 7 days: {}	Today: {} — 7 days: {}
+Today and over 7 days, in About.	Today and over 7 days, in About.
+With “lock together”, unlocking one computer wakes the others' screens.	With “lock together”, unlocking one computer wakes the others' screens.
+Batteries, sound, timer and transfers of all your computers, at a glance.	Batteries, sound, timer and transfers of all your computers, at a glance.
+Unlocking wakes the other screens	Unlocking wakes the other screens
+Sending {}: {} %	Sending {}: {} %
+Receiving {}: {} %	Receiving {}: {} %
+Here: {}	Here: {}
+Icon menu › History › Pin latest copy: your favourite texts, on all your computers.	Icon menu › History › Pin latest copy: your favourite texts, on all your computers.
+Edit list…	Edit list…
+Where's my mouse?	Where's my mouse?
+Pinned clipboard	Pinned clipboard
+Shortcut saved	Shortcut saved
+Shortcut to switch computer	Shortcut to switch computer
+Shake the mouse: a circle shows where it is.	Shake the mouse: a circle shows where it is.
+Only copied text can be pinned.	Only copied text can be pinned.
+Time spent on each computer	Time spent on each computer
+Everything at a glance in the icon menu	Everything at a glance in the icon menu
+A key combination of your choice: press once to go to the other computer, again to come back.	A key combination of your choice: press once to go to the other computer, again to come back.
+Once: you go to the other computer. Again: you come back.	Once: you go to the other computer. Again: you come back.
+Pin latest copy	Pin latest copy
+Pinned	Pinned
+Same Wi-Fi as this computer. {} left.	Same Wi-Fi as this computer. {} left.
+Expired: send again from the icon menu.	Expired: send again from the icon menu.
+Ctrl + wheel	Ctrl + wheel
+The right characters, whatever the keyboard	The right characters, whatever the keyboard
+- _ @ # { } [ ] | and other symbols now type the right character between PC and Mac keyboards.	- _ @ # { } [ ] | and other symbols now type the right character between PC and Mac keyboards.
+More shortcuts translated	More shortcuts translated
+Ctrl+Tab, Win+Tab, Win+L, Win+↓, Ctrl+Win+← →, F5, Ctrl+wheel… and their Mac equivalents.	Ctrl+Tab, Win+Tab, Win+L, Win+↓, Ctrl+Win+← →, F5, Ctrl+wheel… and their Mac equivalents.
+Trackpad gestures on the PC	Trackpad gestures on the PC
+Pinch to zoom, swipe with several fingers to switch desktops or see all windows.	Pinch to zoom, swipe with several fingers to switch desktops or see all windows.
+QR code: live time left	QR code: live time left
+The phone window shows how long the address stays valid.	The phone window shows how long the address stays valid.
+Alignment: drag the handles to choose which part of the edge leads to this computer.	Alignment: drag the handles to choose which part of the edge leads to this computer.
+Alignment saved	Alignment saved
+Phone app	Phone app
+Phone app…	Phone app…
+Apply	Apply
+Last applied	Last applied
+Long-press the text to copy it	Long-press the text to copy it
+No files found.	No files found.
+Search	Search
+Search on {}	Search on {}
+Find a file…	Find a file…
+Choose photos or files	Choose photos or files
+Click Get: the file arrives in Downloads.	Click Get: the file arrives in Downloads.
+Copy its clipboard	Copy its clipboard
+Into the Explorer or Finder window, or onto the desktop, under the mouse. Otherwise: the folder below.	Into the Explorer or Finder window, or onto the desktop, under the mouse. Otherwise: the folder below.
+Requested	Requested
+From the computer	From the computer
+Drop where I release	Drop where I release
+Save your current settings under a name, then come back to them in one click.	Save your current settings under a name, then come back to them in one click.
+Send text	Send text
+Send to the computer	Send to the computer
+Drag files here to keep them at hand.	Drag files here to keep them at hand.
+Manage profiles…	Manage profiles…
+Printing {}…	Printing {}…
+Print a file here…	Print a file here…
+File name	File name
+Profile name	Profile name
+Open the page, then Share › Add to Home Screen. Same Wi-Fi as this computer.	Open the page, then Share › Add to Home Screen. Same Wi-Fi as this computer.
+No local network	No local network
+Couldn't apply profile: {}	Couldn't apply profile: {}
+Profile “{}” applied	Profile “{}” applied
+Profile “{}” saved	Profile “{}” saved
+Profiles	Profiles
+QR code	QR code
+Remove	Remove
+Received from phone: {}	Received from phone: {}
+Getting {}…	Getting {}…
+Get	Get
+Type part of the name, then Enter.	Type part of the name, then Enter.
+Text	Text
+Text received from phone: it's in the clipboard.	Text received from phone: it's in the clipboard.
+A page on the phone's home screen: send photos, files and text to this computer.	A page on the phone's home screen: send photos, files and text to this computer.
+To {}	To {}
+Type or paste here…	Type or paste here…
+Shelf	Shelf
+A dragged file lands in the folder or on the desktop where you release it.	A dragged file lands in the folder or on the desktop where you release it.
+Find a file on the other computer	Find a file on the other computer
+Icon menu › Other computers: search by name, then get it.	Icon menu › Other computers: search by name, then get it.
+Print on the other computer	Print on the other computer
+Icon menu › Other computers › Print a file here.	Icon menu › Other computers › Print a file here.
+Set files aside on the edge of the screen, send them whenever you like.	Set files aside on the edge of the screen, send them whenever you like.
+Screen alignment	Screen alignment
+Choose which part of the edge leads to each computer.	Choose which part of the edge leads to each computer.
+Sound follows the headset	Sound follows the headset
+Plug or unplug a headset: the other computers' sound and the mic follow.	Plug or unplug a headset: the other computers' sound and the mic follow.
+Live, light	Live, light
+Live, normal	Live, normal
+Live, high quality	Live, high quality
+Live screen	Live screen
+Simple preview (one image per second)	Simple preview (one image per second)
+Icon menu › Other computers › View its screen: pick Live light, normal or high quality, then share the window in Discord.	Icon menu › Other computers › View its screen: pick Live light, normal or high quality, then share the window in Discord.
+double-click: full screen	double-click: full screen
+Use its camera	Use its camera
+Stop its camera	Stop its camera
+Share my camera	Share my camera
+On your PC: icon menu › Other computers › Use its camera. On only while the PC uses it (green light).	On your PC: icon menu › Other computers › Use its camera. On only while the PC uses it (green light).
+Camera off: on the Mac, turn on "Share my camera" in Settings › General.	Camera off: on the Mac, turn on "Share my camera" in Settings › General.
+macOS blocks the camera: on the Mac, allow Traverse in System Settings › Privacy › Camera.	macOS blocks the camera: on the Mac, allow Traverse in System Settings › Privacy › Camera.
+This computer has no usable camera.	This computer has no usable camera.
+{} asks for your camera. To accept: Settings › General › Share my camera.	{} asks for your camera. To accept: Settings › General › Share my camera.
+{} is using your camera	{} is using your camera
+For Discord to see the Mac's camera, this PC needs OBS Studio (free). Install it once, no need to open it, then try again.	For Discord to see the Mac's camera, this PC needs OBS Studio (free). Install it once, no need to open it, then try again.
+Open obsproject.com	Open obsproject.com
+OBS is already using its virtual camera: stop it in OBS, then try again.	OBS is already using its virtual camera: stop it in OBS, then try again.
+Camera ready: in Discord, pick "OBS Virtual Camera".	Camera ready: in Discord, pick "OBS Virtual Camera".
+Mac camera on the PC	Mac camera on the PC
+On the PC: icon menu › Other computers › Use its camera. Discord sees it as "OBS Virtual Camera".	On the PC: icon menu › Other computers › Use its camera. Discord sees it as "OBS Virtual Camera".
+Del	Del
+Insert	Insert
+Key	Key

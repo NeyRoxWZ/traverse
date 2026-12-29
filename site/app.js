@@ -3,123 +3,9 @@
   "use strict";
 
   // ------------------------------------------------------------------ i18n
-  const FR = {
-    "family.demo": "Essayez ici.",
-    "family.demo.intro": "Suivez les étapes pour essayer le parcours avec des données d’exemple.",
-    "family.step0": "Placez le pointeur sur Windows",
-    "family.step1": "Poussez contre le bord",
-    "family.step2": "Passez sur l’autre écran",
-    "family.feature0.title": "Poussez pour passer",
-    "family.feature0.copy": "Poussez contre le bord pour changer d’écran. Votre souris et votre clavier suivent.",
-    "family.feature1.title": "Partagez le presse-papiers",
-    "family.feature1.copy": "Copiez du texte, des images, des fichiers ou des dossiers, puis collez-les sur l’autre ordinateur.",
-    "family.feature2.title": "Gardez vos raccourcis",
-    "family.feature2.copy": "Traverse adapte les raccourcis clavier entre macOS et Windows.",
-    "family.feature3.title": "Envoyez des fichiers",
-    "family.feature3.copy": "Poussez un fichier contre le bord ou envoyez-le depuis la barre des menus ou la zone de notification.",
-    "family.keyboard": "Essayez le traducteur de raccourcis",
-    "family.features": "Partagez votre bureau plus facilement.",
-    "family.privacy": "Privé par conception.",
-    "family.priv0.title": "Réseau local",
-    "family.priv0.copy": "Associez des ordinateurs connectés au même réseau.",
-    "family.priv1.title": "Transferts chiffrés",
-    "family.priv1.copy": "Les entrées, le presse-papiers et le partage de fichiers entre ordinateurs associés sont chiffrés.",
-    "family.priv2.title": "Sans compte",
-    "family.priv2.copy": "Traverse fonctionne sans compte, sans relais cloud et sans télémétrie.",
-    "family.download": "Téléchargez Traverse.",
-    "family.mac": "Télécharger pour Mac",
-    "family.first.title": "Première ouverture",
-    "family.first.copy": "Ouvrez le DMG et glissez l’app dans Applications. Si macOS vous demande de confirmer, suivez l’indication dans Réglages Système → Confidentialité et sécurité.",
-    "family.brew": "Installer avec Homebrew",
-    "family.copy": "Copier",
-    "family.win": "Télécharger pour Windows",
-    "family.win.title": "Installation sur Windows",
-    "family.win.copy": "Ouvrez le fichier .exe et suivez les étapes d’installation.",
-    "family.faq": "Questions fréquentes.",
-    "family.faq0.q": "Quels ordinateurs puis-je associer ?",
-    "family.faq0.a": "Un PC Windows avec un Mac, deux PC Windows ou deux Mac. Connectez-les au même réseau local.",
-    "family.faq1.q": "Traverse fonctionne-t-il sur Internet ?",
-    "family.faq1.a": "Les ordinateurs communiquent sur votre réseau local. Connectez-les au même Wi-Fi ou routeur.",
-    "family.faq2.q": "Puis-je l’utiliser avec des jeux ?",
-    "family.faq2.a": "Traverse suspend le passage lorsqu’une app est en plein écran ou verrouille le curseur. Ajoutez les jeux fenêtrés aux exclusions si besoin.",
-    "family.faq3.q": "Tous les ordinateurs doivent-ils avoir la même version ?",
-    "family.faq3.a": "Oui. Installez la même version sur les ordinateurs à associer.",
-    "family.skip": "Aller au contenu",
-    "family.fact1.title": "Souris et clavier", "family.fact1.copy": "Un seul ensemble pour vos ordinateurs",
-    "family.fact2.title": "Presse-papiers partagé", "family.fact2.copy": "Texte, images et fichiers",
-    "family.fact3.title": "Réseau local", "family.fact3.copy": "Sans compte",
-    "nav.demo": "Démo", "nav.features": "Fonctions", "nav.privacy": "Confidentialité", "nav.faq": "FAQ", "nav.download": "Télécharger",
-    "hero.eyebrow": "Gratuit · Open source · Mac et Windows",
-    "hero.t1": "Une souris.", "hero.t2": "Tous tes ordis.",
-    "hero.lead": "Pousse le curseur contre le bord de l'écran : il passe sur l'ordinateur d'à côté, avec ton clavier, ton presse-papier et tes fichiers.",
-    "hero.dl": "Télécharger", "hero.try": "Essaie-le ici", "hero.free": "sans compte",
-    "demo.t1": "Pousse.", "demo.t2": "Ça passe.",
-    "demo.hint": "Bouge ta souris sur l'écran du PC, puis pousse contre le bord qui fait face au Mac.",
-    "demo.hint2": "Tu es sur le Mac. Pousse dans l'autre sens pour revenir sur le PC.",
-    "demo.hintScroll": "Fais défiler : regarde le curseur passer d'un écran à l'autre.",
-    "demo.where": "Le Mac est", "demo.left": "À gauche", "demo.right": "À droite", "demo.below": "En dessous",
-    "demo.doc": "Rapport — Notes", "demo.m1": "Fichier", "demo.m2": "Édition", "demo.m3": "Présentation", "demo.photos": "Photos",
-    "demo.on": "Souris et clavier sur",
-    "dir.eyebrow": "Dans tous les sens", "dir.title": "Avec tous tes ordinateurs.",
-    "dir.sub": "Windows ou Mac, dans n'importe quel sens. Installe Traverse sur chacun, c'est tout.",
-    "dir.c1": "Windows et Mac", "dir.c1p": "Ctrl et Cmd inversés, raccourcis traduits.",
-    "dir.c2": "Deux PC Windows", "dir.c2p": "Ta tour et ton portable, un seul clavier.",
-    "dir.c3": "Deux Mac", "dir.c3p": "Un iMac et un MacBook, une seule souris.",
-    "dir.you": "Toi", "dir.four": "Jusqu'à 4 ordinateurs, un de chaque côté de ton écran.",
-    "feat.files": "Des fichiers d'un écran à l'autre", "feat.filesp": "Glisse un fichier contre le bord, ou envoie-le depuis l'icône de la barre des menus.",
-    "feat.keysp": "Alt+Tab devient Cmd+Tab, Alt+F4 devient Cmd+Q. Toutes les dispositions de clavier marchent.",
-    "feat.push": "Jamais par accident", "feat.pushp": "Il ne passe que si tu forces un instant contre le bord. Jamais pendant un jeu en plein écran.",
-    "feat.lock": "Privé et chiffré", "feat.lockp": "Tout reste sur ton réseau. Pas de compte, pas de serveur, aucun suivi.",
-    "feat.clipp": "Copie sur un ordinateur, colle sur l'autre. Texte, images, fichiers et dossiers.",
-    "feat.eyebrow": "Tout suit", "feat.title": "Bien plus qu'une souris.",
-    "feat.clip": "Presse-papier partagé", "feat.drag": "Glisse des fichiers", "feat.dragp": "Glisse un fichier contre le bord et lâche-le sur l'autre écran. Il arrive dans le dossier de ton choix.",
-    "feat.send": "Envoie des fichiers", "feat.sendp": "Depuis l'icône de la barre des menus, ou clic droit › Envoyer vers › Traverse.",
-    "feat.keys": "Raccourcis traduits", "feat.links": "Liens", "feat.linksp": "Glisse un lien de l'autre côté : il s'ouvre dans le navigateur de l'autre ordinateur.",
-    "feat.pair": "Appairage en un clic", "feat.pairp": "Les ordinateurs se trouvent tout seuls. Clique sur Connecter, accepte sur l'autre.",
-    "feat.panic": "Touche panique", "feat.panicp": "Ctrl+Alt+Échap : chaque ordinateur reprend sa souris.",
-    "feat.awake": "Jamais en veille", "feat.awakep": "En option : l'ordinateur reste éveillé, écran allumé.",
-    "feat.lang": "6 langues", "feat.langp": "Français, English, Español, Deutsch, Português, Italiano.",
-    "feat.upd": "Des mises à jour qui demandent", "feat.updp": "Téléchargements vérifiés, installés quand tu le décides, jamais en plein pilotage.",
-    "game.eyebrow": "Volontaire, par conception", "game.title": "Il ne saute jamais par accident.",
-    "game.sub": "Le curseur ne change d'ordinateur que si tu forces un instant contre le bord. Une courte animation qui déforme l'écran montre la poussée qui monte.",
-    "game.l1": "Aucun passage quand un jeu ou une vidéo est en plein écran.", "game.l2": "Aucun passage quand une appli cache ou bloque le curseur.", "game.l3": "Ta propre liste d'applis qui gardent toujours la souris.",
-    "priv.eyebrow": "Privé", "priv.title": "Rien ne quitte ton réseau.",
-    "priv.sub": "Pas de compte, pas de serveur, aucun suivi. Tout ce qui passe entre tes ordinateurs est chiffré avec une clé qu'eux seuls connaissent.",
-    "priv.s1": "de latence sur ton réseau", "priv.s2": "compte ou serveur", "priv.s3": "chiffrement Poly1305, appairage X25519", "priv.s4": "de processeur au repos, quelques Mo",
-    "cmp.eyebrow": "Comparer", "cmp.title": "Gratuit, et pensé autrement.",
-    "cmp.r1": "Gratuit et open source", "cmp.r3": "Pas de serveur/client à configurer", "cmp.r4": "Appairage en un clic", "cmp.r5": "Passage volontaire (pousser)",
-    "cmp.r6": "Attentif aux jeux et au plein écran", "cmp.r7": "Raccourcis traduits", "cmp.winonly": "Windows seulement", "cmp.code": "code", "cmp.partial": "partiel",
-    "cmp.note": "Comparaison selon ce que nous savons de chaque projet. Corrections bienvenues.",
-    "dl.title": "Installe Traverse.", "dl.sub": "Sur chaque ordinateur, sur le même Wi-Fi ou la même box. Un petit assistant fait le reste.",
-    "dl.win": "Télécharger pour Windows", "dl.winp": "Lance-le : Traverse s'installe tout seul et démarre avec Windows.",
-    "dl.mac": "Télécharger pour Mac", "dl.macp": "Ouvre-le et glisse Traverse dans Applications.", "dl.all": "Toutes les versions et leurs nouveautés",
-    "faq.title": "Questions.",
-    "faq.q1": "C'est vraiment gratuit ?", "faq.a1": "Oui. Gratuit et open source (GPL-3.0). Sans compte, sans cloud, sans suivi.",
-    "faq.q2": "Ça marche par Internet ?", "faq.a2": "Non, seulement sur ton réseau local (même Wi-Fi ou même box). C'est ce qui le rend rapide et privé.",
-    "faq.q3": "Et avec les jeux ?", "faq.a3": "Traverse ne change jamais d'ordinateur quand une appli est en plein écran ou quand un jeu cache la souris. Pour un jeu en fenêtre, ajoute-le dans Réglages › Passage › Applis exclues.",
-    "faq.q4": "Tous mes ordinateurs doivent avoir la même version ?", "faq.a4": "Oui. Si l'un d'eux a une ancienne version, Traverse te dit lequel mettre à jour et les garde séparés en attendant.",
-    "faq.q5": "Les ordinateurs ne se voient pas.", "faq.a5": "Vérifie qu'ils sont sur le même réseau et que le pare-feu autorise Traverse (Windows le demande au premier lancement). Tu peux aussi taper l'adresse IP de l'autre dans Réglages › Appareils.",
-    "faq.q6": "Et Linux ?", "faq.a6": "Pas pour l'instant : on ne publie que ce qu'on peut tester sur de vraies machines.",
-    "foot.changes": "Nouveautés", "foot.security": "Sécurité", "foot.issues": "Signaler un bug",
-    "steps.title": "Prêt en une minute.",
-    "steps.s1": "Installe", "steps.s1p": "Sur chaque ordinateur, sur le même Wi-Fi.",
-    "steps.s2": "Connecte", "steps.s2p": "Clique sur Connecter, accepte sur l'autre. Aucun code à taper.",
-    "steps.s3": "Pousse", "steps.s3p": "Pousse le curseur contre le bord. C'est tout.",
-    "keys.title": "Tes raccourcis, traduits.", "keys.sub": "Garde les raccourcis que tu connais : Traverse les change en ceux de l'autre système.",
-    "keys.try": "Astuce : clique ici, puis appuie sur un raccourci de ton clavier.",
-    "dyn.rec": "Recommandé pour toi", "dyn.yours": "Ton raccourci",
-    "dyn.dlMac": "Télécharger pour Mac", "dyn.dlWin": "Télécharger pour Windows",
-  };
-  const EN_DYN = {
-    "demo.hint2": "You're on the Mac now. Push the other way to go back to the PC.",
-    "demo.hintScroll": "Scroll: watch the cursor cross from one screen to the other.",
-    "dyn.dlMac": "Download for Mac", "dyn.dlWin": "Download for Windows",
-    "dyn.rec": "Recommended for you", "dyn.yours": "Your shortcut",
-  };
   const nodes = [...document.querySelectorAll("[data-i18n]")];
-  const EN = Object.assign(Object.fromEntries(nodes.map(n => [n.dataset.i18n, n.innerHTML])), EN_DYN);
   let lang = siteLanguage.value;
-  const t = k => (lang === "fr" ? FR[k] : EN[k]) ?? EN[k] ?? k;
+  const t = k => window.siteI18n?.[lang]?.strings?.[k] ?? window.siteI18n?.en?.strings?.[k] ?? k;
   const applyLang = () => {
     document.documentElement.lang = lang;
     for (const n of nodes) n.innerHTML = t(n.dataset.i18n);
@@ -131,21 +17,22 @@
   // ------------------------------------------------------------------ shortcut translator
   (() => {
     const SC = [
-      { fr: "Copier", en: "Copy", w: ["Ctrl", "C"], m: ["Cmd", "C"] },
-      { fr: "Coller", en: "Paste", w: ["Ctrl", "V"], m: ["Cmd", "V"] },
-      { fr: "Annuler", en: "Undo", w: ["Ctrl", "Z"], m: ["Cmd", "Z"] },
-      { fr: "Changer d'appli", en: "Switch apps", w: ["Alt", "Tab"], m: ["Cmd", "Tab"] },
-      { fr: "Fermer l'appli", en: "Quit app", w: ["Alt", "F4"], m: ["Cmd", "Q"] },
-      { fr: "Capture d'écran", en: "Screenshot", w: ["Win", "Shift", "S"], m: ["Cmd", "Shift", "4"] },
-      { fr: "Tout sélectionner", en: "Select all", w: ["Ctrl", "A"], m: ["Cmd", "A"] },
-      { fr: "Enregistrer", en: "Save", w: ["Ctrl", "S"], m: ["Cmd", "S"] },
+      { w: ["Ctrl", "C"], m: ["Cmd", "C"] },
+      { w: ["Ctrl", "V"], m: ["Cmd", "V"] },
+      { w: ["Ctrl", "Z"], m: ["Cmd", "Z"] },
+      { w: ["Alt", "Tab"], m: ["Cmd", "Tab"] },
+      { w: ["Alt", "F4"], m: ["Cmd", "Q"] },
+      { w: ["Win", "Shift", "S"], m: ["Cmd", "Shift", "4"] },
+      { w: ["Ctrl", "A"], m: ["Cmd", "A"] },
+      { w: ["Ctrl", "S"], m: ["Cmd", "S"] },
     ];
     const kb = document.getElementById("kb"), A = document.getElementById("kb-a"), B = document.getElementById("kb-b");
     const label = document.getElementById("kb-label"), chips = document.getElementById("kb-chips");
     const from = document.getElementById("kb-from"), to = document.getElementById("kb-to");
     let dir = "w2m", cur = 0, custom = null, auto = true;
+    const shiftLabel = () => window.siteI18n?.[lang]?.shift ?? window.siteI18n?.en?.shift ?? "shift";
     const cap = k => {
-      const shift = lang === "fr" ? "maj" : "shift";
+      const shift = shiftLabel();
       const map = { Cmd: ["⌘", "cmd"], Shift: ["⇧", shift], Ctrl: ["ctrl", ""], Alt: ["alt", ""], Win: ["win", ""], Tab: ["⇥", "tab"] };
       const [main, sub] = map[k] || [k, ""];
       return `<kbd class="${main.length > 2 ? "wide" : ""}">${main}${sub ? `<small>${sub}</small>` : ""}</kbd>`;
@@ -161,8 +48,10 @@
       to.textContent = dir === "w2m" ? "Mac" : "Windows";
       row(A, a, 0);
       row(B, b, 0.28);
-      label.textContent = custom ? t("dyn.yours") : s[lang];
-      chips.innerHTML = SC.map((x, i) => `<button type="button" class="${!custom && i === cur ? "on" : ""}" data-i="${i}">${x[lang]}</button>`).join("");
+      const scLabels = window.siteI18n?.[lang]?.shortcuts ?? [];
+      const enLabels = window.siteI18n?.en?.shortcuts ?? [];
+      label.textContent = custom ? t("dyn.yours") : (scLabels[cur] ?? enLabels[cur]);
+      chips.innerHTML = SC.map((x, i) => `<button type="button" class="${!custom && i === cur ? "on" : ""}" data-i="${i}">${scLabels[i] ?? enLabels[i]}</button>`).join("");
       kb.querySelectorAll(".kb-dir button").forEach(b2 => b2.classList.toggle("on", b2.dataset.dir === dir));
     }
     window.__kb = render;

@@ -1,0 +1,540 @@
+en	Español
+Looking for a device…	Buscando un dispositivo…
+Pause	Pausar
+Settings…	Ajustes…
+Quit Traverse	Salir de Traverse
+Resume Traverse	Reactivar Traverse
+Failed: {}	Error: {}
+Allow Traverse: Settings › Privacy › Accessibility	Permite Traverse: Ajustes › Privacidad › Accesibilidad
+“{}” wants to connect to this computer with Traverse.\n\nAccept?	«{}» quiere conectarse a este ordenador con Traverse.\n\n¿Aceptar?
+Connected to {}	Conectado a {}
+{} declined the connection	{} rechazó la conexión
+Error: the code has 8 characters (e.g. ABCD-EFGH).	Error: el código tiene 8 caracteres (p. ej. ABCD-EFGH).
+Error: that's this computer's code. Type the one shown on the other computer.	Error: es el código de este ordenador. Escribe el que aparece en el otro.
+Code saved: connecting…	Código guardado: conectando…
+Request sent to {}: accept on that computer.	Solicitud enviada a {}: acéptala en ese ordenador.
+Device not found: try again.	Dispositivo no encontrado: inténtalo de nuevo.
+General	General
+Devices	Dispositivos
+Switching	Cambio
+Updates	Actualizaciones
+About	Acerca de
+Welcome to Traverse	Bienvenido a Traverse
+One mouse and keyboard for all your computers. A few settings and you're ready.	Un ratón y un teclado para todos tus ordenadores. Unos ajustes y listo.
+Language	Idioma
+Automatic (system language)	Automático (idioma del sistema)
+Choose	Elegir
+Find your other computer	Encuentra tu otro ordenador
+Install Traverse on the other computer (same Wi-Fi or router), then click Connect and accept over there.	Instala Traverse en el otro ordenador (misma Wi-Fi o router), luego pulsa Conectar y acepta allí.
+Searching…	Buscando…
+No other computer with Traverse yet.	Todavía no hay otro ordenador con Traverse.
+Connected	Conectado
+Connect	Conectar
+This computer's code, if needed: {}	Código de este ordenador, si hace falta: {}
+Where is it?	¿Dónde está?
+Click the side of your screen where each computer is. The mouse will cross through that edge.	Haz clic en el lado de tu pantalla donde está cada ordenador. El ratón pasará por ese borde.
+No computer connected	Ningún ordenador conectado
+You can add some later in Settings › Devices.	Podrás añadirlos más tarde en Ajustes › Dispositivos.
+Back	Atrás
+Finish	Terminar
+Skip	Omitir
+Next	Siguiente
+Later	Más tarde
+Press the new combination… (Esc alone to cancel)	Pulsa la nueva combinación… (solo Esc para cancelar)
+From any keyboard: every computer gets its own mouse back.	Desde cualquier teclado: cada ordenador recupera su ratón.
+Panic key	Tecla de pánico
+Cancel	Cancelar
+Change	Cambiar
+Default	Por defecto
+Panic key reset	Tecla de pánico restablecida
+Error: this key isn't supported.	Error: esta tecla no es compatible.
+Error: add at least Ctrl, Alt or Shift to the combination.	Error: añade al menos Ctrl, Alt o Mayús a la combinación.
+Panic key saved	Tecla de pánico guardada
+Traverse isn't running	Traverse no está en marcha
+Mouse/keyboard sharing is stopped.	El uso compartido de ratón y teclado está detenido.
+Start	Iniciar
+Mouse, keyboard, clipboard… Switching it here switches it on the other computer too.	Ratón, teclado, portapapeles… Cambiarlo aquí también lo cambia en el otro ordenador.
+Paused: still connected, but nothing goes from one computer to the other.	En pausa: sigues conectado, pero nada pasa de un ordenador a otro.
+Traverse on	Traverse activado
+Traverse paused	Traverse en pausa
+Initial setup	Configuración inicial
+Go through the first-launch steps again.	Repetir los pasos del primer inicio.
+Restart	Reiniciar
+Appearance	Apariencia
+System	Sistema
+Light	Claro
+Dark	Oscuro
+Appearance saved	Apariencia guardada
+Start with Windows	Iniciar con Windows
+Traverse starts with the computer.	Traverse se inicia con el ordenador.
+This device's name	Nombre de este dispositivo
+Shown on the other computer.	Se muestra en el otro ordenador.
+Name	Nombre
+Name saved	Nombre guardado
+Shared clipboard	Portapapeles compartido
+Text, images and files copied on one computer can be pasted on the other.	El texto, las imágenes y los archivos copiados en un ordenador se pegan en el otro.
+Shared clipboard on	Portapapeles compartido activado
+Shared clipboard off	Portapapeles compartido desactivado
+Synced lock and sleep	Bloqueo y reposo sincronizados
+Locking or sleeping one computer does the same on the other.	Bloquear o suspender un ordenador hace lo mismo en el otro.
+Sync on	Sincronización activada
+Sync off	Sincronización desactivada
+Drag files	Arrastrar archivos
+A file dragged against the edge lands in Downloads on the other computer.	Un archivo arrastrado contra el borde llega a Descargas en el otro ordenador.
+Setting saved	Ajuste guardado
+Drag links	Arrastrar enlaces
+A link, or the padlock in the address bar, dragged against the edge opens the page on the other computer.	Un enlace o el candado de la barra de direcciones arrastrado contra el borde abre la página en el otro ordenador.
+Status	Estado
+My computers	Mis ordenadores
+None yet	Ninguno por ahora
+Connect a computer from the list below (up to 4, one per side of the screen).	Conecta un ordenador de la lista de abajo (hasta 4, uno por lado de la pantalla).
+Connected. Choose which side of the screen it's on.	Conectado. Elige en qué lado de la pantalla está.
+Offline	Sin conexión
+Forget	Olvidar
+Left	Izquierda
+Right	Derecha
+Top	Arriba
+Bottom	Abajo
+Position saved (on the other computer too)	Posición guardada (también en el otro ordenador)
+Computer forgotten	Ordenador olvidado
+On this network	En esta red
+No other computer found	No se encontró ningún otro ordenador
+Start Traverse on the other computer (same Wi-Fi or router).	Abre Traverse en el otro ordenador (misma Wi-Fi o router).
+{}. Click Connect, then accept on that computer.	{}. Pulsa Conectar y acepta en ese ordenador.
+This device's code	Código de este dispositivo
+To type on the other computer.	Para escribir en el otro ordenador.
+Copy	Copiar
+Code copied	Código copiado
+New code	Nuevo código
+Devices already paired will need to type the code again.	Los dispositivos ya emparejados tendrán que volver a escribir el código.
+Generate	Generar
+New code generated	Nuevo código generado
+Other way: type the code shown in its settings, Devices tab.	Otro método: escribe el código que aparece en sus ajustes, pestaña Dispositivos.
+Another computer's code	Código de otro ordenador
+Add	Añadir
+Optional, if the computers don't find each other.	Opcional, si los ordenadores no se encuentran solos.
+Optional, if the computers don't find each other. This computer: {}	Opcional, si los ordenadores no se encuentran solos. Este ordenador: {}
+Other device's IP address	Dirección IP del otro dispositivo
+Address saved	Dirección guardada
+Invalid address (e.g. 192.168.1.20)	Dirección no válida (p. ej. 192.168.1.20)
+Side of each computer	Lado de cada ordenador
+Set in Devices › My computers.	Se ajusta en Dispositivos › Mis ordenadores.
+Open	Abrir
+Push time	Tiempo de empuje
+How long to push against the edge before switching (0.2 to 10 s).	Tiempo empujando contra el borde antes de cambiar (0,2 a 10 s).
+Duration saved	Duración guardada
+Games	Juegos
+Disabled when a game hides or locks the mouse.	Desactivado cuando un juego oculta o bloquea el ratón.
+Translated shortcuts	Atajos traducidos
+Using a PC keyboard on a Mac (or the other way round), shortcuts do the same thing.	Con el teclado de un PC en un Mac (o al revés), los atajos hacen lo mismo.
+No switching in fullscreen	Sin cambio en pantalla completa
+Fullscreen games (Roblox, Valorant…) and videos: the mouse never switches computers.	Juegos (Roblox, Valorant…) y vídeos en pantalla completa: el ratón nunca cambia de ordenador.
+Excluded apps	Apps excluidas
+Never switch while one of them is in front. Names separated by commas.	Nunca cambiar mientras una de ellas está en primer plano. Nombres separados por comas.
+Excluded apps saved	Apps excluidas guardadas
+Installed version	Versión instalada
+Automatic updates	Actualizaciones automáticas
+Checked every 6 hours.	Se comprueban cada 6 horas.
+Check now	Buscar
+Version {}	Versión {}
+One mouse and keyboard for several computers. Push the mouse against the chosen edge: it moves to the other screen.	Un ratón y un teclado para varios ordenadores. Empuja el ratón contra el borde elegido: pasa a la otra pantalla.
+Settings and log: {}	Ajustes y registro: {}
+This screen	Esta pantalla
+No device connected	Ningún dispositivo conectado
+Paused (connected to {})	En pausa (conectado a {})
+You're controlling {}	Estás controlando {}
+Controlled by {}	Controlado por {}
+Uninstall Traverse from this computer?	¿Desinstalar Traverse de este ordenador?
+Traverse has been uninstalled.	Traverse se ha desinstalado.
+Installation failed: {}	No se pudo instalar: {}
+Network unavailable (port {} in use?): {}	Red no disponible (¿puerto {} ocupado?): {}
+Decline	Rechazar
+Accept	Aceptar
+Win + Shift + S	Win + Mayús + S
+Cmd + Shift + 4	Cmd + Mayús + 4
+Print Screen	Impr Pant
+Cmd + Shift + 3	Cmd + Mayús + 3
+Ctrl + Shift + Esc	Ctrl + Mayús + Esc
+Cmd + Option + Esc	Cmd + Opción + Esc
+Cmd + Space	Cmd + Espacio
+Cmd + Option + Space	Cmd + Opción + Espacio
+Cmd + Shift + Z	Cmd + Mayús + Z
+Option + ← →	Opción + ← →
+Home / End	Inicio / Fin
+Error: that's this device's code. Type the one shown on the other computer.	Error: es el código de este dispositivo. Escribe el que aparece en el otro ordenador.
+Error: add at least Ctrl, Option or Shift to the combination.	Error: añade al menos Ctrl, Opción o Mayús a la combinación.
+Return	Intro
+Esc	Esc
+Backspace	Retroceso
+Space	Espacio
+Home	Inicio
+Page Up	Re Pág
+Delete	Eliminar
+End	Fin
+Page Down	Av Pág
+Key {}	Tecla {}
+Shift	Mayús
+Option	Opción
+Open Settings	Abrir Ajustes
+Permissions	Permisos
+macOS needs your OK. Turn Traverse on in both lists (if Traverse is already there, remove it with − and add it back with +).	macOS necesita tu permiso. Activa Traverse en las dos listas (si ya está, quítalo con − y vuelve a añadirlo con +).
+Accessibility (required)	Accesibilidad (obligatorio)
+To move the mouse and type on this Mac.	Para mover el ratón y escribir en este Mac.
+Screen Recording (recommended)	Grabación de pantalla (recomendado)
+Only for the distortion animation when switching. Without it, a simple glow is shown.	Solo para la animación de deformación al cambiar. Sin ella, se muestra un simple brillo.
+Open at login	Abrir al iniciar sesión
+Traverse starts with the Mac.	Traverse se inicia con el Mac.
+Save	Guardar
+Shown on the other computer. Click the field to change it.	Se muestra en el otro ordenador. Haz clic en el campo para cambiarlo.
+None yet. Connect a computer from the list below (up to 4, one per side of the screen).	Ninguno por ahora. Conecta un ordenador de la lista de abajo (hasta 4, uno por lado de la pantalla).
+On	Activado
+Distortion effect	Efecto de deformación
+The screen bends when switching from one computer to the other.	La pantalla se deforma al pasar de un ordenador a otro.
+Needs the “Screen Recording” permission for Traverse. Otherwise, a simple glow is shown.	Necesita el permiso «Grabación de pantalla» para Traverse. Si no, se muestra un simple brillo.
+Disabled when an app hides the mouse.	Desactivado cuando una app oculta el ratón.
+Converted shortcuts	Atajos convertidos
+Step {} of {}	Paso {} de {}
+Folder for received files	Carpeta de archivos recibidos
+Choose…	Elegir…
+Desktop	Escritorio
+Downloads	Descargas
+Where should received files go?	¿Dónde guardar los archivos recibidos?
+Folder saved	Carpeta guardada
+Traverse has been updated (v{}).	Traverse se ha actualizado (v{}).
+Connect a computer in Devices first.	Primero conecta un ordenador en Dispositivos.
+No answer from {}. Make sure Traverse is up to date there, then try again.	Sin respuesta de {}. Comprueba que Traverse está actualizado allí y vuelve a intentarlo.
+Send files…	Enviar archivos…
+Sending {} item(s) to {}…	Enviando {} elemento(s) a {}…
+Received: {}	Recibido: {}
+{} items received	{} elementos recibidos
+Files to send to the other computer	Archivos para enviar al otro ordenador
+Send	Enviar
+Checked every hour.	Se comprueban cada hora.
+Uninstall Traverse	Desinstalar Traverse
+Uninstall…	Desinstalar…
+Removes the app from this computer. Your settings are kept.	Quita la app de este ordenador. Tus ajustes se conservan.
+Allow	Permitir
+Never sleep	No suspender nunca
+This computer no longer goes to sleep and the screen no longer turns off on its own.	Este ordenador ya no se suspende y la pantalla no se apaga sola.
+Your options	Tus opciones
+Choose what Traverse shares. You can change everything later in settings.	Elige lo que comparte Traverse. Todo se puede cambiar en los ajustes.
+Sending	Enviando
+Sent	Enviado
+Receiving	Recibiendo
+Received	Recibido
+Transfer interrupted	Transferencia interrumpida
+Files	Archivos
+Show	Mostrar
+{} of {}	{} de {}
+{} of {}, {}/s, {} left	{} de {}, {}/s, quedan {}
+And {} more	Y {} más
+{} and {} more	{} y {} más
+Transfers	Transferencias
+On all your computers	En todos tus ordenadores
+Changed here, changed on every connected computer.	Si lo cambias aquí, cambia en cada ordenador conectado.
+On this computer only	Solo en este ordenador
+Each computer keeps its own choice.	Cada ordenador mantiene su propia elección.
+Main computer	Ordenador central
+{} has an older version of Traverse ({}): update it to {} so they work together.	{} tiene una versión antigua de Traverse ({}): actualízala a {} para que funcionen juntos.
+{} has a newer version of Traverse ({}): update this computer so they work together.	{} tiene una versión más reciente de Traverse ({}): actualiza este ordenador para que funcionen juntos.
+A Traverse update is available ({}).\n\nDo you want to install it now?	Hay una actualización de Traverse disponible ({}).\n\n¿Quieres instalarla ahora?
+Version {} available.	Versión {} disponible.
+Up to date (v{})	Actualizado (v{})
+Installing, please wait…	Instalando, espera…
+Traverse will restart by itself in a few seconds.	Traverse se reiniciará solo en unos segundos.
+Install	Instalar
+Do you want to install update {}?	¿Quieres instalar la actualización {}?
+Traverse restarts by itself, it only takes a few seconds.	Traverse se reinicia solo, tarda unos segundos.
+Experimental versions	Versiones experimentales
+Get new features before everyone else. They may have bugs.	Recibe las novedades antes que nadie. Pueden tener errores.
+One mouse and keyboard for all your computers.	Un ratón y un teclado para todos tus ordenadores.
+Traverse starts by itself when you sign in.	Traverse se inicia solo al iniciar sesión.
+Desktop shortcut	Acceso directo en el escritorio
+Copying Traverse…	Copiando Traverse…
+Creating shortcuts…	Creando accesos directos…
+Almost done…	Casi listo…
+Traverse is installed	Traverse está instalado
+Install it on your other computer too, then click Connect.	Instálalo también en tu otro ordenador y pulsa Conectar.
+Open Traverse	Abrir Traverse
+The installation could not finish.	La instalación no pudo terminar.
+Close	Cerrar
+Sound	Sonido
+Sound from other computers	Sonido de los otros ordenadores
+What you hear in this computer's headset or speakers.	Lo que oyes en los auriculares o altavoces de este ordenador.
+The computer I'm controlling	El del ordenador que controlo
+All at the same time	Todos a la vez
+Only this computer's sound	Solo el sonido de aquí
+Share this computer's sound	Compartir el sonido de este ordenador
+Others hear it when they control it (or all the time, as they choose).	Los demás lo oyen cuando lo controlan (o siempre, según elijan).
+My microphone works on the controlled computer	Mi micrófono funciona en el ordenador controlado
+The other computer needs a virtual microphone: "Traverse Micro" on Mac (Settings › Sound), VB-Cable on Windows.	El otro ordenador necesita un micrófono virtual: «Traverse Micro» en Mac (Ajustes › Sonido), VB-Cable en Windows.
+No sound is being shared right now.	Ahora mismo no se comparte sonido.
+About 50 ms of delay: perfect for music, videos and calls.	Unos 50 ms de retraso: perfecto para música, vídeos y llamadas.
+Installed	Instalado
+Install…	Instalar…
+"Traverse Micro" virtual microphone	Micrófono virtual «Traverse Micro»
+The microphone of the computer controlling this one arrives here: pick "Traverse Micro" as the microphone in Discord, Zoom, FaceTime…	El micrófono del ordenador que te controla llega aquí: elige «Traverse Micro» como micrófono en Discord, Zoom, FaceTime…
+You're hearing {}	Estás oyendo {}
+This computer's sound goes to {}	El sonido de aquí va a {}
+Your microphone goes to {}	Tu micrófono va a {}
+"Traverse Micro" is installed: pick it as the microphone in your apps.	«Traverse Micro» está instalado: elígelo como micrófono en tus apps.
+Settings	Ajustes
+Export	Exportar
+Import…	Importar…
+Wake up	Despertar
+Wake-up signal sent	Señal de activación enviada
+Synced light/dark theme	Tema claro/oscuro sincronizado
+Switch one computer to dark mode: the others follow.	Pon un ordenador en modo oscuro: los demás lo siguen.
+Keep a copy of your settings, or reuse another computer's.	Guarda una copia de tus ajustes o reutiliza los de otro ordenador.
+Settings exported to Downloads	Ajustes exportados a Descargas
+Export failed	No se pudo exportar
+Settings imported: reopen the settings window to see them.	Ajustes importados: vuelve a abrir la ventana de ajustes para verlos.
+Import failed: {}	No se pudo importar: {}
+This computer's address is unknown: it must have been connected at least once.	Dirección de este ordenador desconocida: debe haberse conectado al menos una vez.
+Battery {}%, charged	Batería {} %, cargada
+Battery {}%, charging (full in {})	Batería {} %, cargando (llena en {})
+Battery {}%, charging	Batería {} %, cargando
+Battery {}%, {} left	Batería {} %, quedan {}
+Battery {}%	Batería {} %
+Update Traverse on {}	Actualiza Traverse en {}
+Update Traverse on this computer	Actualiza Traverse en este ordenador
+Shared note…	Nota compartida…
+Recent clipboard	Portapapeles reciente
+Image ({} KB)	Imagen ({} KB)
+{} files	{} archivos
+Note shared between your computers. Save it: it arrives on the others.\n	Nota compartida entre tus ordenadores. Guárdala: llega a los demás.\n
+OK	OK
+Uninstall	Desinstalar
+Documents	Documentos
+Pictures	Imágenes
+Videos	Vídeos
+Music	Música
+Drive	Disco
+Choose this folder	Elegir esta carpeta
+Empty folder	Carpeta vacía
+No file chosen (Ctrl to choose several)	Ningún archivo elegido (Ctrl para elegir varios)
+{} item(s) chosen	{} elemento(s) elegido(s)
+Automatic game mode	Modo juego automático
+Fullscreen game or video: shared clipboard and pop-ups paused.	Juego o vídeo a pantalla completa: portapapeles compartido y avisos en pausa.
+Game mode: clipboard paused	Modo juego: portapapeles en pausa
+Statistics	Estadísticas
+{} switches between computers · {} shared copies · {} files sent	{} cambios entre ordenadores · {} copias compartidas · {} archivos enviados
+Pomodoro	Pomodoro
+Timer stopped	Temporizador detenido
+Focus (25 min)	Concentración (25 min)
+Break (5 min)	Descanso (5 min)
+Stop	Detener
+Focus: {} min left	Concentración: quedan {} min
+Break: {} min left	Descanso: quedan {} min
+25 minutes of focus: take a 5-minute break.	25 minutos de concentración: tómate un descanso de 5 minutos.
+Break's over: back to it!	Fin del descanso: ¡a seguir!
+Other computers	Otros ordenadores
+Screenshot	Captura de pantalla
+Open an app	Abrir una app
+Screenshot requested: it will arrive in Downloads.	Captura solicitada: llegará a Descargas.
+Text shortcuts	Atajos de texto
+Type ;mail then space: replaced by your address, in every app. The same on all your computers.	Escribe ;mail y luego espacio: se sustituye por tu dirección, en todas las apps. Iguales en todos tus ordenadores.
+Prefix	Prefijo
+What you type before the keyword.	Lo que escribes antes de la palabra clave.
+Replace after a space	Sustituir tras un espacio
+Replace right away	Sustituir enseguida
+keyword	palabra clave
+text (empty = off)	texto (vacío = desactivado)
+{date} and {time} are replaced by the date and time.	{date} y {time} se sustituyen por la fecha y la hora.
+Shortcuts saved (on your other computers too)	Atajos guardados (también en tus otros ordenadores)
+Replace	Sustituir
+Send to phone	Enviar al teléfono
+Files…	Archivos…
+The clipboard	El portapapeles
+Scan with your phone's camera	Escanea con la cámara del teléfono
+Same Wi-Fi as this computer. Valid for 10 minutes.	Mismo Wi-Fi que este ordenador. Válido 10 minutos.
+The clipboard is empty.	El portapapeles está vacío.
+Copied	Copiado
+Copy text	Copiar texto
+Sent from your computer.	Enviado desde tu ordenador.
+Image	Imagen
+Shared folder	Carpeta compartida
+Traverse Shared	Traverse compartido
+What you put in "Traverse Shared" (your home folder) is copied to your other computers.	Lo que guardes en «Traverse compartido» (tu carpeta personal) se copia en tus otros ordenadores.
+View its screen	Ver su pantalla
+{}'s screen	Pantalla de {}
+Connecting to the screen…	Conectando con la pantalla…
+{} is viewing your screen	{} está viendo tu pantalla
+Microphone	Micrófono
+Focus	Concentración
+Break	Descanso
+Hide	Ocultar
+Listen	Escuchar
+File…	Archivo…
+System default	El del sistema
+Output for other computers' sound	Salida del sonido de los demás
+Headset or speakers where the other computers' sound plays.	Auriculares o altavoces donde suena el sonido de los otros ordenadores.
+The one sent to the computer you're controlling.	El que se envía al ordenador que controlas.
+Mute here when the sound goes elsewhere	Silenciar aquí cuando el sonido va a otro lado
+When this computer's sound goes to another one's headset, it's no longer heard here.	Cuando el sonido de este ordenador va a los auriculares de otro, ya no se oye aquí.
+Focus time is over: take a break.	Fin de la concentración: tómate un descanso.
+Focus (minutes)	Concentración (minutos)
+Break (minutes)	Descanso (minutos)
+Start it from the icon menu. The time left is shown live.	Inícialo desde el menú del icono. El tiempo restante se muestra en directo.
+End sound	Sonido final
+Pomodoro end sound	Sonido final del Pomodoro
+Keyword	Palabra clave
+Text (empty = off)	Texto (vacío = desactivado)
+What's new	What's new
+Set up	Set up
+Got it	Got it
+Traverse {}: here's what changed.	Traverse {}: here's what changed.
+What's new page	What's new page
+After an update, here's what changed, with a shortcut to each setting.	After an update, here's what changed, with a shortcut to each setting.
+More complete first-time setup	More complete first-time setup
+One quick last step: sound, microphone, your address for ;mail, the shared folder.	One quick last step: sound, microphone, your address for ;mail, the shared folder.
+More reliable browser windows	More reliable browser windows
+Drag a browser window against the edge: its page opens on the other computer.	Drag a browser window against the edge: its page opens on the other computer.
+Sound: only the computer you control	Sound: only the computer you control
+The apps of the computer you're on go quiet while you control another one.	The apps of the computer you're on go quiet while you control another one.
+Choose the sound output and microphone	Choose the sound output and microphone
+Choose where other computers' sound plays and which microphone is sent.	Choose where other computers' sound plays and which microphone is sent.
+Live, adjustable Pomodoro	Live, adjustable Pomodoro
+Live time left, your own durations and end sound.	Live time left, your own durations and end sound.
+Type ;mail then space: replaced by your text, in every app.	Type ;mail then space: replaced by your text, in every app.
+Icon menu: files or the clipboard, with a QR code to scan.	Icon menu: files or the clipboard, with a QR code to scan.
+"Traverse Shared" is the same on all your computers.	"Traverse Shared" is the same on all your computers.
+View another computer's screen	View another computer's screen
+Icon menu › Other computers: a small live window.	Icon menu › Other computers: a small live window.
+Pomodoro, statistics, game mode	Pomodoro, statistics, game mode
+A shared timer, your usage numbers, and game mode in fullscreen.	A shared timer, your usage numbers, and game mode in fullscreen.
+Remote screenshot and apps	Remote screenshot and apps
+Icon menu › Other computers: take a screenshot or open one of its apps.	Icon menu › Other computers: take a screenshot or open one of its apps.
+Battery and wake-up	Battery and wake-up
+Every computer's battery, and a button to wake up one that's asleep.	Every computer's battery, and a button to wake up one that's asleep.
+Synced theme	Synced theme
+Recent clipboard and shared note	Recent clipboard and shared note
+In the icon menu: your latest copies and a shared note.	In the icon menu: your latest copies and a shared note.
+Export and import settings	Export and import settings
+Shared sound and microphone	Shared sound and microphone
+One computer's sound in the headset plugged into the other, and your microphone too.	One computer's sound in the headset plugged into the other, and your microphone too.
+Windows from one screen to another	Windows from one screen to another
+Browser and document windows move to the other computer.	Browser and document windows move to the other computer.
+Get new features before everyone else.	Get new features before everyone else.
+Final touches	Final touches
+Already set up for you: change anything, or click Finish.	Already set up for you: change anything, or click Finish.
+In your headset, you hear	In your headset, you hear
+Other computers' sound plays on this one.	Other computers' sound plays on this one.
+The computer I control	The computer I control
+The ;mail shortcut	The ;mail shortcut
+Type ;mail then space: your address types itself. Optional.	Type ;mail then space: your address types itself. Optional.
+your.address@example.com	your.address@example.com
+"Traverse Shared" the same on all your computers.	"Traverse Shared" the same on all your computers.
+Today: {} — 7 days: {}	Hoy: {} — 7 días: {}
+Today and over 7 days, in About.	Hoy y en 7 días, en Acerca de.
+With “lock together”, unlocking one computer wakes the others' screens.	Con «bloquear juntos», desbloquear un ordenador enciende la pantalla de los demás.
+Batteries, sound, timer and transfers of all your computers, at a glance.	Baterías, sonido, temporizador y transferencias de todos tus ordenadores, de un vistazo.
+Unlocking wakes the other screens	Desbloquear enciende las otras pantallas
+Sending {}: {} %	Enviando {}: {} %
+Receiving {}: {} %	Recibiendo {}: {} %
+Here: {}	Aquí: {}
+Icon menu › History › Pin latest copy: your favourite texts, on all your computers.	Menú del icono › Historial › Fijar la última copia: tus textos favoritos, en todos tus ordenadores.
+Edit list…	Editar la lista…
+Where's my mouse?	¿Dónde está mi ratón?
+Pinned clipboard	Portapapeles fijado
+Shortcut saved	Atajo guardado
+Shortcut to switch computer	Atajo para cambiar de ordenador
+Shake the mouse: a circle shows where it is.	Agita el ratón: un círculo muestra dónde está.
+Only copied text can be pinned.	Solo se puede fijar un texto copiado.
+Time spent on each computer	Tiempo en cada ordenador
+Everything at a glance in the icon menu	Todo el estado en el menú del icono
+A key combination of your choice: press once to go to the other computer, again to come back.	Una combinación de teclas a elegir: una vez pasas al otro ordenador, otra vez vuelves.
+Once: you go to the other computer. Again: you come back.	Una vez: pasas al otro ordenador. Otra vez: vuelves.
+Pin latest copy	Fijar la última copia
+Pinned	Fijados
+Same Wi-Fi as this computer. {} left.	Misma Wi-Fi que este ordenador. Quedan {}.
+Expired: send again from the icon menu.	Caducado: vuelve a enviar desde el menú del icono.
+Ctrl + wheel	Ctrl + rueda
+The right characters, whatever the keyboard	Los caracteres correctos, sea cual sea el teclado
+- _ @ # { } [ ] | and other symbols now type the right character between PC and Mac keyboards.	- _ @ # { } [ ] | y los demás signos por fin escriben el carácter correcto entre teclado de PC y de Mac.
+More shortcuts translated	Más atajos traducidos
+Ctrl+Tab, Win+Tab, Win+L, Win+↓, Ctrl+Win+← →, F5, Ctrl+wheel… and their Mac equivalents.	Ctrl+Tab, Win+Tab, Win+L, Win+↓, Ctrl+Win+← →, F5, Ctrl+rueda… y sus equivalentes en Mac.
+Trackpad gestures on the PC	Gestos del trackpad en el PC
+Pinch to zoom, swipe with several fingers to switch desktops or see all windows.	Pellizca para hacer zoom, desliza con varios dedos para cambiar de escritorio o ver las ventanas.
+QR code: live time left	Código QR: tiempo restante en directo
+The phone window shows how long the address stays valid.	La ventana del teléfono muestra cuánto tiempo sigue siendo válida la dirección.
+Alignment: drag the handles to choose which part of the edge leads to this computer.	Alineación: arrastra los tiradores para elegir qué parte del borde lleva a este ordenador.
+Alignment saved	Alineación guardada
+Phone app	App del teléfono
+Phone app…	App del teléfono…
+Apply	Aplicar
+Last applied	Aplicado por último
+Long-press the text to copy it	Mantén pulsado el texto para copiarlo
+No files found.	No se encontró ningún archivo.
+Search	Buscar
+Search on {}	Buscar en {}
+Find a file…	Buscar un archivo…
+Choose photos or files	Elegir fotos o archivos
+Click Get: the file arrives in Downloads.	Haz clic en Recuperar: el archivo llega a Descargas.
+Copy its clipboard	Copiar su portapapeles
+Into the Explorer or Finder window, or onto the desktop, under the mouse. Otherwise: the folder below.	En la ventana del Explorador o del Finder, o en el escritorio, bajo el ratón. Si no: la carpeta de abajo.
+Requested	Solicitado
+From the computer	Desde el ordenador
+Drop where I release	Soltar donde lo suelto
+Save your current settings under a name, then come back to them in one click.	Guarda tus ajustes actuales con un nombre y vuelve a ellos con un clic.
+Send text	Enviar el texto
+Send to the computer	Enviar al ordenador
+Drag files here to keep them at hand.	Arrastra archivos aquí para tenerlos a mano.
+Manage profiles…	Gestionar perfiles…
+Printing {}…	Imprimiendo {}…
+Print a file here…	Imprimir un archivo aquí…
+File name	Nombre del archivo
+Profile name	Nombre del perfil
+Open the page, then Share › Add to Home Screen. Same Wi-Fi as this computer.	Abre la página y luego Compartir › Añadir a pantalla de inicio. Misma Wi-Fi que este ordenador.
+No local network	Sin red local
+Couldn't apply profile: {}	No se pudo aplicar el perfil: {}
+Profile “{}” applied	Perfil «{}» aplicado
+Profile “{}” saved	Perfil «{}» guardado
+Profiles	Perfiles
+QR code	Código QR
+Remove	Quitar
+Received from phone: {}	Recibido del teléfono: {}
+Getting {}…	Recuperando {}…
+Get	Recuperar
+Type part of the name, then Enter.	Escribe parte del nombre y pulsa Intro.
+Text	Texto
+Text received from phone: it's in the clipboard.	Texto recibido del teléfono: está en el portapapeles.
+A page on the phone's home screen: send photos, files and text to this computer.	Una página en la pantalla de inicio del teléfono: envía fotos, archivos y texto a este ordenador.
+To {}	A {}
+Type or paste here…	Escribe o pega aquí…
+Shelf	Estante
+A dragged file lands in the folder or on the desktop where you release it.	Un archivo arrastrado llega a la carpeta o al escritorio donde lo sueltas.
+Find a file on the other computer	Buscar un archivo en el otro ordenador
+Icon menu › Other computers: search by name, then get it.	Menú del icono › Otros ordenadores: busca por nombre y recupéralo.
+Print on the other computer	Imprimir en el otro ordenador
+Icon menu › Other computers › Print a file here.	Menú del icono › Otros ordenadores › Imprimir un archivo aquí.
+Set files aside on the edge of the screen, send them whenever you like.	Deja archivos a un lado de la pantalla y envíalos cuando quieras.
+Screen alignment	Alineación de pantallas
+Choose which part of the edge leads to each computer.	Elige qué parte del borde lleva a cada ordenador.
+Sound follows the headset	El sonido sigue a los auriculares
+Plug or unplug a headset: the other computers' sound and the mic follow.	Conecta o desconecta unos auriculares: el sonido de los otros ordenadores y el micro siguen.
+Live, light	Directo ligero
+Live, normal	Directo normal
+Live, high quality	Directo alta calidad
+Live screen	Pantalla en directo
+Simple preview (one image per second)	Vista simple (una imagen por segundo)
+Icon menu › Other computers › View its screen: pick Live light, normal or high quality, then share the window in Discord.	Menú del icono › Otros ordenadores › Ver su pantalla: elige Directo ligero, normal o alta calidad y comparte la ventana en Discord.
+double-click: full screen	doble clic: pantalla completa
+Use its camera	Usar su cámara
+Stop its camera	Detener su cámara
+Share my camera	Compartir mi cámara
+On your PC: icon menu › Other computers › Use its camera. On only while the PC uses it (green light).	En tu PC: menú del icono › Otros ordenadores › Usar su cámara. Encendida solo mientras el PC la usa (luz verde).
+Camera off: on the Mac, turn on "Share my camera" in Settings › General.	Cámara apagada: en el Mac, activa «Compartir mi cámara» en Ajustes › General.
+macOS blocks the camera: on the Mac, allow Traverse in System Settings › Privacy › Camera.	macOS bloquea la cámara: en el Mac, permite Traverse en Ajustes del Sistema › Privacidad › Cámara.
+This computer has no usable camera.	Este ordenador no tiene una cámara utilizable.
+{} asks for your camera. To accept: Settings › General › Share my camera.	{} pide tu cámara. Para aceptar: Ajustes › General › Compartir mi cámara.
+{} is using your camera	{} está usando tu cámara
+For Discord to see the Mac's camera, this PC needs OBS Studio (free). Install it once, no need to open it, then try again.	Para que Discord vea la cámara del Mac, este PC necesita OBS Studio (gratis). Instálalo una vez, sin abrirlo, y vuelve a intentarlo.
+Open obsproject.com	Abrir obsproject.com
+OBS is already using its virtual camera: stop it in OBS, then try again.	OBS ya usa su cámara virtual: detenla en OBS y vuelve a intentarlo.
+Camera ready: in Discord, pick "OBS Virtual Camera".	Cámara lista: en Discord, elige «OBS Virtual Camera».
+Mac camera on the PC	Cámara del Mac en el PC
+On the PC: icon menu › Other computers › Use its camera. Discord sees it as "OBS Virtual Camera".	En el PC: menú del icono › Otros ordenadores › Usar su cámara. Discord la ve como «OBS Virtual Camera».
+Del	Supr
+Insert	Insert
+Key	Tecla

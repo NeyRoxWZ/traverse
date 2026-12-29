@@ -25,11 +25,11 @@ pub fn root() -> PathBuf {
     }
     let home = config::home();
     // Un dossier déjà créé (dans une autre langue) est repris tel quel.
-    let existing = ["Traverse partagé", "Traverse Shared", "Traverse compartido", "Traverse geteilt", "Traverse compartilhado", "Traverse condiviso"]
-        .iter()
+    let existing = crate::i18n::all_translations("Traverse Shared")
+        .into_iter()
         .map(|n| home.join(n))
         .find(|p| p.is_dir());
-    let r = existing.unwrap_or_else(|| home.join(crate::i18n::tr("Traverse partagé")));
+    let r = existing.unwrap_or_else(|| home.join(crate::i18n::tr("Traverse Shared")));
     let _ = std::fs::create_dir_all(&r);
     S.lock().unwrap().root = Some(r.clone());
     r

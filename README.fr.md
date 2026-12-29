@@ -2,7 +2,7 @@
   <img src="assets/logo-color.png" width="100" alt="Traverse">
   <h1>Traverse</h1>
   <p>Utilisez le même clavier et la même souris sur vos Mac et PC Windows, avec un presse-papiers partagé.</p>
-  <p><a href="https://github.com/NeyRoxWZ/traverse/releases/latest"><strong>Télécharger</strong></a> · <a href="https://neyroxwz.github.io/traverse/">Site et démo</a> · <a href="https://github.com/NeyRoxWZ/traverse">Code source</a> · <a href="README.md">English</a></p>
+  <p><a href="https://github.com/NeyRoxWZ/traverse/releases/latest"><strong>Télécharger</strong></a> · <a href="https://neyroxwz.github.io/traverse/">Site et démo</a> · <a href="https://github.com/NeyRoxWZ/traverse">Code source</a> · <a href="README.md">English</a> · <a href="README.zh.md">简体中文</a></p>
   <p>Gratuit et open source · macOS 13+ et Windows 10 / 11 · GPL-3.0</p>
   <a href="https://neyroxwz.github.io/traverse/"><img src="assets/traverse.gif" width="920" alt="Le curseur passe de Windows à macOS et revient"></a>
 </div>
@@ -36,7 +36,7 @@ Traverse est une petite appli native (quelques Mo, ~0 % de processeur au repos) 
 | **Pastille sur l'icône** | Verte : tu pilotes un autre ordinateur. Orange : celui-ci est piloté. |
 | **Appairage en un clic** | Clique sur **Connecter**, accepte sur l'autre ordinateur. Sans code. |
 | **Touche panique** | Ctrl+Alt+Échap : chaque ordinateur reprend sa souris. |
-| **6 langues** | Français, English, Español, Deutsch, Português, Italiano. |
+| **8 langues** | Français, English, Español, Deutsch, Português, Italiano, 简体中文, 繁體中文. |
 | **Jamais en veille** | En option : l'ordinateur ne se met plus en veille et l'écran reste allumé. |
 | **Mises à jour automatiques** | Vérifiées (SHA-256), jamais pendant un pilotage. |
 

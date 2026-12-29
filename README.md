@@ -2,7 +2,7 @@
   <img src="assets/logo-color.png" width="100" alt="Traverse">
   <h1>Traverse</h1>
   <p>Use one mouse and keyboard across your Mac and Windows computers, with a shared clipboard.</p>
-  <p><a href="https://github.com/NeyRoxWZ/traverse/releases/latest"><strong>Download</strong></a> · <a href="https://neyroxwz.github.io/traverse/">Website and demo</a> · <a href="https://github.com/NeyRoxWZ/traverse">Source code</a> · <a href="README.fr.md">Français</a></p>
+  <p><a href="https://github.com/NeyRoxWZ/traverse/releases/latest"><strong>Download</strong></a> · <a href="https://neyroxwz.github.io/traverse/">Website and demo</a> · <a href="https://github.com/NeyRoxWZ/traverse">Source code</a> · <a href="README.fr.md">Français</a> · <a href="README.zh.md">简体中文</a></p>
   <p>Free and open source · macOS 13+ and Windows 10 / 11 · GPL-3.0</p>
   <a href="https://neyroxwz.github.io/traverse/"><img src="assets/traverse.gif" width="920" alt="The cursor crosses from Windows to macOS and back"></a>
 </div>
@@ -35,7 +35,7 @@ Traverse is a small native app (a few MB, ~0% CPU at rest) that does exactly tha
 | **Status at a glance** | A green dot on the icon means you're controlling another computer, an orange dot means this one is being controlled. |
 | **Pair in one click** | Computers on your network show up automatically: click **Connect**, accept on the other one. No code to type. |
 | **Panic key** | Ctrl+Alt+Esc (customizable) gives every computer its own mouse back, instantly. |
-| **6 languages** | English, Français, Español, Deutsch, Português, Italiano. Follows your system language. |
+| **8 languages** | English, Français, Español, Deutsch, Português, Italiano, 简体中文, 繁體中文. Follows your system language. |
 | **Never sleep** | Optionally keep a computer awake with its screen on. A controlled computer never sleeps while you use it. |
 | **Automatic updates** | SHA-256 verified, and never applied while you're controlling another computer. |
 

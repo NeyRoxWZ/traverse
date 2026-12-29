@@ -207,14 +207,14 @@ pub fn status(names: &dyn Fn(u64) -> String) -> String {
     let mut parts = Vec::new();
     let hearing: Vec<String> = s.sources.iter().filter(|((_, k), src)| *k == SOUND && src.playing).map(|((id, _), _)| names(*id)).collect();
     if !hearing.is_empty() {
-        parts.push(crate::i18n::trf("Tu entends {}", &[&hearing.join(", ")]));
+        parts.push(crate::i18n::trf("You're hearing {}", &[&hearing.join(", ")]));
     }
     if !s.sound_to.is_empty() {
         let to: Vec<String> = s.sound_to.iter().map(|id| names(*id)).collect();
-        parts.push(crate::i18n::trf("Le son d'ici part vers {}", &[&to.join(", ")]));
+        parts.push(crate::i18n::trf("This computer's sound goes to {}", &[&to.join(", ")]));
     }
     if let Some(id) = s.mic_to {
-        parts.push(crate::i18n::trf("Ton micro part vers {}", &[&names(id)]));
+        parts.push(crate::i18n::trf("Your microphone goes to {}", &[&names(id)]));
     }
     parts.join(" · ")
 }

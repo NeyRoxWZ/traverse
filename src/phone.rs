@@ -94,8 +94,8 @@ fn serve(mut s: TcpStream, token: &str, files: &[PathBuf], text: Option<&str>) {
             body.push_str(&format!(
                 "<div class=card><pre id=t>{}</pre><button onclick=\"navigator.clipboard.writeText(document.getElementById('t').innerText).then(()=>this.textContent='{}')\">{}</button></div>",
                 html_escape(t),
-                html_escape(crate::i18n::tr("Copié")),
-                html_escape(crate::i18n::tr("Copier le texte"))
+                html_escape(crate::i18n::tr("Copied")),
+                html_escape(crate::i18n::tr("Copy text"))
             ));
         }
         for (i, f) in files.iter().enumerate() {
@@ -115,7 +115,7 @@ fn serve(mut s: TcpStream, token: &str, files: &[PathBuf], text: Option<&str>) {
              pre{{white-space:pre-wrap;word-break:break-word;font:15px ui-monospace,monospace;margin:0 0 12px}}button{{background:#0a6cff;color:#fff;border:0;border-radius:99px;padding:10px 18px;font:600 15px system-ui}}\
              @media(prefers-color-scheme:dark){{body{{background:#000;color:#f5f5f7}}.card,.file{{background:#1c1c1e}}}}</style></head>\
              <body><h1>Traverse</h1><p>{}</p>{body}</body></html>",
-            html_escape(crate::i18n::tr("Envoyé depuis ton ordinateur."))
+            html_escape(crate::i18n::tr("Sent from your computer."))
         );
         let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{page}", page.len());
         return;
@@ -334,7 +334,7 @@ fn app_request(mut s: TcpStream, token: &str) {
             respond(&mut s, "200 OK", "text/plain", b"ok");
             if !text.trim().is_empty() {
                 crate::platform::clipboard_write(&crate::bulk::Clip::Text(text));
-                tell(crate::i18n::tr("Texte reçu du téléphone : il est dans le presse-papier.").to_string());
+                tell(crate::i18n::tr("Text received from phone: it's in the clipboard.").to_string());
             }
         }
         ("POST", "/up") => {
@@ -360,7 +360,7 @@ fn app_request(mut s: TcpStream, token: &str) {
             respond(&mut s, "200 OK", "text/plain", b"ok");
             config::log(&format!("reçu du téléphone : {name}"));
             crate::extras::stat("files", 1);
-            tell(crate::i18n::trf("Reçu du téléphone : {}", &[&name]));
+            tell(crate::i18n::trf("Received from phone: {}", &[&name]));
             let _ = dest;
         }
         _ => respond(&mut s, "404 Not Found", "text/plain", b""),
@@ -389,7 +389,7 @@ fn send_file(s: &mut TcpStream, f: &std::path::Path) {
 
 fn app_page(token: &str) -> String {
     let name = html_escape(&Config::load().name);
-    let t = |k: &'static str| html_escape(crate::i18n::tr(k)).replace('\'', "&#39;");
+    let t = |k: &'static str| html_escape(crate::i18n::tr(k)).replace('\'', "&#39;").replace('"', "&quot;");
     format!(
         r##"<!doctype html><html><head><meta charset=utf-8>
 <meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -430,16 +430,16 @@ async function getClip(){{const x=await (await fetch(B+'clip')).text();clip.text
 async function list(){{try{{const l=await (await fetch(B+'files')).json();files.innerHTML=l.map((n,i)=>'<a class=file download href="'+B+'f/'+i+'">↓ '+n.replace(/[<&]/g,'')+'</a>').join('')}}catch(e){{}}}}
 list();setInterval(list,4000);
 </script></body></html>"##,
-        send = t("Envoyer à l'ordinateur"),
-        pick = t("Choisir des photos ou des fichiers"),
-        text = t("Texte"),
-        typehere = t("Écris ou colle ici…"),
-        sendtext = t("Envoyer le texte"),
-        from = t("Depuis l'ordinateur"),
-        clip = t("Copier son presse-papier"),
-        sent = t("Envoyé"),
-        copied = t("Copié"),
-        hold = t("Appuie longuement sur le texte pour le copier"),
+        send = t("Send to the computer"),
+        pick = t("Choose photos or files"),
+        text = t("Text"),
+        typehere = t("Type or paste here…"),
+        sendtext = t("Send text"),
+        from = t("From the computer"),
+        clip = t("Copy its clipboard"),
+        sent = t("Sent"),
+        copied = t("Copied"),
+        hold = t("Long-press the text to copy it"),
     )
 }
 

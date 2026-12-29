@@ -260,6 +260,8 @@ extern "C" {
     fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
     static _dispatch_main_q: c_void;
     fn dispatch_async_f(queue: *const c_void, ctx: *mut c_void, work: extern "C" fn(*mut c_void));
+    fn dispatch_time(when: u64, delta: i64) -> u64;
+    fn dispatch_after_f(when: u64, queue: *const c_void, ctx: *mut c_void, work: extern "C" fn(*mut c_void));
 }
 
 // Types d'évènements CGEvent.
@@ -344,6 +346,21 @@ extern "C" fn run_job(ctx: *mut c_void) {
 pub fn run_on_main(f: impl FnOnce() + Send + 'static) {
     let job: Box<Box<dyn FnOnce() + Send>> = Box::new(Box::new(f));
     unsafe { dispatch_async_f(&_dispatch_main_q as *const c_void, Box::into_raw(job) as *mut c_void, run_job) };
+}
+
+fn schedule_motion_flush() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static SCHEDULED: AtomicBool = AtomicBool::new(false);
+    extern "C" fn flush_cb(_: *mut c_void) {
+        SCHEDULED.store(false, Ordering::Release);
+        with_rt(|rt| rt.engine.flush_motion());
+    }
+    if !SCHEDULED.swap(true, Ordering::AcqRel) {
+        unsafe {
+            let when = dispatch_time(0, 4_000_000);
+            dispatch_after_f(when, &_dispatch_main_q as *const c_void, null_mut(), flush_cb);
+        }
+    }
 }
 
 pub fn quit() {
@@ -445,36 +462,53 @@ pub fn install_update(zip: &Path) -> Result<(), String> {
 
 // ---------------------------------------------------------------- écrans
 
-fn displays() -> Vec<Rect> {
-    let mut ids = [0u32; 16];
-    let mut n = 0u32;
-    unsafe { CGGetActiveDisplayList(16, ids.as_mut_ptr(), &mut n) };
-    ids[..n as usize]
-        .iter()
-        .map(|&d| {
-            let b = unsafe { CGDisplayBounds(d) };
-            Rect {
-                l: b.origin.x as i32,
-                t: b.origin.y as i32,
-                r: (b.origin.x + b.size.width) as i32,
-                b: (b.origin.y + b.size.height) as i32,
+thread_local! {
+    static DISPLAYS_CACHE: RefCell<(f64, Vec<Rect>)> = const { RefCell::new((0.0, Vec::new())) };
+}
+
+fn invalidate_displays() {
+    DISPLAYS_CACHE.with(|c| c.borrow_mut().0 = 0.0);
+}
+
+fn with_displays<R>(f: impl FnOnce(&[Rect]) -> R) -> R {
+    let now = unsafe { CFAbsoluteTimeGetCurrent() };
+    DISPLAYS_CACHE.with(|c| {
+        let mut cache = c.borrow_mut();
+        if cache.1.is_empty() || now - cache.0 >= 1.0 {
+            let mut ids = [0u32; 16];
+            let mut n = 0u32;
+            unsafe { CGGetActiveDisplayList(16, ids.as_mut_ptr(), &mut n) };
+            cache.1.clear();
+            for &d in &ids[..n as usize] {
+                let b = unsafe { CGDisplayBounds(d) };
+                cache.1.push(Rect {
+                    l: b.origin.x as i32,
+                    t: b.origin.y as i32,
+                    r: (b.origin.x + b.size.width) as i32,
+                    b: (b.origin.y + b.size.height) as i32,
+                });
             }
-        })
-        .collect()
+            cache.0 = now;
+        }
+        f(&cache.1)
+    })
+}
+
+fn displays() -> Vec<Rect> {
+    with_displays(|ds| ds.to_vec())
 }
 
 fn on_screen(x: i32, y: i32) -> bool {
-    displays().iter().any(|r| x >= r.l && x < r.r && y >= r.t && y < r.b)
+    with_displays(|ds| ds.iter().any(|r| x >= r.l && x < r.r && y >= r.t && y < r.b))
 }
 
 fn display_for(p: (i32, i32)) -> Rect {
-    let ds = displays();
-    let dist = |r: &Rect| {
+    let dist = |r: &&Rect| {
         let dx = (r.l - p.0).max(0).max(p.0 - (r.r - 1));
         let dy = (r.t - p.1).max(0).max(p.1 - (r.b - 1));
         dx as i64 * dx as i64 + dy as i64 * dy as i64
     };
-    ds.into_iter().min_by_key(dist).unwrap_or(Rect { l: 0, t: 0, r: 1440, b: 900 })
+    with_displays(|ds| ds.iter().min_by_key(dist).copied().unwrap_or(Rect { l: 0, t: 0, r: 1440, b: 900 }))
 }
 
 fn primary_height() -> f64 {
@@ -856,7 +890,7 @@ fn watch_sleep() {
 
 /// Question Oui/Non dans une fenêtre système (sans bloquer l'appli).
 pub fn ask_yes_no(message: String, done: impl FnOnce(bool) + Send + 'static) {
-    ask_choice(message, crate::i18n::tr("Accepter"), crate::i18n::tr("Refuser"), done);
+    ask_choice(message, crate::i18n::tr("Accept"), crate::i18n::tr("Decline"), done);
 }
 
 /// Question à deux boutons (fenêtre système du Mac).
@@ -907,8 +941,8 @@ pub fn pick_files(done: impl FnOnce(Vec<PathBuf>) + Send + 'static) {
         let _: () = msg_send![panel, setCanChooseFiles: true];
         let _: () = msg_send![panel, setCanChooseDirectories: true];
         let _: () = msg_send![panel, setAllowsMultipleSelection: true];
-        let _: () = msg_send![panel, setMessage: nsstring(crate::i18n::tr("Fichiers à envoyer à l'autre ordinateur"))];
-        let _: () = msg_send![panel, setPrompt: nsstring(crate::i18n::tr("Envoyer"))];
+        let _: () = msg_send![panel, setMessage: nsstring(crate::i18n::tr("Files to send to the other computer"))];
+        let _: () = msg_send![panel, setPrompt: nsstring(crate::i18n::tr("Send"))];
         let r: isize = msg_send![panel, runModal];
         let mut out = Vec::new();
         if r == 1 {
@@ -994,7 +1028,7 @@ pub fn system_language() -> String {
             return "en".into();
         }
         let first: *mut AnyObject = msg_send![langs, objectAtIndex: 0usize];
-        nsstring_to(first).map(|s| s.chars().take(2).collect()).unwrap_or_else(|| "en".into())
+        nsstring_to(first).map(|s| crate::i18n::code_from_locale(&s)).unwrap_or_else(|| "en".into())
     })
 }
 
@@ -1310,7 +1344,7 @@ pub fn install_mic_driver() {
         let ok = std::process::Command::new("osascript").args(["-e", &script]).status().is_ok_and(|s| s.success());
         config::log(if ok { "micro virtuel installé" } else { "micro virtuel : installation annulée" });
         if ok {
-            notify(crate::i18n::tr("« Traverse Micro » est installé : choisis-le comme micro dans tes applis."));
+            notify(crate::i18n::tr("\"Traverse Micro\" is installed: pick it as the microphone in your apps."));
         }
     });
 }
@@ -1619,6 +1653,7 @@ impl Backend for Mac {
 
     fn warp(&mut self, p: (i32, i32)) {
         self.placed = None;
+        invalidate_displays();
         unsafe {
             CGWarpMouseCursorPosition(CGPoint { x: p.0 as f64, y: p.1 as f64 });
             if !self.capturing {
@@ -2082,8 +2117,10 @@ unsafe fn handle_event(rt: &mut Rt, ty: u32, ev: CGEventRef) -> bool {
         MOVED | LDRAG | RDRAG | ODRAG => {
             let (dx, dy) = (field(F_DELTA_X) as i32, field(F_DELTA_Y) as i32);
             if capturing {
-                rt.engine.on_captured_motion(dx, dy);
-                true
+                if rt.engine.on_captured_motion(dx, dy) {
+                    schedule_motion_flush();
+                }
+                return true;
             } else {
                 rt.on_local_motion(dx, dy);
                 false
@@ -2348,11 +2385,7 @@ pub fn main() {
             }
         };
         let mut engine = Engine::new(cfg);
-        match Net::start(&engine.cfg, |ev| {
-            run_on_main(move || {
-                with_rt(|rt| rt.on_net(ev));
-            })
-        }) {
+        match Net::start(&engine.cfg, crate::app::enqueue_net) {
             Ok(n) => {
                 crate::audio::restore_mute();
                 crate::audio::start(n.sender());
@@ -2362,7 +2395,7 @@ pub fn main() {
             }
             Err(e) => {
                 config::log(&format!("réseau impossible : {e}"));
-                notify(&crate::i18n::trf("Réseau indisponible (port {} occupé ?) : {}", &[&crate::proto::PORT.to_string(), &e.to_string()]));
+                notify(&crate::i18n::trf("Network unavailable (port {} in use?): {}", &[&crate::proto::PORT.to_string(), &e.to_string()]));
             }
         }
 
@@ -2423,7 +2456,7 @@ pub fn main() {
         if !install_tap() {
             config::log("en attente de la permission Accessibilité");
             if let Some(Some(t)) = with_rt(|rt| rt.tray.as_mut().map(|t| t as *mut Tray)) {
-                (*t).set_status(crate::i18n::tr("Autorise Traverse : Réglages › Confidentialité › Accessibilité"), crate::ui::Light::Off);
+                (*t).set_status(crate::i18n::tr("Allow Traverse: Settings › Privacy › Accessibility"), crate::ui::Light::Off);
             }
             let timer = CFRunLoopTimerCreate(null(), CFAbsoluteTimeGetCurrent() + 2.0, 2.0, 0, 0, retry_tap, null_mut());
             CFRunLoopAddTimer(CFRunLoopGetMain(), timer, kCFRunLoopCommonModes);

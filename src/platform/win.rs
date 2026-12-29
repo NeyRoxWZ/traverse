@@ -14,7 +14,7 @@ use std::cell::RefCell;
 use std::mem::{size_of, zeroed};
 use std::path::{Path, PathBuf};
 use std::ptr::{null, null_mut};
-use std::sync::atomic::{AtomicPtr, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 use std::sync::Mutex;
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Gdi::*;
@@ -30,6 +30,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 pub type Rt = Runtime<Win>;
 
 const TIMER_ID: usize = 1;
+const MOTION_TIMER_ID: usize = 2;
 const FRAME_MS: u32 = 16;
 const WM_APP_RUN: u32 = WM_APP + 1;
 const WM_APP_QUIT: u32 = WM_APP + 2;
@@ -40,6 +41,7 @@ thread_local! {
     static RT: RefCell<Option<Rt>> = const { RefCell::new(None) };
 }
 static MAIN_HWND: AtomicPtr<core::ffi::c_void> = AtomicPtr::new(null_mut());
+static MOTION_FLUSH: AtomicBool = AtomicBool::new(false);
 type Job = Box<dyn FnOnce() + Send>;
 static QUEUE: Mutex<Vec<Job>> = Mutex::new(Vec::new());
 
@@ -254,7 +256,7 @@ fn clean_autostart() {
 /// Traverse.exe --uninstall : retire tout (réglages gardés dans %APPDATA%\Traverse).
 fn uninstall() {
     let yes = run_self(
-        &["--dialog", crate::i18n::tr("Désinstaller Traverse de cet ordinateur ?"), crate::i18n::tr("Désinstaller"), crate::i18n::tr("Annuler")],
+        &["--dialog", crate::i18n::tr("Uninstall Traverse from this computer?"), crate::i18n::tr("Uninstall"), crate::i18n::tr("Cancel")],
         true,
     );
     if !yes.is_some_and(|s| s.success()) {
@@ -281,7 +283,7 @@ fn uninstall() {
         .args(["/C", &format!("ping -n 3 127.0.0.1 >nul & rmdir /s /q \"{}\"", dir.display())])
         .creation_flags(0x0800_0000)
         .spawn();
-    message_box(crate::i18n::tr("Traverse a été désinstallé."));
+    message_box(crate::i18n::tr("Traverse has been uninstalled."));
 }
 
 fn install_dir() -> PathBuf {
@@ -372,7 +374,7 @@ fn ensure_installed() -> bool {
     // Sans fenêtre (--silent) : installation directe, comme avant.
     if std::env::args().any(|a| a == "--silent") {
         if let Err(e) = install_to(&me, true, true) {
-            message_box(&crate::i18n::trf("Installation impossible : {}", &[&e]));
+            message_box(&crate::i18n::trf("Installation failed: {}", &[&e]));
             return true;
         }
         let _ = std::process::Command::new(&target).spawn();
@@ -875,7 +877,7 @@ pub fn ask_choice(message: String, yes: &'static str, no: &'static str, done: im
 
 /// Question Accepter / Refuser.
 pub fn ask_yes_no(message: String, done: impl FnOnce(bool) + Send + 'static) {
-    ask_choice(message, crate::i18n::tr("Accepter"), crate::i18n::tr("Refuser"), done);
+    ask_choice(message, crate::i18n::tr("Accept"), crate::i18n::tr("Decline"), done);
 }
 
 /// Désinstaller : même chose que depuis « Applications installées ».
@@ -885,7 +887,7 @@ pub fn uninstall_self() {
 
 /// Choisir des fichiers à envoyer (fenêtre de l'Explorateur, sans bloquer l'appli).
 pub fn pick_files(done: impl FnOnce(Vec<PathBuf>) + Send + 'static) {
-    let title = crate::i18n::tr("Fichiers à envoyer à l'autre ordinateur");
+    let title = crate::i18n::tr("Files to send to the other computer");
     std::thread::spawn(move || done(pick_with(title, false)));
 }
 
@@ -987,16 +989,17 @@ pub fn system_language() -> String {
     #[link(name = "kernel32")]
     extern "system" {
         fn GetUserDefaultUILanguage() -> u16;
+        fn LCIDToLocaleName(lcid: u32, name: *mut u16, cch_name: i32, flags: u32) -> i32;
     }
-    match unsafe { GetUserDefaultUILanguage() } & 0x3FF {
-        0x0C => "fr",
-        0x0A => "es",
-        0x07 => "de",
-        0x16 => "pt",
-        0x10 => "it",
-        _ => "en",
+    let mut buf = [0u16; 85];
+    let n = unsafe { LCIDToLocaleName(GetUserDefaultUILanguage() as u32, buf.as_mut_ptr(), buf.len() as i32, 0) };
+    if n > 1 {
+        let name = String::from_utf16_lossy(&buf[..(n - 1) as usize]);
+        if !name.is_empty() {
+            return crate::i18n::code_from_locale(&name);
+        }
     }
-    .into()
+    "en".into()
 }
 
 const PERSONALIZE: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize";
@@ -2239,10 +2242,10 @@ unsafe extern "system" fn mouse_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESU
                             // Saut aberrant (curseur déplacé hors de Traverse, capture revenue) :
                             // on recentre sans l'envoyer à l'autre ordinateur.
                             SetCursorPos(c.x, c.y);
-                        } else {
-                            e.on_captured_motion(dx, dy);
+                        } else if e.on_captured_motion(dx, dy) && !MOTION_FLUSH.swap(true, Ordering::AcqRel) {
+                            SetTimer(rt.backend.overlay, MOTION_TIMER_ID, 4, None);
                         }
-                        true
+                        return true;
                     }
                     WM_LBUTTONDOWN => e.on_captured_button(0, true),
                     WM_LBUTTONUP => e.on_captured_button(0, false),
@@ -2327,7 +2330,13 @@ unsafe extern "system" fn main_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
             DefWindowProcW(hwnd, msg, wp, lp)
         }
         WM_TIMER => {
-            with_rt(|rt| rt.on_tick());
+            if wp == MOTION_TIMER_ID {
+                KillTimer(hwnd, MOTION_TIMER_ID);
+                MOTION_FLUSH.store(false, Ordering::Release);
+                with_rt(|rt| rt.engine.flush_motion());
+            } else {
+                with_rt(|rt| rt.on_tick());
+            }
             0
         }
         WM_WTSSESSION_CHANGE => {
@@ -2998,9 +3007,7 @@ pub fn main() {
             }
         };
         let mut engine = Engine::new(cfg);
-        let start_net = |cfg: &Config| Net::start(cfg, |ev| run_on_main(move || {
-            with_rt(|rt| rt.on_net(ev));
-        }));
+        let start_net = |cfg: &Config| Net::start(cfg, crate::app::enqueue_net);
         let net = start_net(&engine.cfg).or_else(|e| {
             config::log(&format!("port {} indisponible : {e}", crate::proto::PORT));
             log_port_owner();
@@ -3031,7 +3038,7 @@ pub fn main() {
                         }
                     }
                 }
-                message_box(&crate::i18n::trf("Réseau indisponible (port {} occupé ?) : {}", &[&crate::proto::PORT.to_string(), &e.to_string()]));
+                message_box(&crate::i18n::trf("Network unavailable (port {} in use?): {}", &[&crate::proto::PORT.to_string(), &e.to_string()]));
             }
         }
 

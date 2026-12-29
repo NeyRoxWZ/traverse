@@ -208,6 +208,9 @@ pub struct Engine {
     enter_tries: u8,
     /// Début de la session (pilotage ou piloté).
     session_at: Instant,
+    /// Sending : déplacements souris cumulés entre deux envois (250 Hz max).
+    pending_motion: (i32, i32),
+    last_motion: Option<Instant>,
     /// Tests : messages "envoyés".
     #[cfg(test)]
     outbox: std::cell::RefCell<Vec<Msg>>,
@@ -318,6 +321,8 @@ impl Engine {
             enter_at: None,
             enter_tries: 0,
             session_at: Instant::now(),
+            pending_motion: (0, 0),
+            last_motion: None,
             #[cfg(test)]
             outbox: Default::default(),
         }
@@ -389,11 +394,11 @@ impl Engine {
         }
         let names = self.peers.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ");
         let text = match self.mode {
-            _ if self.peers.is_empty() => tr("Aucun appareil connecté").to_string(),
-            Mode::Idle if !self.cfg.enabled => trf("En pause (connecté à {})", &[&names]),
-            Mode::Idle => trf("Connecté à {}", &[&names]),
-            Mode::Sending => trf("Tu pilotes {}", &[&self.name_of(self.target)]),
-            Mode::Receiving => trf("Piloté par {}", &[&self.name_of(self.controller)]),
+            _ if self.peers.is_empty() => tr("No device connected").to_string(),
+            Mode::Idle if !self.cfg.enabled => trf("Paused (connected to {})", &[&names]),
+            Mode::Idle => trf("Connected to {}", &[&names]),
+            Mode::Sending => trf("You're controlling {}", &[&self.name_of(self.target)]),
+            Mode::Receiving => trf("Controlled by {}", &[&self.name_of(self.controller)]),
         };
         Some((text, self.connected()))
     }
@@ -618,9 +623,35 @@ impl Engine {
         self.tick_on(b);
     }
 
-    pub fn on_captured_motion(&mut self, dx: i32, dy: i32) {
-        if self.mode == Mode::Sending && (dx != 0 || dy != 0) {
+    /// Intervalle minimal entre deux paquets de mouvement (250 Hz : fluide sur tout écran,
+    /// évite de saturer le Wi-Fi et WindowServer avec une souris 1000 Hz).
+    const MOTION_MIN_GAP: std::time::Duration = std::time::Duration::from_millis(4);
+
+    /// Envoie tout déplacement cumulé en attente (appelé avant un clic/touche ou après 4 ms).
+    pub fn flush_motion(&mut self) {
+        if self.mode != Mode::Sending {
+            self.pending_motion = (0, 0);
+            return;
+        }
+        let (dx, dy) = std::mem::take(&mut self.pending_motion);
+        if dx != 0 || dy != 0 {
+            self.last_motion = Some(Instant::now());
             self.send(Msg::Motion { dx: clamp16(dx), dy: clamp16(dy) });
+        }
+    }
+
+    /// Renvoie vrai si le mouvement est différé et doit être vidé dans ~4 ms.
+    pub fn on_captured_motion(&mut self, dx: i32, dy: i32) -> bool {
+        if self.mode != Mode::Sending || (dx == 0 && dy == 0) {
+            return false;
+        }
+        self.pending_motion.0 += dx;
+        self.pending_motion.1 += dy;
+        if self.last_motion.is_none_or(|t| t.elapsed() >= Self::MOTION_MIN_GAP) {
+            self.flush_motion();
+            false
+        } else {
+            true
         }
     }
 
@@ -637,6 +668,7 @@ impl Engine {
         } else {
             return false; // bouton appuyé avant le passage : on laisse le relâchement ici
         }
+        self.flush_motion();
         self.send(Msg::Button { button, down });
         true
     }
@@ -645,6 +677,7 @@ impl Engine {
         if self.mode != Mode::Sending {
             return false;
         }
+        self.flush_motion();
         // Ctrl + molette (souris ou pincement du pavé tactile) depuis Windows : zoom Cmd + = / - sur Mac.
         if self.cfg.translate_shortcuts && Os::current() != Os::Mac && self.target_os() == Os::Mac && self.mods & !crate::shortcuts::SHIFT == crate::shortcuts::CTRL && dy != 0 {
             self.wheel_zoom += dy;
@@ -663,12 +696,6 @@ impl Engine {
         if self.mode != Mode::Sending {
             return false;
         }
-        let bit = keymap::modifier_bit(hid);
-        if down {
-            self.mods |= bit;
-        } else {
-            self.mods &= !bit;
-        }
         let i = (hid & 0xFF) as usize;
         if down {
             self.sent_keys[i] = true;
@@ -676,6 +703,21 @@ impl Engine {
             self.sent_keys[i] = false;
         } else {
             return false;
+        }
+        let bit = keymap::modifier_bit(hid);
+        if bit != 0 {
+            let still_down = match bit {
+                1 => self.sent_keys[keymap::HID_LCTRL as usize] || self.sent_keys[keymap::HID_RCTRL as usize],
+                2 => self.sent_keys[keymap::HID_LALT as usize] || self.sent_keys[keymap::HID_RALT as usize],
+                4 => self.sent_keys[keymap::HID_LSHIFT as usize] || self.sent_keys[keymap::HID_RSHIFT as usize],
+                8 => self.sent_keys[keymap::HID_LGUI as usize] || self.sent_keys[keymap::HID_RGUI as usize],
+                _ => false,
+            };
+            if still_down {
+                self.mods |= bit;
+            } else {
+                self.mods &= !bit;
+            }
         }
         // Raccourci « changer d'ordinateur » : retour ici.
         if self.cfg.switch_on && down && hid == self.cfg.switch_key && self.mods == self.cfg.switch_mods {
@@ -689,6 +731,7 @@ impl Engine {
             self.tick_on(b);
             return true;
         }
+        self.flush_motion();
         let other_os = self.peers.iter().find(|p| Some(p.id) == self.target).map(|p| p.os).unwrap_or(Os::current());
         if self.cfg.translate_shortcuts && other_os != Os::current() {
             if let Some(done) = self.translate_key(b, hid, down, other_os) {
@@ -816,6 +859,7 @@ impl Engine {
         if self.mode != Mode::Sending {
             return false;
         }
+        self.flush_motion();
         let to = self.target_os();
         match g {
             Gesture::Zoom(z) => {
@@ -1012,6 +1056,9 @@ impl Engine {
                 }
             }
             Mode::Sending => {
+                if self.pending_motion != (0, 0) {
+                    self.flush_motion();
+                }
                 // L'ordinateur piloté pousse pour nous rendre la souris : on montre où elle revient.
                 if let Some((edge, frac, p, t)) = self.approach {
                     if now - t > 0.4 {
@@ -1049,6 +1096,8 @@ impl Engine {
         self.depart_frac = frac_along(edge, &self.home, self.anchor);
         self.sent_keys = [false; 256];
         self.sent_buttons = [false; 5];
+        self.pending_motion = (0, 0);
+        self.last_motion = None;
         self.mods = 0;
         self.remote_mods.clear();
         self.chord = None;
@@ -1076,6 +1125,8 @@ impl Engine {
         }
         b.set_capture(false);
         self.mode = Mode::Idle;
+        self.pending_motion = (0, 0);
+        self.last_motion = None;
         self.pressure.reset();
         self.approach = None;
         let edge = self.send_edge;
@@ -1354,6 +1405,9 @@ impl Engine {
             _ if self.mode != Mode::Receiving || self.controller != Some(from) => {}
             Msg::Motion { dx, dy } => {
                 let (dx, dy) = (dx as i32, dy as i32);
+                if dx == 0 && dy == 0 {
+                    return;
+                }
                 b.inject_motion(dx, dy);
                 let push = self.ret_edge().push_amount(dx, dy);
                 if push > 0 {
@@ -1511,6 +1565,81 @@ mod tests {
         e.on_captured_key(&mut b, 0xE0, true);
         e.on_captured_key(&mut b, 0x06, true);
         assert!(e.outbox.borrow().contains(&Msg::KeyChar { hid: 0x06, ch: 'c', text: false }));
+    }
+
+    #[test]
+    fn right_shift_and_overlapping_shifts_stay_active() {
+        let mut cfg = Config::load();
+        cfg.enabled = true;
+        let mut e = Engine::new(cfg);
+        let mut b = Fake { cur: (500, 400), captured: false, window: None };
+        e.on_net(&mut b, NetEvent::Peers(vec![peer(2, Edge::Right)]));
+        e.cfg.switch_on = true;
+        e.hotkey_switch(&mut b);
+        assert_eq!(e.mode(), Mode::Sending);
+
+        e.outbox.borrow_mut().clear();
+        assert!(e.on_captured_key(&mut b, keymap::HID_RSHIFT, true));
+        assert!(e.on_captured_key(&mut b, 0x04, true));
+        assert!(e.outbox.borrow().contains(&Msg::Key { hid: keymap::HID_RSHIFT, down: true }));
+        assert!(e.outbox.borrow().contains(&Msg::KeyChar { hid: 0x04, ch: 'A', text: true }));
+        e.on_captured_key(&mut b, 0x04, false);
+
+        // Maintenir Maj gauche en plus puis relâcher Maj gauche : Maj droit reste actif.
+        e.on_captured_key(&mut b, keymap::HID_LSHIFT, true);
+        e.on_captured_key(&mut b, keymap::HID_LSHIFT, false);
+        e.outbox.borrow_mut().clear();
+        e.on_captured_key(&mut b, 0x05, true);
+        assert!(e.outbox.borrow().contains(&Msg::KeyChar { hid: 0x05, ch: 'B', text: true }));
+        e.on_captured_key(&mut b, 0x05, false);
+        e.on_captured_key(&mut b, keymap::HID_RSHIFT, false);
+        assert_eq!(e.mods, 0);
+    }
+
+    #[test]
+    fn captured_motion_coalesces_bursts_and_flushes_before_click() {
+        let mut cfg = Config::load();
+        cfg.enabled = true;
+        let mut e = Engine::new(cfg);
+        let mut b = Fake { cur: (500, 400), captured: false, window: None };
+        e.on_net(&mut b, NetEvent::Peers(vec![peer(2, Edge::Right)]));
+        e.cfg.switch_on = true;
+        e.hotkey_switch(&mut b);
+        assert_eq!(e.mode(), Mode::Sending);
+        e.outbox.borrow_mut().clear();
+
+        // Premier mouvement : envoyé sans délai (front montant).
+        assert!(!e.on_captured_motion(2, 3));
+        assert_eq!(*e.outbox.borrow(), vec![Msg::Motion { dx: 2, dy: 3 }]);
+
+        // Rafale immédiate (< 4 ms) : cumulée, pas encore envoyée.
+        assert!(e.on_captured_motion(1, 0));
+        assert!(e.on_captured_motion(3, -2));
+        assert_eq!(e.outbox.borrow().len(), 1);
+
+        // Un clic vide d'abord le mouvement en attente, dans le bon ordre.
+        assert!(e.on_captured_button(0, true));
+        assert_eq!(
+            *e.outbox.borrow(),
+            vec![
+                Msg::Motion { dx: 2, dy: 3 },
+                Msg::Motion { dx: 4, dy: -2 },
+                Msg::Button { button: 0, down: true },
+            ]
+        );
+
+        // Un mouvement différé est vidé par flush_motion().
+        e.outbox.borrow_mut().clear();
+        assert!(e.on_captured_motion(-5, 7));
+        assert!(e.outbox.borrow().is_empty());
+        e.flush_motion();
+        assert_eq!(*e.outbox.borrow(), vec![Msg::Motion { dx: -5, dy: 7 }]);
+
+        // Après l'intervalle minimal, le mouvement repart immédiatement.
+        std::thread::sleep(std::time::Duration::from_millis(6));
+        e.outbox.borrow_mut().clear();
+        assert!(!e.on_captured_motion(8, -1));
+        assert_eq!(*e.outbox.borrow(), vec![Msg::Motion { dx: 8, dy: -1 }]);
     }
 
     fn peer(id: u64, edge: Edge) -> PeerInfo {

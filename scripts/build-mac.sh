@@ -35,8 +35,9 @@ for s in 16 32 128 256 512; do
 done
 iconutil -c icns "$ICONSET" -o build/Traverse.icns
 cp build/Traverse.icns "$APP/Contents/Resources/"; cp build/Traverse.icns "$HELPER/Contents/Resources/"
-# Traductions (même fichier que l'appli Rust).
-cp i18n/strings.tsv "$HELPER/Contents/Resources/strings.tsv"
+# Traductions (mêmes fichiers que l'appli Rust : langs.tsv + un fichier par langue).
+mkdir -p "$HELPER/Contents/Resources/i18n"
+cp i18n/*.tsv "$HELPER/Contents/Resources/i18n/"
 
 # Micro virtuel « Traverse Micro » (pilote audio, installé à la demande depuis les réglages).
 DRV="$APP/Contents/Resources/TraverseMicro.driver"
