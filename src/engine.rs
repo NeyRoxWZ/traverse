@@ -389,11 +389,11 @@ impl Engine {
         }
         let names = self.peers.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ");
         let text = match self.mode {
-            _ if self.peers.is_empty() => tr("Aucun appareil connecté").to_string(),
-            Mode::Idle if !self.cfg.enabled => trf("En pause (connecté à {})", &[&names]),
-            Mode::Idle => trf("Connecté à {}", &[&names]),
-            Mode::Sending => trf("Tu pilotes {}", &[&self.name_of(self.target)]),
-            Mode::Receiving => trf("Piloté par {}", &[&self.name_of(self.controller)]),
+            _ if self.peers.is_empty() => tr("No device connected").to_string(),
+            Mode::Idle if !self.cfg.enabled => trf("Paused (connected to {})", &[&names]),
+            Mode::Idle => trf("Connected to {}", &[&names]),
+            Mode::Sending => trf("You're controlling {}", &[&self.name_of(self.target)]),
+            Mode::Receiving => trf("Controlled by {}", &[&self.name_of(self.controller)]),
         };
         Some((text, self.connected()))
     }

@@ -254,7 +254,7 @@ fn clean_autostart() {
 /// Traverse.exe --uninstall : retire tout (réglages gardés dans %APPDATA%\Traverse).
 fn uninstall() {
     let yes = run_self(
-        &["--dialog", crate::i18n::tr("Désinstaller Traverse de cet ordinateur ?"), crate::i18n::tr("Désinstaller"), crate::i18n::tr("Annuler")],
+        &["--dialog", crate::i18n::tr("Uninstall Traverse from this computer?"), crate::i18n::tr("Uninstall"), crate::i18n::tr("Cancel")],
         true,
     );
     if !yes.is_some_and(|s| s.success()) {
@@ -281,7 +281,7 @@ fn uninstall() {
         .args(["/C", &format!("ping -n 3 127.0.0.1 >nul & rmdir /s /q \"{}\"", dir.display())])
         .creation_flags(0x0800_0000)
         .spawn();
-    message_box(crate::i18n::tr("Traverse a été désinstallé."));
+    message_box(crate::i18n::tr("Traverse has been uninstalled."));
 }
 
 fn install_dir() -> PathBuf {
@@ -372,7 +372,7 @@ fn ensure_installed() -> bool {
     // Sans fenêtre (--silent) : installation directe, comme avant.
     if std::env::args().any(|a| a == "--silent") {
         if let Err(e) = install_to(&me, true, true) {
-            message_box(&crate::i18n::trf("Installation impossible : {}", &[&e]));
+            message_box(&crate::i18n::trf("Installation failed: {}", &[&e]));
             return true;
         }
         let _ = std::process::Command::new(&target).spawn();
@@ -875,7 +875,7 @@ pub fn ask_choice(message: String, yes: &'static str, no: &'static str, done: im
 
 /// Question Accepter / Refuser.
 pub fn ask_yes_no(message: String, done: impl FnOnce(bool) + Send + 'static) {
-    ask_choice(message, crate::i18n::tr("Accepter"), crate::i18n::tr("Refuser"), done);
+    ask_choice(message, crate::i18n::tr("Accept"), crate::i18n::tr("Decline"), done);
 }
 
 /// Désinstaller : même chose que depuis « Applications installées ».
@@ -885,7 +885,7 @@ pub fn uninstall_self() {
 
 /// Choisir des fichiers à envoyer (fenêtre de l'Explorateur, sans bloquer l'appli).
 pub fn pick_files(done: impl FnOnce(Vec<PathBuf>) + Send + 'static) {
-    let title = crate::i18n::tr("Fichiers à envoyer à l'autre ordinateur");
+    let title = crate::i18n::tr("Files to send to the other computer");
     std::thread::spawn(move || done(pick_with(title, false)));
 }
 
@@ -987,16 +987,17 @@ pub fn system_language() -> String {
     #[link(name = "kernel32")]
     extern "system" {
         fn GetUserDefaultUILanguage() -> u16;
+        fn LCIDToLocaleName(lcid: u32, name: *mut u16, cch_name: i32, flags: u32) -> i32;
     }
-    match unsafe { GetUserDefaultUILanguage() } & 0x3FF {
-        0x0C => "fr",
-        0x0A => "es",
-        0x07 => "de",
-        0x16 => "pt",
-        0x10 => "it",
-        _ => "en",
+    let mut buf = [0u16; 85];
+    let n = unsafe { LCIDToLocaleName(GetUserDefaultUILanguage() as u32, buf.as_mut_ptr(), buf.len() as i32, 0) };
+    if n > 1 {
+        let name = String::from_utf16_lossy(&buf[..(n - 1) as usize]);
+        if !name.is_empty() {
+            return crate::i18n::code_from_locale(&name);
+        }
     }
-    .into()
+    "en".into()
 }
 
 const PERSONALIZE: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize";
@@ -3031,7 +3032,7 @@ pub fn main() {
                         }
                     }
                 }
-                message_box(&crate::i18n::trf("Réseau indisponible (port {} occupé ?) : {}", &[&crate::proto::PORT.to_string(), &e.to_string()]));
+                message_box(&crate::i18n::trf("Network unavailable (port {} in use?): {}", &[&crate::proto::PORT.to_string(), &e.to_string()]));
             }
         }
 

@@ -141,7 +141,7 @@ pub fn decode_xfer(v: &str) -> Option<XferView> {
 fn label_for(paths: &[PathBuf]) -> String {
     let first = paths.first().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     if paths.len() > 1 {
-        crate::i18n::trf("{} et {} autre(s)", &[&first, &(paths.len() - 1).to_string()])
+        crate::i18n::trf("{} and {} more", &[&first, &(paths.len() - 1).to_string()])
     } else {
         first
     }
@@ -621,7 +621,7 @@ impl Receive {
                     let (n, name) = (self.tops.len(), self.tops[0].1.clone());
                     xfer_update(id, |x| {
                         x.count = n;
-                        x.name = if n > 1 { crate::i18n::trf("{} et {} autre(s)", &[&name, &(n - 1).to_string()]) } else { name };
+                        x.name = if n > 1 { crate::i18n::trf("{} and {} more", &[&name, &(n - 1).to_string()]) } else { name };
                     });
                 }
                 b

@@ -91,11 +91,11 @@ pub fn battery_text(info: &Info) -> String {
     let Some(p) = info.battery else { return String::new() };
     let time = info.minutes.filter(|m| *m > 0 && *m < 24 * 60).map(|m| format!("{} h {:02}", m / 60, m % 60));
     match (info.charging, time) {
-        (true, _) if p >= 100 => crate::i18n::trf("Batterie {} %, chargée", &[&p.to_string()]),
-        (true, Some(t)) => crate::i18n::trf("Batterie {} %, en charge (pleine dans {})", &[&p.to_string(), &t]),
-        (true, None) => crate::i18n::trf("Batterie {} %, en charge", &[&p.to_string()]),
-        (false, Some(t)) => crate::i18n::trf("Batterie {} %, encore {}", &[&p.to_string(), &t]),
-        (false, None) => crate::i18n::trf("Batterie {} %", &[&p.to_string()]),
+        (true, _) if p >= 100 => crate::i18n::trf("Battery {}%, charged", &[&p.to_string()]),
+        (true, Some(t)) => crate::i18n::trf("Battery {}%, charging (full in {})", &[&p.to_string(), &t]),
+        (true, None) => crate::i18n::trf("Battery {}%, charging", &[&p.to_string()]),
+        (false, Some(t)) => crate::i18n::trf("Battery {}%, {} left", &[&p.to_string(), &t]),
+        (false, None) => crate::i18n::trf("Battery {}%", &[&p.to_string()]),
     }
 }
 
@@ -354,9 +354,9 @@ fn clip_label(c: &crate::bulk::Clip) -> String {
                 short
             }
         }
-        Clip::Image(b) => crate::i18n::trf("Image ({} Ko)", &[&(b.len() >> 10).to_string()]),
+        Clip::Image(b) => crate::i18n::trf("Image ({} KB)", &[&(b.len() >> 10).to_string()]),
         Clip::Files(f) if f.len() == 1 => f[0].file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
-        Clip::Files(f) => crate::i18n::trf("{} fichiers", &[&f.len().to_string()]),
+        Clip::Files(f) => crate::i18n::trf("{} files", &[&f.len().to_string()]),
     }
 }
 
@@ -384,7 +384,7 @@ fn mtime(p: &std::path::Path) -> u64 {
 pub fn open_note() {
     let p = note_path();
     if !p.exists() {
-        let _ = std::fs::write(&p, crate::i18n::tr("Note partagée entre tes ordinateurs. Enregistre : elle arrive sur les autres.\n"));
+        let _ = std::fs::write(&p, crate::i18n::tr("Note shared between your computers. Save it: it arrives on the others.\n"));
     }
     platform::open_text(&p);
 }
@@ -499,7 +499,7 @@ pub fn stats_text() -> String {
         let _ = std::fs::write(stats_path(), format!("switches={}\nclips={}\nfiles={}\n", s.switches, s.clips, s.files));
     }
     crate::i18n::trf(
-        "{} passages d'un ordinateur à l'autre · {} copies partagées · {} fichiers envoyés",
+        "{} switches between computers · {} shared copies · {} files sent",
         &[&s.switches.to_string(), &s.clips.to_string(), &s.files.to_string()],
     )
 }
@@ -532,7 +532,7 @@ pub fn clock(secs: u64) -> String {
 pub fn pomodoro_label() -> String {
     match pomodoro_left() {
         Some((kind, left)) => {
-            let what = if kind == POMO_WORK { crate::i18n::tr("Concentration") } else { crate::i18n::tr("Pause") };
+            let what = if kind == POMO_WORK { crate::i18n::tr("Focus") } else { crate::i18n::tr("Break") };
             format!("{what} · {}", clock(left))
         }
         None => String::new(),
@@ -548,9 +548,9 @@ pub fn pomodoro_due() -> Option<&'static str> {
     }
     *g = None;
     Some(if kind == POMO_WORK {
-        crate::i18n::tr("Fin de la concentration : fais une pause.")
+        crate::i18n::tr("Focus time is over: take a break.")
     } else {
-        crate::i18n::tr("Fin de la pause : c'est reparti !")
+        crate::i18n::tr("Break's over: back to it!")
     })
 }
 
@@ -842,7 +842,7 @@ pub fn usage_text() -> String {
         return String::new();
     }
     let day = if day.is_empty() { "—".to_string() } else { day };
-    crate::i18n::trf("Aujourd'hui : {} — 7 jours : {}", &[&day, &week])
+    crate::i18n::trf("Today: {} — 7 days: {}", &[&day, &week])
 }
 
 // ---------------------------------------------------------------- profils

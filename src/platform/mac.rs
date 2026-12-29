@@ -856,7 +856,7 @@ fn watch_sleep() {
 
 /// Question Oui/Non dans une fenêtre système (sans bloquer l'appli).
 pub fn ask_yes_no(message: String, done: impl FnOnce(bool) + Send + 'static) {
-    ask_choice(message, crate::i18n::tr("Accepter"), crate::i18n::tr("Refuser"), done);
+    ask_choice(message, crate::i18n::tr("Accept"), crate::i18n::tr("Decline"), done);
 }
 
 /// Question à deux boutons (fenêtre système du Mac).
@@ -907,8 +907,8 @@ pub fn pick_files(done: impl FnOnce(Vec<PathBuf>) + Send + 'static) {
         let _: () = msg_send![panel, setCanChooseFiles: true];
         let _: () = msg_send![panel, setCanChooseDirectories: true];
         let _: () = msg_send![panel, setAllowsMultipleSelection: true];
-        let _: () = msg_send![panel, setMessage: nsstring(crate::i18n::tr("Fichiers à envoyer à l'autre ordinateur"))];
-        let _: () = msg_send![panel, setPrompt: nsstring(crate::i18n::tr("Envoyer"))];
+        let _: () = msg_send![panel, setMessage: nsstring(crate::i18n::tr("Files to send to the other computer"))];
+        let _: () = msg_send![panel, setPrompt: nsstring(crate::i18n::tr("Send"))];
         let r: isize = msg_send![panel, runModal];
         let mut out = Vec::new();
         if r == 1 {
@@ -994,7 +994,7 @@ pub fn system_language() -> String {
             return "en".into();
         }
         let first: *mut AnyObject = msg_send![langs, objectAtIndex: 0usize];
-        nsstring_to(first).map(|s| s.chars().take(2).collect()).unwrap_or_else(|| "en".into())
+        nsstring_to(first).map(|s| crate::i18n::code_from_locale(&s)).unwrap_or_else(|| "en".into())
     })
 }
 
@@ -1310,7 +1310,7 @@ pub fn install_mic_driver() {
         let ok = std::process::Command::new("osascript").args(["-e", &script]).status().is_ok_and(|s| s.success());
         config::log(if ok { "micro virtuel installé" } else { "micro virtuel : installation annulée" });
         if ok {
-            notify(crate::i18n::tr("« Traverse Micro » est installé : choisis-le comme micro dans tes applis."));
+            notify(crate::i18n::tr("\"Traverse Micro\" is installed: pick it as the microphone in your apps."));
         }
     });
 }
@@ -2362,7 +2362,7 @@ pub fn main() {
             }
             Err(e) => {
                 config::log(&format!("réseau impossible : {e}"));
-                notify(&crate::i18n::trf("Réseau indisponible (port {} occupé ?) : {}", &[&crate::proto::PORT.to_string(), &e.to_string()]));
+                notify(&crate::i18n::trf("Network unavailable (port {} in use?): {}", &[&crate::proto::PORT.to_string(), &e.to_string()]));
             }
         }
 
@@ -2423,7 +2423,7 @@ pub fn main() {
         if !install_tap() {
             config::log("en attente de la permission Accessibilité");
             if let Some(Some(t)) = with_rt(|rt| rt.tray.as_mut().map(|t| t as *mut Tray)) {
-                (*t).set_status(crate::i18n::tr("Autorise Traverse : Réglages › Confidentialité › Accessibilité"), crate::ui::Light::Off);
+                (*t).set_status(crate::i18n::tr("Allow Traverse: Settings › Privacy › Accessibility"), crate::ui::Light::Off);
             }
             let timer = CFRunLoopTimerCreate(null(), CFAbsoluteTimeGetCurrent() + 2.0, 2.0, 0, 0, retry_tap, null_mut());
             CFRunLoopAddTimer(CFRunLoopGetMain(), timer, kCFRunLoopCommonModes);
