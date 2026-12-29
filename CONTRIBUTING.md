@@ -16,7 +16,7 @@ Thanks for your interest! Bug reports, ideas and pull requests are welcome.
 | `mac-settings/Settings.swift` | macOS settings window (SwiftUI) |
 | `src/overlay.rs` | Edge animation (software rendered) |
 | `src/shortcuts.rs` | Windows ↔ Mac shortcut translation |
-| `src/i18n.rs` | Translations (`i18n/strings.tsv`) |
+| `src/i18n.rs` | Translations (`i18n/langs.tsv` + `i18n/<code>.tsv`) |
 
 More details in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/PROTOCOL.md](docs/PROTOCOL.md).
 
@@ -41,7 +41,7 @@ macOS: the Xcode **Command Line Tools** are enough (no full Xcode), but they lac
 
 ## Translations
 
-All texts live in [`i18n/strings.tsv`](i18n/strings.tsv): one line per text, columns `fr en es de pt it` separated by tabs, French being the key. Both the Rust app and the SwiftUI settings read this file. To fix or add a translation, edit the matching column. `{}` placeholders must stay. `cargo test` checks the file is well formed.
+Languages are listed in [`i18n/langs.tsv`](i18n/langs.tsv) (`code<TAB>display name` per line, e.g. `fr<TAB>Français`, `zh-Hans<TAB>简体中文`). Each language has its own file [`i18n/<code>.tsv`](i18n) with header `en<TAB><name>` and rows `English text<TAB>translation` separated by a tab. **The English text is the key**, used in the code as `tr("English text")` / `trf("Hello {}", &[name])` (`T("…")` in the SwiftUI settings). Both the Rust app and the SwiftUI settings read the same files (the SwiftUI helper gets `i18n/*.tsv` copied into `Contents/Resources/i18n/`). Keep `{}` placeholders unchanged; write newlines as literal `\n`. Missing or empty translations fall back to the English key. To add a language: add a `code<TAB>name` line to `i18n/langs.tsv` and create `i18n/<code>.tsv`. The `site/` static site has its own per-language files in `site/i18n/<code>.js` and its language list in `site/langue.js`. `cargo test` checks the files.
 
 ## Guidelines
 
