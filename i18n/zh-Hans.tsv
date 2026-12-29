@@ -169,7 +169,7 @@ Backspace	退格键
 Space	空格
 Home	Home
 Page Up	Page Up
-Delete	Delete
+Delete	删除
 End	End
 Page Down	Page Down
 Key {}	按键 {}
@@ -212,11 +212,11 @@ Send	发送
 Checked every hour.	每小时检查一次。
 Uninstall Traverse	卸载 Traverse
 Uninstall…	卸载…
-Removes the app from this computer. Your settings are kept.	从此电脑移除该应用。您的设置会保留。
+Removes the app from this computer. Your settings are kept.	从此电脑移除该应用。你的设置会保留。
 Allow	允许
 Never sleep	永不睡眠
 This computer no longer goes to sleep and the screen no longer turns off on its own.	此电脑不再进入睡眠状态，屏幕也不会自动关闭。
-Your options	您的选项
+Your options	你的选项
 Choose what Traverse shares. You can change everything later in settings.	选择 Traverse 共享的内容。之后可在设置中随时更改。
 Sending	发送中
 Sent	已发送
@@ -260,7 +260,7 @@ The installation could not finish.	安装未能完成。
 Close	关闭
 Sound	声音
 Sound from other computers	来自其他电脑的声音
-What you hear in this computer's headset or speakers.	您在此电脑的耳机或扬声器中听到的声音。
+What you hear in this computer's headset or speakers.	你在此电脑的耳机或扬声器中听到的声音。
 The computer I'm controlling	我正在控制的电脑
 All at the same time	全部同时
 Only this computer's sound	仅此电脑的声音
@@ -274,10 +274,10 @@ Installed	已安装
 Install…	安装…
 "Traverse Micro" virtual microphone	“Traverse Micro”虚拟麦克风
 The microphone of the computer controlling this one arrives here: pick "Traverse Micro" as the microphone in Discord, Zoom, FaceTime…	控制此电脑的那台电脑的麦克风会传到这里：在 Discord、Zoom、FaceTime 等应用中选择“Traverse Micro”作为麦克风。
-You're hearing {}	您正在收听 {}
+You're hearing {}	你正在收听 {}
 This computer's sound goes to {}	此电脑的声音发送到 {}
-Your microphone goes to {}	您的麦克风发送到 {}
-"Traverse Micro" is installed: pick it as the microphone in your apps.	“Traverse Micro”已安装：请在您的应用中选择它作为麦克风。
+Your microphone goes to {}	你的麦克风发送到 {}
+"Traverse Micro" is installed: pick it as the microphone in your apps.	“Traverse Micro”已安装：请在你的应用中选择它作为麦克风。
 Settings	设置
 Export	导出
 Import…	导入…
@@ -302,7 +302,7 @@ Shared note…	共享笔记…
 Recent clipboard	最近的剪贴板
 Image ({} KB)	图片（{} KB）
 {} files	{} 个文件
-Note shared between your computers. Save it: it arrives on the others.\n	在您的电脑之间共享的笔记。保存后，它会出现在其他电脑上。\n
+Note shared between your computers. Save it: it arrives on the others.\n	在你的电脑之间共享的笔记。保存后，它会出现在其他电脑上。\n
 OK	确定
 Uninstall	卸载
 Documents	文稿
@@ -333,7 +333,7 @@ Screenshot	屏幕截图
 Open an app	打开应用
 Screenshot requested: it will arrive in Downloads.	已请求截图：将保存到“下载”。
 Text shortcuts	文本快捷方式
-Type ;mail then space: replaced by your address, in every app. The same on all your computers.	输入 ;mail 后按空格：会替换为您的邮箱地址，适用于所有应用。在您的所有电脑上都相同。
+Type ;mail then space: replaced by your address, in every app. The same on all your computers.	输入 ;mail 后按空格：会替换为你的邮箱地址，适用于所有应用。在你的所有电脑上都相同。
 Prefix	前缀
 What you type before the keyword.	在关键词之前输入的内容。
 Replace after a space	空格后替换
@@ -351,11 +351,11 @@ Same Wi-Fi as this computer. Valid for 10 minutes.	与此电脑连接同一 Wi-F
 The clipboard is empty.	剪贴板为空。
 Copied	已复制
 Copy text	复制文本
-Sent from your computer.	已从您的电脑发送。
+Sent from your computer.	已从你的电脑发送。
 Image	图片
 Shared folder	共享文件夹
 Traverse Shared	Traverse 共享
-What you put in "Traverse Shared" (your home folder) is copied to your other computers.	您放入“Traverse 共享”（您的个人文件夹）中的内容会复制到您的其他电脑。
+What you put in "Traverse Shared" (your home folder) is copied to your other computers.	你放入“Traverse 共享”（你的个人文件夹）中的内容会复制到你的其他电脑。
 View its screen	查看其屏幕
 {}'s screen	{} 的屏幕
 Connecting to the screen…	正在连接屏幕…
@@ -437,8 +437,8 @@ Icon menu › History › Pin latest copy: your favourite texts, on all your com
 Edit list…	编辑列表…
 Where's my mouse?	我的鼠标在哪？
 Pinned clipboard	已固定的剪贴板
-Shortcut saved	快捷方式已保存
-Shortcut to switch computer	切换电脑的快捷方式
+Shortcut saved	快捷键已保存
+Shortcut to switch computer	切换电脑的快捷键
 Shake the mouse: a circle shows where it is.	摇晃鼠标：一个圆圈会显示它的位置。
 Only copied text can be pinned.	只有复制的文本才能被固定。
 Time spent on each computer	每台电脑的使用时间
@@ -452,7 +452,7 @@ Expired: send again from the icon menu.	已过期：请从图标菜单重新发�
 Ctrl + wheel	Ctrl + 滚轮
 The right characters, whatever the keyboard	无论什么键盘，输入正确的字符
 - _ @ # { } [ ] | and other symbols now type the right character between PC and Mac keyboards.	- _ @ # { } [ ] | 等符号在 PC 和 Mac 键盘之间现在能输入正确的字符。
-More shortcuts translated	更多快捷方式已翻译
+More shortcuts translated	更多快捷键已转换
 Ctrl+Tab, Win+Tab, Win+L, Win+↓, Ctrl+Win+← →, F5, Ctrl+wheel… and their Mac equivalents.	Ctrl+Tab、Win+Tab、Win+L、Win+↓、Ctrl+Win+← →、F5、Ctrl+滚轮…及其在 Mac 上的对应按键。
 Trackpad gestures on the PC	PC 上的触控板手势
 Pinch to zoom, swipe with several fingers to switch desktops or see all windows.	双指捏合缩放，多指滑动切换桌面或查看所有窗口。
@@ -472,7 +472,7 @@ Find a file…	查找文件…
 Choose photos or files	选择照片或文件
 Click Get: the file arrives in Downloads.	点击“获取”：文件会保存到“下载”文件夹。
 Copy its clipboard	复制它的剪贴板
-Into the Explorer or Finder window, or onto the desktop, under the mouse. Otherwise: the folder below.	保存到资源管理器或 Finder 窗口、桌面或鼠标下方。否则：使用下面的文件夹。
+Into the Explorer or Finder window, or onto the desktop, under the mouse. Otherwise: the folder below.	拖放到鼠标所在位置的资源管理器、Finder 窗口或桌面上。否则保存到下方文件夹。
 Requested	已请求
 From the computer	来自电脑
 Drop where I release	拖放到松开的位置

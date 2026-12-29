@@ -36,7 +36,8 @@ const siteLanguage = (() => {
   function apply() {
     document.documentElement.lang = value;
     const current = byCode.get(value) ?? byCode.get(defaultCode);
-    control.setAttribute("aria-label", current.controlLabel);
+    const label = window.siteI18n?.[current.code]?.controlLabel ?? current.controlLabel;
+    control.setAttribute("aria-label", label);
     for (const choice of choices) choice.setAttribute("aria-pressed", String(choice.dataset.languageChoice === value));
   }
 

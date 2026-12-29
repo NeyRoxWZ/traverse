@@ -20,7 +20,7 @@ window.siteI18n["zh-Hans"] = {
     "family.demo.intro": "按步骤操作，用示例数据体验真实工作流程。",
     "family.privacy": "设计即注重隐私。",
     "family.priv0.title": "本地网络",
-    "family.priv0.copy": "配对联接到同一网络的电脑。",
+    "family.priv0.copy": "配对连接到同一网络的电脑。",
     "family.priv1.title": "加密传输",
     "family.priv1.copy": "已配对电脑之间的输入、剪贴板和文件共享均经过加密。",
     "family.priv2.title": "无需账号",

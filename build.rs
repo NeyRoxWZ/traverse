@@ -4,6 +4,7 @@ use std::path::Path;
 fn main() {
     println!("cargo:rerun-if-changed=assets/traverse.rc");
     println!("cargo:rerun-if-changed=assets/traverse.ico");
+    println!("cargo:rerun-if-changed=i18n");
     println!("cargo:rerun-if-changed=i18n/langs.tsv");
     let mut files = Vec::new();
     for entry in std::fs::read_dir("i18n").expect("dossier i18n introuvable") {

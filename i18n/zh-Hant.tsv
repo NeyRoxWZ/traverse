@@ -169,7 +169,7 @@ Backspace	退格鍵
 Space	空白鍵
 Home	Home
 Page Up	Page Up
-Delete	Delete
+Delete	刪除
 End	End
 Page Down	Page Down
 Key {}	按鍵 {}
@@ -186,7 +186,7 @@ Open at login	登入時開啟
 Traverse starts with the Mac.	Traverse 隨 Mac 啟動。
 Save	儲存
 Shown on the other computer. Click the field to change it.	顯示在另一台電腦上。點擊該欄位即可修改。
-None yet. Connect a computer from the list below (up to 4, one per side of the screen).	暫無。從下方列表連接一台電腦（最多 4 台，螢幕每側一台）。
+None yet. Connect a computer from the list below (up to 4, one per side of the screen).	暫無。從下方清單連線一台電腦（最多 4 台，螢幕每側一台）。
 On	已開啟
 Distortion effect	變形效果
 The screen bends when switching from one computer to the other.	在一台電腦切換到另一台電腦時，畫面會彎曲變形。
@@ -201,7 +201,7 @@ Downloads	下載
 Where should received files go?	接收的檔案應儲存到哪裡？
 Folder saved	資料夾已儲存
 Traverse has been updated (v{}).	Traverse 已更新（v{}）。
-Connect a computer in Devices first.	請先在「裝置」中連接一台電腦。
+Connect a computer in Devices first.	請先在「裝置」中連線一台電腦。
 No answer from {}. Make sure Traverse is up to date there, then try again.	{} 沒有回應。請確認該裝置上的 Traverse 已是最新版本，然後重試。
 Send files…	傳送檔案…
 Sending {} item(s) to {}…	正在傳送 {} 個項目到 {}…
@@ -212,11 +212,11 @@ Send	傳送
 Checked every hour.	每小時檢查一次。
 Uninstall Traverse	解除安裝 Traverse
 Uninstall…	解除安裝…
-Removes the app from this computer. Your settings are kept.	從此電腦移除該應用程式。您的設定會保留。
+Removes the app from this computer. Your settings are kept.	從此電腦移除該應用程式。你的設定會保留。
 Allow	允許
 Never sleep	永不睡眠
 This computer no longer goes to sleep and the screen no longer turns off on its own.	此電腦不再進入睡眠狀態，螢幕也不會自動關閉。
-Your options	您的選項
+Your options	你的選項
 Choose what Traverse shares. You can change everything later in settings.	選擇 Traverse 共享的內容。之後可在設定中隨時變更。
 Sending	傳送中
 Sent	已傳送
@@ -231,7 +231,7 @@ And {} more	另有 {} 個
 {} and {} more	{}，另有 {} 個
 Transfers	傳輸
 On all your computers	在所有電腦上
-Changed here, changed on every connected computer.	在此變更，所有已連接的電腦都會同步變更。
+Changed here, changed on every connected computer.	在此變更，所有已連線的電腦都會同步變更。
 On this computer only	僅此電腦
 Each computer keeps its own choice.	每台電腦保留各自的選擇。
 Main computer	主電腦
@@ -254,13 +254,13 @@ Copying Traverse…	正在複製 Traverse…
 Creating shortcuts…	正在建立捷徑…
 Almost done…	即將完成…
 Traverse is installed	Traverse 已安裝
-Install it on your other computer too, then click Connect.	請也在另一台電腦上安裝，然後點擊「連接」。
+Install it on your other computer too, then click Connect.	請也在另一台電腦上安裝，然後點擊「連線」。
 Open Traverse	開啟 Traverse
 The installation could not finish.	安裝未能完成。
 Close	關閉
 Sound	聲音
 Sound from other computers	來自其他電腦的聲音
-What you hear in this computer's headset or speakers.	您在此電腦的耳機或喇叭中聽到的聲音。
+What you hear in this computer's headset or speakers.	你在此電腦的耳機或喇叭中聽到的聲音。
 The computer I'm controlling	我正在控制的電腦
 All at the same time	全部同時
 Only this computer's sound	僅此電腦的聲音
@@ -274,10 +274,10 @@ Installed	已安裝
 Install…	安裝…
 "Traverse Micro" virtual microphone	「Traverse Micro」虛擬麥克風
 The microphone of the computer controlling this one arrives here: pick "Traverse Micro" as the microphone in Discord, Zoom, FaceTime…	控制此電腦的那台電腦的麥克風會傳到這裡：在 Discord、Zoom、FaceTime 等應用程式中選擇「Traverse Micro」作為麥克風。
-You're hearing {}	您正在收聽 {}
+You're hearing {}	你正在收聽 {}
 This computer's sound goes to {}	此電腦的聲音傳送到 {}
-Your microphone goes to {}	您的麥克風傳送到 {}
-"Traverse Micro" is installed: pick it as the microphone in your apps.	「Traverse Micro」已安裝：請在您的應用程式中選擇它作為麥克風。
+Your microphone goes to {}	你的麥克風傳送到 {}
+"Traverse Micro" is installed: pick it as the microphone in your apps.	「Traverse Micro」已安裝：請在你的應用程式中選擇它作為麥克風。
 Settings	設定
 Export	匯出
 Import…	匯入…
@@ -290,7 +290,7 @@ Settings exported to Downloads	設定已匯出到「下載」
 Export failed	匯出失敗
 Settings imported: reopen the settings window to see them.	設定已匯入：請重新開啟設定視窗查看。
 Import failed: {}	匯入失敗：{}
-This computer's address is unknown: it must have been connected at least once.	此電腦的位址未知：它必須至少連接過一次。
+This computer's address is unknown: it must have been connected at least once.	此電腦的位址未知：它必須至少連線過一次。
 Battery {}%, charged	電池 {}%，已充滿
 Battery {}%, charging (full in {})	電池 {}%，充電中（{} 後充滿）
 Battery {}%, charging	電池 {}%，充電中
@@ -302,7 +302,7 @@ Shared note…	共享筆記…
 Recent clipboard	最近的剪貼簿
 Image ({} KB)	圖片（{} KB）
 {} files	{} 個檔案
-Note shared between your computers. Save it: it arrives on the others.\n	在您的電腦之間共享的筆記。儲存後，它會出現在其他電腦上。\n
+Note shared between your computers. Save it: it arrives on the others.\n	在你的電腦之間共享的筆記。儲存後，它會出現在其他電腦上。\n
 OK	確定
 Uninstall	解除安裝
 Documents	文件
@@ -333,7 +333,7 @@ Screenshot	螢幕截圖
 Open an app	開啟應用程式
 Screenshot requested: it will arrive in Downloads.	已請求截圖：將儲存到「下載」。
 Text shortcuts	文字捷徑
-Type ;mail then space: replaced by your address, in every app. The same on all your computers.	輸入 ;mail 後按空白鍵：會替換為您的電子郵件地址，適用於所有應用程式。在您的所有電腦上都相同。
+Type ;mail then space: replaced by your address, in every app. The same on all your computers.	輸入 ;mail 後按空白鍵：會替換為你的電子郵件地址，適用於所有應用程式。在你的所有電腦上都相同。
 Prefix	前綴
 What you type before the keyword.	在關鍵字之前輸入的內容。
 Replace after a space	空白鍵後替換
@@ -347,15 +347,15 @@ Send to phone	傳送到手機
 Files…	檔案…
 The clipboard	剪貼簿
 Scan with your phone's camera	用手機相機掃描
-Same Wi-Fi as this computer. Valid for 10 minutes.	與此電腦連接同一 Wi-Fi。有效期 10 分鐘。
+Same Wi-Fi as this computer. Valid for 10 minutes.	與此電腦連線至同一 Wi-Fi。有效期 10 分鐘。
 The clipboard is empty.	剪貼簿是空的。
 Copied	已複製
 Copy text	複製文字
-Sent from your computer.	已從您的電腦傳送。
+Sent from your computer.	已從你的電腦傳送。
 Image	圖片
 Shared folder	共享資料夾
 Traverse Shared	Traverse 共享
-What you put in "Traverse Shared" (your home folder) is copied to your other computers.	您放入「Traverse 共享」（您的個人資料夾）中的內容會複製到您的其他電腦。
+What you put in "Traverse Shared" (your home folder) is copied to your other computers.	你放入「Traverse 共享」（你的個人資料夾）中的內容會複製到你的其他電腦。
 View its screen	檢視其螢幕
 {}'s screen	{} 的螢幕
 Connecting to the screen…	正在連線螢幕…
@@ -396,7 +396,7 @@ Choose the sound output and microphone	選擇聲音輸出和麥克風
 Choose where other computers' sound plays and which microphone is sent.	選擇其他電腦的聲音在哪裡播放，以及傳送哪個麥克風。
 Live, adjustable Pomodoro	即時、可調整的番茄鐘
 Live time left, your own durations and end sound.	即時剩餘時間，自訂時長和結束音效。
-Type ;mail then space: replaced by your text, in every app.	輸入 ;mail 再按空格：會在所有應用程式中替換為你的文字。
+Type ;mail then space: replaced by your text, in every app.	輸入 ;mail 再按空白鍵：會在所有應用程式中替換為你的文字。
 Icon menu: files or the clipboard, with a QR code to scan.	圖示選單：檔案或剪貼簿，帶有可掃描的 QR 碼。
 "Traverse Shared" is the same on all your computers.	「Traverse 共享」在你的所有電腦上保持一致。
 View another computer's screen	檢視另一台電腦的螢幕
@@ -422,7 +422,7 @@ In your headset, you hear	在你的耳機中，你會聽到
 Other computers' sound plays on this one.	其他電腦的聲音會在這台電腦上播放。
 The computer I control	我控制的電腦
 The ;mail shortcut	;mail 快速鍵
-Type ;mail then space: your address types itself. Optional.	輸入 ;mail 再按空格：你的位址會自動填入。選填。
+Type ;mail then space: your address types itself. Optional.	輸入 ;mail 再按空白鍵：你的位址會自動填入。選填。
 your.address@example.com	your.address@example.com
 "Traverse Shared" the same on all your computers.	「Traverse 共享」在你的所有電腦上保持一致。
 Today: {} — 7 days: {}	今天：{} — 7 天：{}
@@ -472,7 +472,7 @@ Find a file…	尋找檔案…
 Choose photos or files	選擇照片或檔案
 Click Get: the file arrives in Downloads.	點擊「取得」：檔案會存到「下載」資料夾。
 Copy its clipboard	複製它的剪貼簿
-Into the Explorer or Finder window, or onto the desktop, under the mouse. Otherwise: the folder below.	儲存到檔案總管或 Finder 視窗、桌面或滑鼠下方。否則：使用下方的資料夾。
+Into the Explorer or Finder window, or onto the desktop, under the mouse. Otherwise: the folder below.	拖放到滑鼠所在位置的檔案總管、Finder 視窗或桌面上。否則儲存到下方資料夾。
 Requested	已要求
 From the computer	來自電腦
 Drop where I release	拖放到放開的位置

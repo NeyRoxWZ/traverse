@@ -28,10 +28,13 @@ pub fn langs() -> &'static [(&'static str, &'static str)] {
     })
 }
 
-/// Convertit un nom de locale BCP-47 ("zh-Hant-TW", "fr-FR"…) en code de langue.
+/// Convertit un nom de locale BCP-47 ("zh-Hant-TW", "fr-FR", "zh_TW"…) en code de langue.
 pub fn code_from_locale(locale: &str) -> String {
-    let l = locale.to_ascii_lowercase();
-    if l.starts_with("zh") {
+    let l = locale.trim().replace('_', "-").to_ascii_lowercase();
+    if l == "zh" || l.starts_with("zh-") {
+        if l.contains("hans") {
+            return "zh-Hans".into();
+        }
         if l.contains("hant") || l.contains("-tw") || l.contains("-hk") || l.contains("-mo") {
             return "zh-Hant".into();
         }
@@ -83,6 +86,9 @@ fn file_table(text: &str) -> HashMap<&'static str, &'static str> {
     for line in text.lines().skip(1).filter(|l| !l.trim().is_empty()) {
         let mut it = line.splitn(2, '\t');
         let (Some(en), Some(tr)) = (it.next(), it.next()) else { continue };
+        if tr.is_empty() {
+            continue;
+        }
         let en: &'static str = Box::leak(unescape(en).into_boxed_str());
         let tr: &'static str = Box::leak(unescape(tr).into_boxed_str());
         map.insert(en, tr);
@@ -90,12 +96,35 @@ fn file_table(text: &str) -> HashMap<&'static str, &'static str> {
     map
 }
 
+fn empty_table() -> &'static HashMap<&'static str, &'static str> {
+    static EMPTY: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
+    EMPTY.get_or_init(HashMap::new)
+}
+
+fn all_tables() -> &'static Vec<(&'static str, HashMap<&'static str, &'static str>)> {
+    static T: OnceLock<Vec<(&'static str, HashMap<&'static str, &'static str>)>> = OnceLock::new();
+    T.get_or_init(|| EMBEDDED.iter().filter(|(c, _)| *c != "en").map(|(c, text)| (*c, file_table(text))).collect())
+}
+
 fn table() -> &'static HashMap<&'static str, &'static str> {
-    static T: OnceLock<Vec<HashMap<&'static str, &'static str>>> = OnceLock::new();
-    let all = T.get_or_init(|| EMBEDDED.iter().map(|(_, text)| file_table(text)).collect());
-    let i = lang_index();
-    let code = langs()[i].0;
-    EMBEDDED.iter().position(|(c, _)| *c == code).map_or(&all[i], |p| &all[p])
+    let Some(&(code, _)) = langs().get(lang_index()) else { return empty_table() };
+    all_tables().iter().find(|(c, _)| *c == code).map_or_else(empty_table, |(_, m)| m)
+}
+
+/// Toutes les traductions connues d'une clé (anglais inclus, dédoublonnées).
+pub fn all_translations(key: &'static str) -> Vec<&'static str> {
+    let mut out = vec![key];
+    for (code, _) in langs() {
+        if *code == "en" {
+            continue;
+        }
+        if let Some(val) = all_tables().iter().find(|(c, _)| c == code).and_then(|(_, m)| m.get(key)).copied() {
+            if !val.is_empty() && !out.contains(&val) {
+                out.push(val);
+            }
+        }
+    }
+    out
 }
 
 /// Texte traduit (clé = texte anglais). Repli : la clé elle-même.
@@ -103,7 +132,7 @@ pub fn tr(key: &'static str) -> &'static str {
     if langs().get(lang_index()).is_some_and(|(c, _)| *c == "en") {
         return key;
     }
-    table().get(key).map(|s| &**s).unwrap_or(key)
+    table().get(key).copied().filter(|s| !s.is_empty()).unwrap_or(key)
 }
 
 /// Texte traduit avec des trous `{}` remplis dans l'ordre.
@@ -140,16 +169,25 @@ mod tests {
 
     #[test]
     fn keys_are_unique_and_holes_match() {
+        let mut ref_keys: Option<Vec<&str>> = None;
         for (code, text) in EMBEDDED {
             let mut seen = HashMap::new();
+            let mut keys = Vec::new();
             for (n, l) in text.lines().enumerate().skip(1).filter(|(_, l)| !l.trim().is_empty()) {
-                let cols: Vec<&str> = l.splitn(2, '\t').collect();
-                assert_eq!(cols.len(), 2, "{code} ligne {} : 2 colonnes", n + 1);
+                let cols: Vec<&str> = l.split('\t').collect();
+                assert_eq!(cols.len(), 2, "{code} ligne {} : exactement 2 colonnes", n + 1);
                 assert!(seen.insert(cols[0], ()).is_none(), "{code} : clé en double : {}", cols[0]);
+                keys.push(cols[0]);
                 if *code != "en" {
                     assert_eq!(cols[1].matches("{}").count(), cols[0].matches("{}").count(), "{code} ligne {} : trous {{}} différents ({})", n + 1, cols[1]);
                     assert!(!cols[1].is_empty(), "{code} ligne {} : traduction vide ({})", n + 1, cols[0]);
                 }
+            }
+            keys.sort_unstable();
+            if let Some(ref expected) = ref_keys {
+                assert_eq!(&keys, expected, "{code} : ensemble de clés différent");
+            } else {
+                ref_keys = Some(keys);
             }
         }
     }
@@ -157,10 +195,35 @@ mod tests {
     #[test]
     fn locale_to_language() {
         assert_eq!(code_from_locale("fr-FR"), "fr");
+        assert_eq!(code_from_locale("fr_FR"), "fr");
+        assert_eq!(code_from_locale("zh"), "zh-Hans");
         assert_eq!(code_from_locale("zh-CN"), "zh-Hans");
+        assert_eq!(code_from_locale("zh_CN"), "zh-Hans");
+        assert_eq!(code_from_locale("zh-Hans-TW"), "zh-Hans");
         assert_eq!(code_from_locale("zh-Hant-TW"), "zh-Hant");
         assert_eq!(code_from_locale("zh-TW"), "zh-Hant");
+        assert_eq!(code_from_locale("zh_TW"), "zh-Hant");
+        assert_eq!(code_from_locale("zh_HK"), "zh-Hant");
+        assert_eq!(code_from_locale("zh_MO"), "zh-Hant");
         assert_eq!(code_from_locale(""), "en");
+    }
+
+    #[test]
+    fn all_translations_includes_every_language() {
+        let names = all_translations("Traverse Shared");
+        assert!(names.contains(&"Traverse Shared"));
+        assert!(names.contains(&"Traverse partagé"));
+        assert!(names.contains(&"Traverse 共享"));
+        let unique: std::collections::HashSet<&str> = names.iter().copied().collect();
+        assert_eq!(names.len(), unique.len());
+    }
+
+    #[test]
+    fn empty_translation_falls_back_to_english_key() {
+        let m = file_table("en\tFrançais\nHello\t\nLeft\tGauche\nLine1\\nLine2\tLigne1\\nLigne2\n");
+        assert!(!m.contains_key("Hello"));
+        assert_eq!(m.get("Left").copied(), Some("Gauche"));
+        assert_eq!(m.get("Line1\nLine2").copied(), Some("Ligne1\nLigne2"));
     }
 
     #[test]
@@ -177,6 +240,9 @@ mod tests {
 
         set_lang("zh-Hans");
         assert_eq!(tr("Language"), "语言");
+        assert_eq!(tr("Delete"), "删除");
+        set_lang("zh-Hant");
+        assert_eq!(tr("Delete"), "刪除");
         // Clé de constante / tableau (résolue à la volée, pas au démarrage)
         let key = if true { "Connect" } else { "Left" };
         set_lang("de");

@@ -707,19 +707,21 @@ final class Translator {
             let text = raw.replacingOccurrences(of: "\r\n", with: "\n")
             for line in text.split(separator: "\n", omittingEmptySubsequences: true) {
                 let cols = line.split(separator: "\t", omittingEmptySubsequences: false)
-                if let first = cols.first, !first.isEmpty {
-                    let code = String(first)
-                    let name = cols.count > 1 && !cols[1].isEmpty ? String(cols[1]) : code
-                    langs.append((code, name))
-                }
+                guard let first = cols.first else { continue }
+                let code = String(first).trimmingCharacters(in: .whitespaces)
+                guard !code.isEmpty else { continue }
+                let rawName = cols.count > 1 ? String(cols[1]).trimmingCharacters(in: .whitespaces) : ""
+                let name = rawName.isEmpty ? code : rawName
+                langs.append((code, name))
             }
-            for (code, _) in langs {
+            for (code, _) in langs where code != "en" {
                 guard let t = try? String(contentsOf: dir.appendingPathComponent("\(code).tsv"), encoding: .utf8) else { continue }
                 var dict: [String: String] = [:]
                 for line in t.replacingOccurrences(of: "\r\n", with: "\n").split(separator: "\n", omittingEmptySubsequences: false).dropFirst() {
                     let parts = line.split(separator: "\t", maxSplits: 1, omittingEmptySubsequences: false)
                     if parts.count == 2 {
-                        dict[String(parts[0])] = String(parts[1]).replacingOccurrences(of: "\\n", with: "\n")
+                        let key = String(parts[0]).replacingOccurrences(of: "\\n", with: "\n")
+                        dict[key] = String(parts[1]).replacingOccurrences(of: "\\n", with: "\n")
                     }
                 }
                 tables[code] = dict
@@ -729,13 +731,24 @@ final class Translator {
     }
 
     static func code(for locale: String) -> String {
-        let l = locale.lowercased()
-        if l.hasPrefix("zh") {
+        let l = locale.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "_", with: "-").lowercased()
+        if l == "zh" || l.hasPrefix("zh-") {
+            if l.contains("hans") { return "zh-Hans" }
             if l.contains("hant") || l.contains("-tw") || l.contains("-hk") || l.contains("-mo") { return "zh-Hant" }
             return "zh-Hans"
         }
         let code = String(l.prefix(2))
-        return code.count == 2 ? code : "en"
+        return code.count == 2 && code.allSatisfy { $0.isASCII && $0.isLetter } ? code : "en"
+    }
+
+    func allTranslations(for key: String) -> [String] {
+        var out = [key]
+        for (code, _) in langs where code != "en" {
+            if let val = tables[code]?[key], !val.isEmpty, !out.contains(val) {
+                out.append(val)
+            }
+        }
+        return out
     }
 
     func setLang(_ code: String) {
@@ -1385,7 +1398,7 @@ struct ContentView: View {
                     HStack(spacing: 12) {
                         Button(T("Open")) {
                             let home = FileManager.default.homeDirectoryForCurrentUser
-                            let names = ["Traverse partagé", "Traverse Shared", "Traverse compartido", "Traverse geteilt", "Traverse compartilhado", "Traverse condiviso"]
+                            let names = Translator.shared.allTranslations(for: "Traverse Shared")
                             let dir = names.map { home.appendingPathComponent($0) }.first { FileManager.default.fileExists(atPath: $0.path) }
                             NSWorkspace.shared.open(dir ?? home)
                         }
