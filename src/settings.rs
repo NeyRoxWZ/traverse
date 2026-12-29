@@ -35,14 +35,14 @@ impl Page {
 
     fn title(self) -> &'static str {
         match self {
-            Page::News => tr("Nouveautés"),
-            Page::General => tr("Général"),
-            Page::Devices => tr("Appareils"),
-            Page::Passage => tr("Passage"),
-            Page::Snippets => tr("Raccourcis texte"),
-            Page::Sound => tr("Son"),
-            Page::Update => tr("Mise à jour"),
-            Page::About => tr("À propos"),
+            Page::News => tr("What's new"),
+            Page::General => tr("General"),
+            Page::Devices => tr("Devices"),
+            Page::Passage => tr("Switching"),
+            Page::Snippets => tr("Text shortcuts"),
+            Page::Sound => tr("Sound"),
+            Page::Update => tr("Updates"),
+            Page::About => tr("About"),
         }
     }
 
@@ -571,11 +571,11 @@ impl Settings {
         let width = full.min(COL);
         let side = ((full - width) / 2.0).max(0.0);
         let (title, sub) = match self.wizard_step {
-            0 => (tr("Bienvenue dans Traverse"), tr("Une souris et un clavier pour tous tes ordinateurs. Quelques réglages et c'est parti.")),
-            2 => (tr("Trouve ton autre ordinateur"), tr("Installe Traverse sur l'autre ordinateur (même Wi-Fi ou même box), puis clique sur Connecter et accepte là-bas.")),
-            3 => (tr("Où est-il ?"), tr("Clique sur le côté de ton écran où se trouve chaque ordinateur. La souris passera par ce bord.")),
-            4 => (tr("Tes options"), tr("Choisis ce que Traverse partage. Tout reste modifiable dans les réglages.")),
-            _ => (tr("Dernières touches"), tr("Déjà réglé pour toi : change ce que tu veux, ou clique sur Terminer.")),
+            0 => (tr("Welcome to Traverse"), tr("One mouse and keyboard for all your computers. A few settings and you're ready.")),
+            2 => (tr("Find your other computer"), tr("Install Traverse on the other computer (same Wi-Fi or router), then click Connect and accept over there.")),
+            3 => (tr("Where is it?"), tr("Click the side of your screen where each computer is. The mouse will cross through that edge.")),
+            4 => (tr("Your options"), tr("Choose what Traverse shares. You can change everything later in settings.")),
+            _ => (tr("Final touches"), tr("Already set up for you: change anything, or click Finish.")),
         };
 
         // En-tête fixe.
@@ -585,7 +585,7 @@ impl Settings {
                     ui.add(egui::Image::new(t).fit_to_exact_size(Vec2::splat(52.0)));
                 }
                 ui.add_space(8.0);
-                ui.label(RichText::new(crate::i18n::trf("Étape {} sur {}", &[&n.to_string(), &total.to_string()])).color(p.sub).size(12.0));
+                ui.label(RichText::new(crate::i18n::trf("Step {} of {}", &[&n.to_string(), &total.to_string()])).color(p.sub).size(12.0));
                 ui.add_space(4.0);
                 let dots = total as f32 * 28.0;
                 let (r, _) = ui.allocate_exact_size(Vec2::new(dots, 6.0), Sense::hover());
@@ -616,8 +616,8 @@ impl Settings {
                 match self.wizard_step {
                     0 => {
                         let cur = if st.lang.is_empty() { "auto" } else { st.lang.as_str() };
-                        let mut choices = vec![("auto", tr("Automatique (langue du système)"))];
-                        choices.extend(crate::i18n::LANGS.iter().map(|(c, n)| (*c, *n)));
+                        let mut choices = vec![("auto", tr("Automatic (system language)"))];
+                        choices.extend(crate::i18n::langs().iter().map(|(c, n)| (*c, *n)));
                         for (code, name) in choices {
                             if choice_row(ui, p, name, cur == code) {
                                 cmd(&format!("lang={code}"));
@@ -630,7 +630,7 @@ impl Settings {
                             ui.vertical_centered(|ui| {
                                 ui.add_space(10.0);
                                 ui.add(egui::Spinner::new());
-                                ui.label(RichText::new(tr("Aucun autre ordinateur avec Traverse pour l'instant.")).color(p.sub));
+                                ui.label(RichText::new(tr("No other computer with Traverse yet.")).color(p.sub));
                             });
                             ui.add_space(10.0);
                         }
@@ -639,8 +639,8 @@ impl Settings {
                             card(ui, p, |ui| {
                                 row(ui, p, name, Some(os), |ui| {
                                     if *paired {
-                                        ui.label(RichText::new(tr("Connecté")).color(Color32::from_rgb(52, 199, 89)));
-                                    } else if button(ui, p, tr("Connecter"), true).clicked() {
+                                        ui.label(RichText::new(tr("Connected")).color(Color32::from_rgb(52, 199, 89)));
+                                    } else if button(ui, p, tr("Connect"), true).clicked() {
                                         ask = Some(*id);
                                     }
                                 });
@@ -655,7 +655,7 @@ impl Settings {
                             }
                             ui.add_space(6.0);
                             ui.label(
-                                RichText::new(crate::i18n::trf("Code de cet ordinateur, si besoin : {}", &[&display_code(&self.cfg.code)]))
+                                RichText::new(crate::i18n::trf("This computer's code, if needed: {}", &[&display_code(&self.cfg.code)]))
                                     .color(p.sub)
                                     .size(12.5),
                             );
@@ -666,7 +666,7 @@ impl Settings {
                     _ => {
                         if st.peers.is_empty() {
                             ui.vertical_centered(|ui| {
-                                ui.label(RichText::new(tr("Tu pourras en ajouter plus tard dans Réglages › Appareils.")).color(p.sub));
+                                ui.label(RichText::new(tr("You can add some later in Settings › Devices.")).color(p.sub));
                             });
                         }
                         let here = self.cfg.name.clone();
@@ -692,11 +692,11 @@ impl Settings {
         ui.add_space(14.0);
         let last = self.wizard_step >= 5;
         let label = if last {
-            tr("Terminer")
+            tr("Finish")
         } else if self.wizard_step == 2 && st.peers.is_empty() {
-            tr("Passer")
+            tr("Skip")
         } else {
-            tr("Suivant")
+            tr("Next")
         };
         column(ui, side, width, |ui| {
             if wide_button(ui, p, label) {
@@ -712,10 +712,10 @@ impl Settings {
             }
             ui.add_space(10.0);
             let (r, _) = ui.allocate_exact_size(Vec2::new(width, 22.0), Sense::hover());
-            if self.wizard_step > 0 && text_link(ui, r, Align2::LEFT_CENTER, tr("Retour"), p.accent, "back") {
+            if self.wizard_step > 0 && text_link(ui, r, Align2::LEFT_CENTER, tr("Back"), p.accent, "back") {
                 self.wizard_step = if self.wizard_step == 2 { 0 } else { self.wizard_step - 1 };
             }
-            if !last && text_link(ui, r, Align2::RIGHT_CENTER, tr("Plus tard"), p.sub, "later") {
+            if !last && text_link(ui, r, Align2::RIGHT_CENTER, tr("Later"), p.sub, "later") {
                 cmd("setup-done");
             }
         });
@@ -725,10 +725,10 @@ impl Settings {
     /// partagé et les versions expérimentales. Tout est déjà réglé : on peut juste continuer.
     fn last_touches(&mut self, ui: &mut Ui, p: &Pal) {
         card(ui, p, |ui| {
-            card_header(ui, p, tr("Dans ton casque, tu entends"), tr("Le son des autres ordinateurs arrive dans celui-ci."));
+            card_header(ui, p, tr("In your headset, you hear"), tr("Other computers' sound plays on this one."));
             ui.add_space(4.0);
             let mut pick = None;
-            for (key, label) in [("follow", tr("L'ordinateur que je pilote")), ("always", tr("Tous en même temps")), ("never", tr("Seulement le son d'ici"))] {
+            for (key, label) in [("follow", tr("The computer I control")), ("always", tr("All at the same time")), ("never", tr("Only this computer's sound"))] {
                 if choice_row(ui, p, label, self.cfg.sound_in == key) {
                     pick = Some(key);
                 }
@@ -736,18 +736,18 @@ impl Settings {
             }
             if let Some(k) = pick {
                 self.cfg.sound_in = k.into();
-                self.save(tr("Réglage enregistré"));
+                self.save(tr("Setting saved"));
             }
             let mut flip_mic = false;
-            row(ui, p, tr("Mon micro sert sur l'ordinateur piloté"), None, |ui| flip_mic = toggle(ui, p, self.cfg.mic_share));
+            row(ui, p, tr("My microphone works on the controlled computer"), None, |ui| flip_mic = toggle(ui, p, self.cfg.mic_share));
             if flip_mic {
                 self.cfg.mic_share = !self.cfg.mic_share;
-                self.save(tr("Réglage enregistré"));
+                self.save(tr("Setting saved"));
             }
             ui.add_space(4.0);
         });
         card(ui, p, |ui| {
-            card_header(ui, p, tr("Raccourci ;mail"), tr("Tape ;mail puis espace : ton adresse s'écrit toute seule. Facultatif."));
+            card_header(ui, p, tr("The ;mail shortcut"), tr("Type ;mail then space: your address types itself. Optional."));
             ui.add_space(4.0);
             let path = config::dir().join(crate::extras::SNIPPETS);
             let snips = self.snips.get_or_insert_with(|| {
@@ -763,7 +763,7 @@ impl Settings {
             }
             let mail = &mut snips.iter_mut().find(|(k, _)| k == "mail").unwrap().1;
             let w = ui.available_width() - 4.0;
-            if field(ui, p, mail, w, tr("ton.adresse@exemple.fr"), false).lost_focus() {
+            if field(ui, p, mail, w, tr("your.address@example.com"), false).lost_focus() {
                 let text: String = snips.iter().map(|(k, v)| format!("{k}\t{}\n", v.replace('\n', "\\n"))).collect();
                 let _ = std::fs::write(&path, text);
             }
@@ -771,19 +771,19 @@ impl Settings {
         });
         card(ui, p, |ui| {
             let mut flip = false;
-            row(ui, p, tr("Dossier partagé"), Some(tr("« Traverse partagé » identique sur tous tes ordinateurs.")), |ui| flip = toggle(ui, p, self.cfg.shared_folder));
+            row(ui, p, tr("Shared folder"), Some(tr("\"Traverse Shared\" the same on all your computers.")), |ui| flip = toggle(ui, p, self.cfg.shared_folder));
             if flip {
                 self.cfg.shared_folder = !self.cfg.shared_folder;
-                self.save(tr("Réglage enregistré"));
+                self.save(tr("Setting saved"));
             }
             separator(ui, p);
             let mut flip_beta = false;
-            row(ui, p, tr("Versions expérimentales"), Some(tr("Reçois les nouveautés avant tout le monde. Elles peuvent avoir des bugs.")), |ui| {
+            row(ui, p, tr("Experimental versions"), Some(tr("Get new features before everyone else. They may have bugs.")), |ui| {
                 flip_beta = toggle(ui, p, self.cfg.beta)
             });
             if flip_beta {
                 self.cfg.beta = !self.cfg.beta;
-                self.save(tr("Réglage enregistré"));
+                self.save(tr("Setting saved"));
             }
         });
     }
@@ -792,92 +792,92 @@ impl Settings {
     /// ce qui vaut pour tous les ordinateurs connectés, et ce qui reste propre à celui-ci.
     fn sharing_card(&mut self, ui: &mut Ui, p: &Pal, st: &Snapshot, with_autostart: bool) {
         card(ui, p, |ui| {
-            card_header(ui, p, tr("Sur tous tes ordinateurs"), tr("Changé ici, changé sur chaque ordinateur connecté."));
+            card_header(ui, p, tr("On all your computers"), tr("Changed here, changed on every connected computer."));
             let mut flip_clip = false;
-            row(ui, p, tr("Presse-papier partagé"), Some(tr("Texte, images et fichiers copiés sur un ordinateur se collent sur l'autre.")), |ui| {
+            row(ui, p, tr("Shared clipboard"), Some(tr("Text, images and files copied on one computer can be pasted on the other.")), |ui| {
                 flip_clip = toggle(ui, p, self.cfg.clipboard)
             });
             if flip_clip {
                 self.cfg.clipboard = !self.cfg.clipboard;
-                self.save(if self.cfg.clipboard { tr("Presse-papier partagé activé") } else { tr("Presse-papier partagé désactivé") });
+                self.save(if self.cfg.clipboard { tr("Shared clipboard on") } else { tr("Shared clipboard off") });
             }
             separator(ui, p);
             let mut flip_lock = false;
             mark(ui, p, "lock_sync");
-            row(ui, p, tr("Verrouillage et veille synchronisés"), Some(tr("Verrouiller ou mettre en veille un ordinateur fait pareil sur l'autre.")), |ui| {
+            row(ui, p, tr("Synced lock and sleep"), Some(tr("Locking or sleeping one computer does the same on the other.")), |ui| {
                 flip_lock = toggle(ui, p, self.cfg.lock_sync)
             });
             if flip_lock {
                 self.cfg.lock_sync = !self.cfg.lock_sync;
-                self.save(if self.cfg.lock_sync { tr("Synchronisation activée") } else { tr("Synchronisation désactivée") });
+                self.save(if self.cfg.lock_sync { tr("Sync on") } else { tr("Sync off") });
             }
             separator(ui, p);
             let mut flip_files = false;
-            row(ui, p, tr("Glisser des fichiers"), Some(tr("Un fichier glissé contre le bord arrive dans Téléchargements sur l'autre ordinateur.")), |ui| {
+            row(ui, p, tr("Drag files"), Some(tr("A file dragged against the edge lands in Downloads on the other computer.")), |ui| {
                 flip_files = toggle(ui, p, self.cfg.drop_files)
             });
             if flip_files {
                 self.cfg.drop_files = !self.cfg.drop_files;
-                self.save(tr("Réglage enregistré"));
+                self.save(tr("Setting saved"));
             }
             separator(ui, p);
             let mut flip_links = false;
-            row(ui, p, tr("Glisser des liens"), Some(tr("Un lien ou le cadenas de la barre d'adresse glissé contre le bord ouvre la page sur l'autre ordinateur.")), |ui| {
+            row(ui, p, tr("Drag links"), Some(tr("A link, or the padlock in the address bar, dragged against the edge opens the page on the other computer.")), |ui| {
                 flip_links = toggle(ui, p, self.cfg.drop_links)
             });
             if flip_links {
                 self.cfg.drop_links = !self.cfg.drop_links;
-                self.save(tr("Réglage enregistré"));
+                self.save(tr("Setting saved"));
             }
         });
         card(ui, p, |ui| {
-            card_header(ui, p, tr("Sur cet ordinateur seulement"), tr("Chaque ordinateur garde son propre choix."));
+            card_header(ui, p, tr("On this computer only"), tr("Each computer keeps its own choice."));
             if with_autostart {
                 let mut flip = false;
-                row(ui, p, tr("Lancer au démarrage"), Some(tr("Traverse démarre avec l'ordinateur.")), |ui| flip = toggle(ui, p, st.autostart));
+                row(ui, p, tr("Start with Windows"), Some(tr("Traverse starts with the computer.")), |ui| flip = toggle(ui, p, st.autostart));
                 if flip {
                     cmd(if st.autostart { "autostart=0" } else { "autostart=1" });
                 }
                 separator(ui, p);
             }
             let mut flip_awake = false;
-            row(ui, p, tr("Ne jamais mettre en veille"), Some(tr("Cet ordinateur ne se met plus en veille et l'écran ne s'éteint plus tout seul.")), |ui| {
+            row(ui, p, tr("Never sleep"), Some(tr("This computer no longer goes to sleep and the screen no longer turns off on its own.")), |ui| {
                 flip_awake = toggle(ui, p, self.cfg.never_sleep)
             });
             if flip_awake {
                 self.cfg.never_sleep = !self.cfg.never_sleep;
-                self.save(tr("Réglage enregistré"));
+                self.save(tr("Setting saved"));
             }
             separator(ui, p);
             let mut flip_theme = false;
-            row(ui, p, tr("Thème clair/sombre synchronisé"), Some(tr("Passe un ordinateur en sombre : les autres suivent.")), |ui| {
+            row(ui, p, tr("Synced light/dark theme"), Some(tr("Switch one computer to dark mode: the others follow.")), |ui| {
                 flip_theme = toggle(ui, p, self.cfg.theme_sync)
             });
             if flip_theme {
                 self.cfg.theme_sync = !self.cfg.theme_sync;
-                self.save(tr("Réglage enregistré"));
+                self.save(tr("Setting saved"));
             }
             separator(ui, p);
             let mut flip_game = false;
             mark(ui, p, "game_mode");
-            row(ui, p, tr("Mode jeu automatique"), Some(tr("Jeu ou vidéo en plein écran : presse-papier partagé et bulles en pause.")), |ui| {
+            row(ui, p, tr("Automatic game mode"), Some(tr("Fullscreen game or video: shared clipboard and pop-ups paused.")), |ui| {
                 flip_game = toggle(ui, p, self.cfg.game_mode)
             });
             if flip_game {
                 self.cfg.game_mode = !self.cfg.game_mode;
-                self.save(tr("Réglage enregistré"));
+                self.save(tr("Setting saved"));
             }
             separator(ui, p);
             let (mut flip_phone, mut qr_phone) = (false, false);
             mark(ui, p, "phone_app");
-            row(ui, p, tr("Appli du téléphone"), Some(tr("Une page sur l'écran d'accueil du téléphone : envoie photos, fichiers et texte à cet ordinateur.")), |ui| {
+            row(ui, p, tr("Phone app"), Some(tr("A page on the phone's home screen: send photos, files and text to this computer.")), |ui| {
                 flip_phone = toggle(ui, p, self.cfg.phone_app);
                 ui.add_space(6.0);
                 qr_phone = button(ui, p, tr("QR code"), false).clicked();
             });
             if flip_phone {
                 self.cfg.phone_app = !self.cfg.phone_app;
-                self.save(tr("Réglage enregistré"));
+                self.save(tr("Setting saved"));
             }
             if qr_phone {
                 cmd("phone-app-qr");
@@ -885,14 +885,14 @@ impl Settings {
             separator(ui, p);
             let (mut flip_shared, mut open_shared) = (false, false);
             mark(ui, p, "shared_folder");
-            row(ui, p, tr("Dossier partagé"), Some(tr("Ce que tu ranges dans « Traverse partagé » (ton dossier personnel) est copié sur tes autres ordinateurs.")), |ui| {
+            row(ui, p, tr("Shared folder"), Some(tr("What you put in \"Traverse Shared\" (your home folder) is copied to your other computers.")), |ui| {
                 flip_shared = toggle(ui, p, self.cfg.shared_folder);
                 ui.add_space(6.0);
-                open_shared = button(ui, p, tr("Ouvrir"), false).clicked();
+                open_shared = button(ui, p, tr("Open"), false).clicked();
             });
             if flip_shared {
                 self.cfg.shared_folder = !self.cfg.shared_folder;
-                self.save(tr("Réglage enregistré"));
+                self.save(tr("Setting saved"));
             }
             if open_shared {
                 crate::platform::open_path(&crate::shared::root());
@@ -901,24 +901,24 @@ impl Settings {
                 separator(ui, p);
                 let mut flip_here = false;
                 mark(ui, p, "drop_here");
-                row(ui, p, tr("Déposer là où je lâche"), Some(tr("Dans la fenêtre de l'Explorateur ou du Finder, ou sur le bureau, sous la souris. Sinon : le dossier ci-dessous.")), |ui| {
+                row(ui, p, tr("Drop where I release"), Some(tr("Into the Explorer or Finder window, or onto the desktop, under the mouse. Otherwise: the folder below.")), |ui| {
                     flip_here = toggle(ui, p, self.cfg.drop_here)
                 });
                 if flip_here {
                     self.cfg.drop_here = !self.cfg.drop_here;
-                    self.save(tr("Réglage enregistré"));
+                    self.save(tr("Setting saved"));
                 }
                 separator(ui, p);
-                row(ui, p, tr("Dossier des fichiers reçus"), Some(&st.drop_dir), |_| {});
+                row(ui, p, tr("Folder for received files"), Some(&st.drop_dir), |_| {});
                 let mut choice = None;
                 ui.horizontal(|ui| {
-                    if button(ui, p, tr("Téléchargements"), false).clicked() {
+                    if button(ui, p, tr("Downloads"), false).clicked() {
                         choice = Some("");
                     }
-                    if button(ui, p, tr("Bureau"), false).clicked() {
+                    if button(ui, p, tr("Desktop"), false).clicked() {
                         choice = Some("desktop");
                     }
-                    if button(ui, p, tr("Choisir…"), false).clicked() {
+                    if button(ui, p, tr("Choose…"), false).clicked() {
                         choice = Some("pick");
                     }
                 });
@@ -926,7 +926,7 @@ impl Settings {
                 match choice {
                     Some("pick") => {
                         let out = self.picked.clone();
-                        let title = tr("Où ranger les fichiers reçus ?");
+                        let title = tr("Where should received files go?");
                         std::thread::spawn(move || {
                             if let Some(path) = crate::platform::pick_with(title, true).into_iter().next() {
                                 *out.lock().unwrap() = Some(path.display().to_string());
@@ -938,7 +938,7 @@ impl Settings {
                     }
                     Some(d) => {
                         self.cfg.drop_dir = if d == "desktop" { config::home().join("Desktop").display().to_string() } else { String::new() };
-                        self.save(tr("Dossier enregistré"));
+                        self.save(tr("Folder saved"));
                     }
                     None => {}
                 }
@@ -948,7 +948,7 @@ impl Settings {
                 };
                 if let Some(path) = picked {
                     self.cfg.drop_dir = path;
-                    self.save(tr("Dossier enregistré"));
+                    self.save(tr("Folder saved"));
                 }
             }
         });
@@ -972,28 +972,28 @@ impl Settings {
     fn profiles_rows(&mut self, ui: &mut Ui, p: &Pal) {
         let mut save = false;
         mark(ui, p, "profiles");
-        row(ui, p, tr("Profils"), Some(tr("Enregistre tes réglages actuels sous un nom, puis reviens-y d'un clic.")), |ui| {
-            save = button(ui, p, tr("Enregistrer"), false).clicked();
+        row(ui, p, tr("Profiles"), Some(tr("Save your current settings under a name, then come back to them in one click.")), |ui| {
+            save = button(ui, p, tr("Save"), false).clicked();
             ui.add_space(6.0);
-            let r = field(ui, p, &mut self.new_profile, 150.0, tr("Nom du profil"), false);
+            let r = field(ui, p, &mut self.new_profile, 150.0, tr("Profile name"), false);
             save |= r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
         });
         if save && !self.new_profile.trim().is_empty() {
             if let Ok(name) = crate::extras::profile_save(&self.new_profile) {
                 self.new_profile.clear();
-                self.flash = Some((crate::i18n::trf("Profil « {} » enregistré", &[&name]), Instant::now()));
+                self.flash = Some((crate::i18n::trf("Profile “{}” saved", &[&name]), Instant::now()));
             }
         }
         let current = crate::extras::current_profile();
         let (mut apply, mut delete) = (None, None);
         for name in crate::extras::profile_names() {
-            let sub = (name == current).then_some(tr("Appliqué en dernier"));
+            let sub = (name == current).then_some(tr("Last applied"));
             row(ui, p, &name, sub, |ui| {
-                if button(ui, p, tr("Supprimer"), false).clicked() {
+                if button(ui, p, tr("Delete"), false).clicked() {
                     delete = Some(name.clone());
                 }
                 ui.add_space(6.0);
-                if button(ui, p, tr("Appliquer"), true).clicked() {
+                if button(ui, p, tr("Apply"), true).clicked() {
                     apply = Some(name.clone());
                 }
             });
@@ -1008,7 +1008,7 @@ impl Settings {
                 (self.cfg.id, self.cfg.peers, self.cfg.enabled, self.cfg.setup_done, self.cfg.lang) = (id, peers, enabled, setup, lang);
                 self.cfg_mtime = std::fs::metadata(config::dir().join("config.txt")).and_then(|m| m.modified()).ok();
                 cmd("reload");
-                self.flash = Some((crate::i18n::trf("Profil « {} » appliqué", &[&name]), Instant::now()));
+                self.flash = Some((crate::i18n::trf("Profile “{}” applied", &[&name]), Instant::now()));
             }
         }
     }
@@ -1018,22 +1018,22 @@ impl Settings {
         let current = crate::keymap::shortcut_name(self.cfg.switch_mods, self.cfg.switch_key);
         let recording = self.recording_switch;
         let sub = if recording {
-            tr("Appuie sur la nouvelle combinaison… (Échap seul pour annuler)").to_string()
+            tr("Press the new combination… (Esc alone to cancel)").to_string()
         } else {
-            tr("Une fois : tu passes sur l'autre ordinateur. Encore : tu reviens.").to_string()
+            tr("Once: you go to the other computer. Again: you come back.").to_string()
         };
         let (mut flip, mut clicked) = (false, false);
         mark(ui, p, "switch");
-        row_colored(ui, p, tr("Raccourci pour changer d'ordinateur"), Some(&sub), if recording { p.accent } else { p.sub }, |ui| {
+        row_colored(ui, p, tr("Shortcut to switch computer"), Some(&sub), if recording { p.accent } else { p.sub }, |ui| {
             flip = toggle(ui, p, self.cfg.switch_on);
             ui.add_space(6.0);
-            clicked = button(ui, p, if recording { tr("Annuler") } else { tr("Modifier") }, false).clicked();
+            clicked = button(ui, p, if recording { tr("Cancel") } else { tr("Change") }, false).clicked();
             ui.add_space(4.0);
             ui.label(RichText::new(if recording { "…".to_string() } else { current }).color(p.text).size(14.0));
         });
         if flip {
             self.cfg.switch_on = !self.cfg.switch_on;
-            self.save(tr("Réglage enregistré"));
+            self.save(tr("Setting saved"));
         }
         if clicked {
             self.recording_switch = !self.recording_switch;
@@ -1058,7 +1058,7 @@ impl Settings {
             self.cfg.switch_key = hid;
             self.cfg.switch_on = true;
             self.recording_switch = false;
-            self.save(tr("Raccourci enregistré"));
+            self.save(tr("Shortcut saved"));
         }
     }
 
@@ -1066,16 +1066,16 @@ impl Settings {
         let current = crate::keymap::shortcut_name(self.cfg.panic_mods, self.cfg.panic_key);
         let (sub, color) = match (&self.panic_err, self.recording) {
             (Some(e), _) => (e.clone(), RED),
-            (None, true) => (tr("Appuie sur la nouvelle combinaison… (Échap seul pour annuler)").to_string(), p.accent),
-            (None, false) => (tr("Depuis n'importe quel clavier : chaque ordinateur reprend sa souris.").to_string(), p.sub),
+            (None, true) => (tr("Press the new combination… (Esc alone to cancel)").to_string(), p.accent),
+            (None, false) => (tr("From any keyboard: every computer gets its own mouse back.").to_string(), p.sub),
         };
         let mut clicked = false;
         let mut reset = false;
         let recording = self.recording;
-        row_colored(ui, p, tr("Touche panique"), Some(&sub), color, |ui| {
-            clicked = button(ui, p, if recording { tr("Annuler") } else { tr("Modifier") }, false).clicked();
+        row_colored(ui, p, tr("Panic key"), Some(&sub), color, |ui| {
+            clicked = button(ui, p, if recording { tr("Cancel") } else { tr("Change") }, false).clicked();
             if !recording && (self.cfg.panic_mods, self.cfg.panic_key) != (3, 0x29) {
-                reset = button(ui, p, tr("Par défaut"), false).clicked();
+                reset = button(ui, p, tr("Default"), false).clicked();
             }
             ui.add_space(4.0);
             let text = if recording { "…".to_string() } else { current.clone() };
@@ -1088,7 +1088,7 @@ impl Settings {
         if reset {
             self.cfg.panic_mods = 3;
             self.cfg.panic_key = 0x29;
-            self.save(tr("Touche panique réinitialisée"));
+            self.save(tr("Panic key reset"));
         }
         if !self.recording || clicked {
             return;
@@ -1106,16 +1106,16 @@ impl Settings {
             return;
         }
         match egui_key_hid(key) {
-            None => self.panic_err = Some(tr("Erreur : cette touche n'est pas prise en charge.").into()),
+            None => self.panic_err = Some(tr("Error: this key isn't supported.").into()),
             Some(_) if mods == 0 => {
-                self.panic_err = Some(tr("Erreur : ajoute au moins Ctrl, Alt ou Maj à la combinaison.").into())
+                self.panic_err = Some(tr("Error: add at least Ctrl, Alt or Shift to the combination.").into())
             }
             Some(hid) => {
                 self.cfg.panic_mods = mods;
                 self.cfg.panic_key = hid;
                 self.recording = false;
                 self.panic_err = None;
-                self.save(tr("Touche panique enregistrée"));
+                self.save(tr("Panic key saved"));
             }
         }
     }
@@ -1189,17 +1189,17 @@ impl Settings {
             ui.vertical_centered(|ui| {
                 ui.add(egui::Spinner::new().size(34.0).color(p.accent));
                 ui.add_space(18.0);
-                ui.label(RichText::new(tr("Installation en cours, veuillez patienter…")).family(semibold()).size(17.0));
+                ui.label(RichText::new(tr("Installing, please wait…")).family(semibold()).size(17.0));
                 ui.add_space(6.0);
-                ui.label(RichText::new(tr("Traverse va redémarrer tout seul dans quelques secondes.")).color(p.sub));
+                ui.label(RichText::new(tr("Traverse will restart by itself in a few seconds.")).color(p.sub));
             });
             ui.ctx().request_repaint_after(Duration::from_millis(50));
             return;
         }
         if st.is_none() {
             card(ui, p, |ui| {
-                row(ui, p, tr("Traverse n'est pas lancé"), Some(tr("Le partage souris/clavier est arrêté.")), |ui| {
-                    if button(ui, p, tr("Lancer"), true).clicked() {
+                row(ui, p, tr("Traverse isn't running"), Some(tr("Mouse/keyboard sharing is stopped.")), |ui| {
+                    if button(ui, p, tr("Start"), true).clicked() {
                         if let Ok(exe) = std::env::current_exe() {
                             let _ = std::process::Command::new(exe).spawn();
                         }
@@ -1213,11 +1213,11 @@ impl Settings {
         for (name, v, newer) in &st.outdated {
             let msg = if *newer {
                 crate::i18n::trf(
-                    "{} a une ancienne version de Traverse ({}) : mets-la à jour en {} pour qu'ils fonctionnent ensemble.",
+                    "{} has an older version of Traverse ({}): update it to {} so they work together.",
                     &[name, v, env!("CARGO_PKG_VERSION")],
                 )
             } else {
-                crate::i18n::trf("{} a une version plus récente de Traverse ({}) : mets à jour cet ordinateur pour qu'ils fonctionnent ensemble.", &[name, v])
+                crate::i18n::trf("{} has a newer version of Traverse ({}): update this computer so they work together.", &[name, v])
             };
             card(ui, p, |ui| {
                 ui.add_space(8.0);
@@ -1231,20 +1231,20 @@ impl Settings {
                 if items.is_empty() {
                     self.page = Page::General;
                 }
-                ui.label(RichText::new(crate::i18n::trf("Traverse {} : voici ce qui a changé.", &[env!("CARGO_PKG_VERSION")])).color(p.sub));
+                ui.label(RichText::new(crate::i18n::trf("Traverse {}: here's what changed.", &[env!("CARGO_PKG_VERSION")])).color(p.sub));
                 ui.add_space(8.0);
                 let mut go = None;
                 for (title, text, page) in &items {
                     card(ui, p, |ui| {
                         row(ui, p, title, Some(text), |ui| {
-                            if !page.is_empty() && button(ui, p, tr("Régler"), false).clicked() {
+                            if !page.is_empty() && button(ui, p, tr("Set up"), false).clicked() {
                                 go = Some(page.clone());
                             }
                         });
                     });
                 }
                 ui.add_space(6.0);
-                if wide_button(ui, p, tr("J'ai compris")) {
+                if wide_button(ui, p, tr("Got it")) {
                     crate::news::dismiss();
                     self.page = Page::General;
                 }
@@ -1268,26 +1268,26 @@ impl Settings {
                 card(ui, p, |ui| {
                     let mut flip = false;
                     let sub = if st.enabled {
-                        tr("Souris, clavier, presse-papier… Le basculer ici le bascule aussi sur l'autre ordinateur.")
+                        tr("Mouse, keyboard, clipboard… Switching it here switches it on the other computer too.")
                     } else {
-                        tr("En pause : on reste connecté mais plus rien ne passe d'un ordinateur à l'autre.")
+                        tr("Paused: still connected, but nothing goes from one computer to the other.")
                     };
-                    row(ui, p, tr("Traverse activé"), Some(sub), |ui| flip = toggle(ui, p, st.enabled));
+                    row(ui, p, tr("Traverse on"), Some(sub), |ui| flip = toggle(ui, p, st.enabled));
                     if flip {
                         cmd(if st.enabled { "enabled=0" } else { "enabled=1" });
-                        self.flash = Some((if st.enabled { tr("Traverse en pause") } else { tr("Traverse activé") }.into(), Instant::now()));
+                        self.flash = Some((if st.enabled { tr("Traverse paused") } else { tr("Traverse on") }.into(), Instant::now()));
                     }
                 });
                 card(ui, p, |ui| {
                     let current_lang = if st.lang.is_empty() { "auto" } else { st.lang.as_str() };
-                    let name = crate::i18n::LANGS.iter().find(|(c, _)| *c == current_lang).map(|(_, n)| *n).unwrap_or(tr("Automatique (langue du système)"));
+                    let name = crate::i18n::langs().iter().find(|(c, _)| *c == current_lang).map(|(_, n)| *n).unwrap_or(tr("Automatic (system language)"));
                     let mut pick = None;
-                    row(ui, p, tr("Langue"), None, |ui| {
+                    row(ui, p, tr("Language"), None, |ui| {
                         egui::ComboBox::from_id_salt("lang").selected_text(name).width(220.0).show_ui(ui, |ui| {
-                            if ui.selectable_label(current_lang == "auto", tr("Automatique (langue du système)")).clicked() {
+                            if ui.selectable_label(current_lang == "auto", tr("Automatic (system language)")).clicked() {
                                 pick = Some("auto");
                             }
-                            for (c, n) in crate::i18n::LANGS {
+                            for &(c, n) in crate::i18n::langs() {
                                 if ui.selectable_label(current_lang == c, n).clicked() {
                                     pick = Some(c);
                                 }
@@ -1299,8 +1299,8 @@ impl Settings {
                     }
                     separator(ui, p);
                     let mut again = false;
-                    row(ui, p, tr("Configuration de départ"), Some(tr("Refaire les étapes du premier lancement.")), |ui| {
-                        again = button(ui, p, tr("Relancer"), false).clicked();
+                    row(ui, p, tr("Initial setup"), Some(tr("Go through the first-launch steps again.")), |ui| {
+                        again = button(ui, p, tr("Restart"), false).clicked();
                     });
                     if again {
                         self.wizard_step = 0;
@@ -1314,14 +1314,14 @@ impl Settings {
                         _ => 0,
                     };
                     let mut chosen = None;
-                    row(ui, p, tr("Apparence"), None, |ui| chosen = segmented(ui, p, &[tr("Système"), tr("Clair"), tr("Sombre")], current));
+                    row(ui, p, tr("Appearance"), None, |ui| chosen = segmented(ui, p, &[tr("System"), tr("Light"), tr("Dark")], current));
                     if let Some(i) = chosen {
                         self.cfg.theme = ["system", "light", "dark"][i].into();
-                        self.save(tr("Apparence enregistrée"));
+                        self.save(tr("Appearance saved"));
                     }
                     separator(ui, p);
                     let mut flip = false;
-                    row(ui, p, tr("Lancer au démarrage"), Some(tr("Traverse démarre avec l'ordinateur.")), |ui| {
+                    row(ui, p, tr("Start with Windows"), Some(tr("Traverse starts with the computer.")), |ui| {
                         flip = toggle(ui, p, st.autostart)
                     });
                     if flip {
@@ -1330,21 +1330,21 @@ impl Settings {
                 });
                 card(ui, p, |ui| {
                     let mut commit = false;
-                    row(ui, p, tr("Nom de cet appareil"), Some(tr("Affiché sur l'autre ordinateur.")), |ui| {
-                        let r = field(ui, p, &mut self.name, 210.0, tr("Nom"), false);
+                    row(ui, p, tr("This device's name"), Some(tr("Shown on the other computer.")), |ui| {
+                        let r = field(ui, p, &mut self.name, 210.0, tr("Name"), false);
                         commit = r.lost_focus();
                     });
                     let name = self.name.trim().to_string();
                     if commit && !name.is_empty() && name != self.cfg.name {
                         self.cfg.name = name;
-                        self.save(tr("Nom enregistré"));
+                        self.save(tr("Name saved"));
                     }
                 });
                 self.sharing_card(ui, p, &st, false);
                 // Pomodoro : durées et son de fin.
                 card(ui, p, |ui| {
                     mark(ui, p, "pomo");
-                    card_header(ui, p, tr("Pomodoro"), tr("Lance-le depuis le menu de l'icône. Le temps restant s'affiche en direct."));
+                    card_header(ui, p, tr("Pomodoro"), tr("Start it from the icon menu. The time left is shown live."));
                     let mut changed = false;
                     let chosen = {
                         let mut g = self.picked.lock().unwrap();
@@ -1354,7 +1354,7 @@ impl Settings {
                         self.cfg.pomo_sound = v["sound:".len()..].to_string();
                         changed = true;
                     }
-                    for (label, val, max) in [(tr("Concentration (minutes)"), &mut self.cfg.pomo_work, 180u32), (tr("Pause (minutes)"), &mut self.cfg.pomo_break, 60)] {
+                    for (label, val, max) in [(tr("Focus (minutes)"), &mut self.cfg.pomo_work, 180u32), (tr("Break (minutes)"), &mut self.cfg.pomo_break, 60)] {
                         row(ui, p, label, None, |ui| {
                             if button(ui, p, "+", false).clicked() && *val < max {
                                 *val += 5 - *val % 5;
@@ -1382,10 +1382,10 @@ impl Settings {
                     };
                     let mut pick = None;
                     let (mut listen, mut custom) = (false, false);
-                    row(ui, p, tr("Son de fin"), None, |ui| {
-                        custom = button(ui, p, tr("Fichier…"), false).clicked();
+                    row(ui, p, tr("End sound"), None, |ui| {
+                        custom = button(ui, p, tr("File…"), false).clicked();
                         ui.add_space(4.0);
-                        listen = button(ui, p, tr("Écouter"), false).clicked();
+                        listen = button(ui, p, tr("Listen"), false).clicked();
                         ui.add_space(4.0);
                         egui::ComboBox::from_id_salt("pomo-sound").selected_text(current.clone()).width(150.0).show_ui(ui, |ui| {
                             for (n, path) in &sounds {
@@ -1406,7 +1406,7 @@ impl Settings {
                     if custom {
                         let out = self.picked.clone();
                         std::thread::spawn(move || {
-                            if let Some(f) = crate::platform::pick_with(tr("Son de fin du Pomodoro"), false).into_iter().next() {
+                            if let Some(f) = crate::platform::pick_with(tr("Pomodoro end sound"), false).into_iter().next() {
                                 *out.lock().unwrap() = Some(format!("sound:{}", f.display()));
                                 if let Some((_, ctx)) = LIVE.get() {
                                     ctx.request_repaint();
@@ -1415,14 +1415,14 @@ impl Settings {
                         });
                     }
                     if changed {
-                        self.save(tr("Réglage enregistré"));
+                        self.save(tr("Setting saved"));
                     }
                     ui.add_space(4.0);
                 });
             }
             Page::Devices => {
                 card(ui, p, |ui| {
-                    row(ui, p, tr("État"), None, |ui| {
+                    row(ui, p, tr("Status"), None, |ui| {
                         ui.label(RichText::new(if st.text.is_empty() { "" } else { st.text.as_str() }).color(p.sub));
                         let (r, _) = ui.allocate_exact_size(Vec2::splat(10.0), Sense::hover());
                         let c = if st.connected { Color32::from_rgb(52, 199, 89) } else { p.sub };
@@ -1431,10 +1431,10 @@ impl Settings {
                 });
                 card(ui, p, |ui| {
                     ui.add_space(10.0);
-                    ui.label(RichText::new(tr("Mes ordinateurs")).color(p.sub).size(12.5));
+                    ui.label(RichText::new(tr("My computers")).color(p.sub).size(12.5));
                     ui.add_space(4.0);
                     if st.peers.is_empty() {
-                        row(ui, p, tr("Aucun pour l'instant"), Some(tr("Connecte un ordinateur de la liste ci-dessous (jusqu'à 4, un par côté de l'écran).")), |_| {});
+                        row(ui, p, tr("None yet"), Some(tr("Connect a computer from the list below (up to 4, one per side of the screen).")), |_| {});
                     }
                     let mut set_edge = None;
                     let mut forget = None;
@@ -1447,17 +1447,17 @@ impl Settings {
                         let bat = info.map(|x| x.1.as_str()).unwrap_or("");
                         let can_wake = info.is_some_and(|x| x.2);
                         let sub = match (*online, bat.is_empty()) {
-                            (true, true) => tr("Connecté. Choisis de quel côté de l'écran il se trouve.").to_string(),
-                            (true, false) => format!("{} · {bat}", tr("Connecté")),
-                            (false, _) => tr("Hors ligne").to_string(),
+                            (true, true) => tr("Connected. Choose which side of the screen it's on.").to_string(),
+                            (true, false) => format!("{} · {bat}", tr("Connected")),
+                            (false, _) => tr("Offline").to_string(),
                         };
                         row(ui, p, name, Some(&sub), |ui| {
-                            if button(ui, p, tr("Oublier"), false).clicked() {
+                            if button(ui, p, tr("Forget"), false).clicked() {
                                 forget = Some(code.clone());
                             }
                             if can_wake {
                                 ui.add_space(6.0);
-                                if button(ui, p, tr("Réveiller"), false).clicked() {
+                                if button(ui, p, tr("Wake up"), false).clicked() {
                                     wake = Some(code.clone());
                                 }
                             }
@@ -1472,34 +1472,34 @@ impl Settings {
                     }
                     if let Some((code, edge)) = set_edge {
                         cmd(&format!("peer-edge={code}|{edge}"));
-                        self.flash = Some((tr("Place enregistrée (aussi sur l'autre ordinateur)").into(), Instant::now()));
+                        self.flash = Some((tr("Position saved (on the other computer too)").into(), Instant::now()));
                     }
                     if let Some(code) = wake {
                         cmd(&format!("wake={code}"));
-                        self.flash = Some((tr("Signal de réveil envoyé").into(), Instant::now()));
+                        self.flash = Some((tr("Wake-up signal sent").into(), Instant::now()));
                     }
                     if let Some(code) = forget {
                         cmd(&format!("peer-forget={code}"));
-                        self.flash = Some((tr("Ordinateur oublié").into(), Instant::now()));
+                        self.flash = Some((tr("Computer forgotten").into(), Instant::now()));
                     }
                     ui.add_space(8.0);
                 });
                 card(ui, p, |ui| {
                     ui.add_space(10.0);
-                    ui.label(RichText::new(tr("Sur ce réseau")).color(p.sub).size(12.5));
+                    ui.label(RichText::new(tr("On this network")).color(p.sub).size(12.5));
                     ui.add_space(4.0);
                     let others: Vec<_> = st.devices.iter().filter(|d| !d.2).collect();
                     if others.is_empty() {
-                        row(ui, p, tr("Aucun autre ordinateur trouvé"), Some(tr("Lance Traverse sur l'autre ordinateur (même Wi-Fi ou même box).")), |_| {});
+                        row(ui, p, tr("No other computer found"), Some(tr("Start Traverse on the other computer (same Wi-Fi or router).")), |_| {});
                     }
                     let mut ask = None;
                     for (i, (id, os, _, name)) in others.iter().enumerate() {
                         if i > 0 {
                             separator(ui, p);
                         }
-                        let sub = crate::i18n::trf("{}. Clique sur Connecter, puis accepte sur cet ordinateur.", &[os]);
+                        let sub = crate::i18n::trf("{}. Click Connect, then accept on that computer.", &[os]);
                         row(ui, p, name, Some(&sub), |ui| {
-                            if button(ui, p, tr("Connecter"), true).clicked() {
+                            if button(ui, p, tr("Connect"), true).clicked() {
                                 ask = Some(*id);
                             }
                         });
@@ -1515,30 +1515,30 @@ impl Settings {
                 card(ui, p, |ui| {
                     let code = display_code(&self.cfg.code);
                     let mut copy = false;
-                    row(ui, p, tr("Code de cet appareil"), Some(tr("À taper sur l'autre ordinateur.")), |ui| {
-                        copy = button(ui, p, tr("Copier"), false).clicked();
+                    row(ui, p, tr("This device's code"), Some(tr("To type on the other computer.")), |ui| {
+                        copy = button(ui, p, tr("Copy"), false).clicked();
                         ui.add_space(6.0);
                         ui.label(RichText::new(&code).family(FontFamily::Monospace).size(17.0).color(p.text));
                     });
                     if copy {
                         ui.ctx().copy_text(code.clone());
-                        self.flash = Some((tr("Code copié").into(), Instant::now()));
+                        self.flash = Some((tr("Code copied").into(), Instant::now()));
                     }
                     separator(ui, p);
                     let mut regen = false;
-                    row(ui, p, tr("Nouveau code"), Some(tr("Les appareils déjà appairés devront retaper le code.")), |ui| {
-                        regen = button(ui, p, tr("Générer"), false).clicked();
+                    row(ui, p, tr("New code"), Some(tr("Devices already paired will need to type the code again.")), |ui| {
+                        regen = button(ui, p, tr("Generate"), false).clicked();
                     });
                     if regen {
                         self.cfg.code = config::new_code();
-                        self.save(tr("Nouveau code généré"));
+                        self.save(tr("New code generated"));
                     }
                 });
                 card(ui, p, |ui| {
                     let mut pair = false;
-                    let sub = tr("Autre méthode : tape le code affiché dans ses réglages, onglet Appareils.");
-                    row(ui, p, tr("Code d'un autre ordinateur"), Some(sub), |ui| {
-                        pair = button(ui, p, tr("Ajouter"), true).clicked();
+                    let sub = tr("Other way: type the code shown in its settings, Devices tab.");
+                    row(ui, p, tr("Another computer's code"), Some(sub), |ui| {
+                        pair = button(ui, p, tr("Add"), true).clicked();
                         let r = field(ui, p, &mut self.other, 140.0, "ABCD-EFGH", true);
                         if r.changed() {
                             // Majuscules, 8 caractères max, tiret automatique après le 4e.
@@ -1554,12 +1554,12 @@ impl Settings {
                 });
                 card(ui, p, |ui| {
                     let mine = if st.ip.is_empty() {
-                        tr("Facultatif, si les ordinateurs ne se trouvent pas tout seuls.").to_string()
+                        tr("Optional, if the computers don't find each other.").to_string()
                     } else {
-                        crate::i18n::trf("Facultatif, si les ordinateurs ne se trouvent pas tout seuls. Cet ordinateur : {}", &[&st.ip])
+                        crate::i18n::trf("Optional, if the computers don't find each other. This computer: {}", &[&st.ip])
                     };
                     let mut commit = false;
-                    row(ui, p, tr("Adresse IP de l'autre appareil"), Some(&mine), |ui| {
+                    row(ui, p, tr("Other device's IP address"), Some(&mine), |ui| {
                         let r = field(ui, p, &mut self.peer_ip, 150.0, "192.168.1.20", true);
                         commit = r.lost_focus();
                     });
@@ -1567,9 +1567,9 @@ impl Settings {
                     if commit && ip != self.cfg.peer_ip {
                         if ip.is_empty() || ip.parse::<std::net::Ipv4Addr>().is_ok() {
                             self.cfg.peer_ip = ip;
-                            self.save(tr("Adresse enregistrée"));
+                            self.save(tr("Address saved"));
                         } else {
-                            self.flash = Some((tr("Adresse invalide (ex. 192.168.1.20)").into(), Instant::now()));
+                            self.flash = Some((tr("Invalid address (e.g. 192.168.1.20)").into(), Instant::now()));
                         }
                     }
                 });
@@ -1577,12 +1577,12 @@ impl Settings {
             Page::Passage => {
                 card(ui, p, |ui| {
                     ui.add_space(10.0);
-                    ui.label(RichText::new(tr("Côté de chaque ordinateur")).color(p.sub).size(12.5));
+                    ui.label(RichText::new(tr("Side of each computer")).color(p.sub).size(12.5));
                     ui.add_space(4.0);
                     if st.peers.is_empty() {
                         let mut open = false;
-                        row(ui, p, tr("Aucun ordinateur connecté"), Some(tr("Connecte d'abord un ordinateur dans Appareils.")), |ui| {
-                            open = button(ui, p, tr("Ouvrir"), false).clicked();
+                        row(ui, p, tr("No computer connected"), Some(tr("Connect a computer in Devices first.")), |ui| {
+                            open = button(ui, p, tr("Open"), false).clicked();
                         });
                         if open {
                             self.page = Page::Devices;
@@ -1593,7 +1593,7 @@ impl Settings {
                         if i > 0 {
                             separator(ui, p);
                         }
-                        row(ui, p, name, Some(if *online { tr("Connecté") } else { tr("Hors ligne") }), |_| {});
+                        row(ui, p, name, Some(if *online { tr("Connected") } else { tr("Offline") }), |_| {});
                         if let Some(e) = edge_line(ui, p, edge) {
                             set_edge = Some((code.clone(), e));
                         }
@@ -1602,24 +1602,24 @@ impl Settings {
                         if let (Some(e), Some(i)) = (Edge::parse(edge), self.cfg.peers.iter().position(|c| crate::proto::normalize_code(&c.code) == n)) {
                             ui.add_space(4.0);
                             mark(ui, p, "span");
-                            ui.label(RichText::new(tr("Alignement : tire les poignées pour choisir la partie du bord qui mène à cet ordinateur.")).color(p.sub).size(12.0));
+                            ui.label(RichText::new(tr("Alignment: drag the handles to choose which part of the edge leads to this computer.")).color(p.sub).size(12.0));
                             if let Some(s) = span_editor(ui, p, e, self.cfg.peers[i].span, code) {
                                 self.cfg.peers[i].span = s;
                                 cmd(&format!("peer-span={code}|{:.3}|{:.3}", s.0, s.1));
-                                self.flash = Some((tr("Alignement enregistré").into(), Instant::now()));
+                                self.flash = Some((tr("Alignment saved").into(), Instant::now()));
                             }
                         }
                     }
                     if let Some((code, edge)) = set_edge {
                         cmd(&format!("peer-edge={code}|{edge}"));
-                        self.flash = Some((tr("Place enregistrée (aussi sur l'autre ordinateur)").into(), Instant::now()));
+                        self.flash = Some((tr("Position saved (on the other computer too)").into(), Instant::now()));
                     }
                     ui.add_space(8.0);
                 });
                 card(ui, p, |ui| {
                     let mut done = false;
                     let mut hold = self.cfg.hold;
-                    row(ui, p, tr("Temps de poussée"), Some(tr("Durée à forcer contre le bord avant de passer (0,2 à 10 s).")), |ui| {
+                    row(ui, p, tr("Push time"), Some(tr("How long to push against the edge before switching (0.2 to 10 s).")), |ui| {
                         ui.label(RichText::new(secs(hold)).color(p.text).family(FontFamily::Monospace).size(14.0));
                         ui.add_space(4.0);
                         let r = slider(ui, p, &mut hold, 0.2, 10.0, 200.0);
@@ -1627,7 +1627,7 @@ impl Settings {
                     });
                     self.cfg.hold = hold;
                     if done {
-                        self.save(tr("Durée enregistrée"));
+                        self.save(tr("Duration saved"));
                     }
                     separator(ui, p);
                     self.panic_row(ui, p);
@@ -1636,25 +1636,25 @@ impl Settings {
                     separator(ui, p);
                     let mut flip_locate = false;
                     mark(ui, p, "locate_mouse");
-                    row(ui, p, tr("Où est ma souris ?"), Some(tr("Secoue la souris : un cercle montre où elle est.")), |ui| {
+                    row(ui, p, tr("Where's my mouse?"), Some(tr("Shake the mouse: a circle shows where it is.")), |ui| {
                         flip_locate = toggle(ui, p, self.cfg.locate_mouse)
                     });
                     if flip_locate {
                         self.cfg.locate_mouse = !self.cfg.locate_mouse;
-                        self.save(tr("Réglage enregistré"));
+                        self.save(tr("Setting saved"));
                     }
                     separator(ui, p);
-                    row(ui, p, tr("Jeux"), Some(tr("Désactivé quand un jeu cache ou bloque la souris.")), |_| {});
+                    row(ui, p, tr("Games"), Some(tr("Disabled when a game hides or locks the mouse.")), |_| {});
                 });
                 card(ui, p, |ui| {
                     let mut flip = false;
                     mark(ui, p, "shortcuts");
-                    row(ui, p, tr("Raccourcis traduits"), Some(tr("Avec le clavier d'un PC sur un Mac (ou l'inverse), les raccourcis font la même chose.")), |ui| {
+                    row(ui, p, tr("Translated shortcuts"), Some(tr("Using a PC keyboard on a Mac (or the other way round), shortcuts do the same thing.")), |ui| {
                         flip = toggle(ui, p, self.cfg.translate_shortcuts)
                     });
                     if flip {
                         self.cfg.translate_shortcuts = !self.cfg.translate_shortcuts;
-                        self.save(tr("Réglage enregistré"));
+                        self.save(tr("Setting saved"));
                     }
                     if self.cfg.translate_shortcuts {
                         for (win, mac) in crate::shortcuts::LIST {
@@ -1668,50 +1668,50 @@ impl Settings {
                 });
                 card(ui, p, |ui| {
                     let mut flip_full = false;
-                    row(ui, p, tr("Pas de passage en plein écran"), Some(tr("Jeux (Roblox, Valorant…) et vidéos en plein écran : la souris ne change jamais d'ordinateur.")), |ui| {
+                    row(ui, p, tr("No switching in fullscreen"), Some(tr("Fullscreen games (Roblox, Valorant…) and videos: the mouse never switches computers.")), |ui| {
                         flip_full = toggle(ui, p, self.cfg.block_fullscreen)
                     });
                     if flip_full {
                         self.cfg.block_fullscreen = !self.cfg.block_fullscreen;
-                        self.save(tr("Réglage enregistré"));
+                        self.save(tr("Setting saved"));
                     }
                     separator(ui, p);
                     let mut commit = false;
-                    row(ui, p, tr("Applis exclues"), Some(tr("Jamais de passage quand l'une d'elles est au premier plan. Noms séparés par des virgules.")), |ui| {
+                    row(ui, p, tr("Excluded apps"), Some(tr("Never switch while one of them is in front. Names separated by commas.")), |ui| {
                         let r = field(ui, p, &mut self.exclude, 220.0, "valorant, photoshop", false);
                         commit = r.lost_focus();
                     });
                     let ex = self.exclude.trim().to_string();
                     if commit && ex != self.cfg.exclude {
                         self.cfg.exclude = ex;
-                        self.save(tr("Applis exclues enregistrées"));
+                        self.save(tr("Excluded apps saved"));
                     }
                 });
             }
             Page::Snippets => {
                 card(ui, p, |ui| {
                     let mut flip = false;
-                    row(ui, p, tr("Raccourcis texte"), Some(tr("Tape ;mail puis espace : remplacé par ton adresse, dans toutes les applis. Identiques sur tous tes ordinateurs.")), |ui| {
+                    row(ui, p, tr("Text shortcuts"), Some(tr("Type ;mail then space: replaced by your address, in every app. The same on all your computers.")), |ui| {
                         flip = toggle(ui, p, self.cfg.snippets_on)
                     });
                     if flip {
                         self.cfg.snippets_on = !self.cfg.snippets_on;
-                        self.save(tr("Réglage enregistré"));
+                        self.save(tr("Setting saved"));
                     }
                     separator(ui, p);
                     let mut prefix = self.cfg.snippet_prefix.clone();
                     let mut changed = false;
-                    row(ui, p, tr("Préfixe"), Some(tr("Ce qu'on tape avant le mot-clé.")), |ui| {
+                    row(ui, p, tr("Prefix"), Some(tr("What you type before the keyword.")), |ui| {
                         changed = field(ui, p, &mut prefix, 70.0, ";", true).lost_focus();
                     });
                     if changed && !prefix.trim().is_empty() && prefix.trim() != self.cfg.snippet_prefix {
                         self.cfg.snippet_prefix = prefix.trim().chars().take(3).collect();
-                        self.save(tr("Réglage enregistré"));
+                        self.save(tr("Setting saved"));
                     }
                     separator(ui, p);
                     ui.add_space(6.0);
                     let mut pick = None;
-                    for (key, label) in [("space", tr("Remplacer après un espace")), ("instant", tr("Remplacer tout de suite"))] {
+                    for (key, label) in [("space", tr("Replace after a space")), ("instant", tr("Replace right away"))] {
                         if choice_row(ui, p, label, self.cfg.snippet_trigger == key) {
                             pick = Some(key);
                         }
@@ -1719,7 +1719,7 @@ impl Settings {
                     }
                     if let Some(k) = pick {
                         self.cfg.snippet_trigger = k.into();
-                        self.save(tr("Réglage enregistré"));
+                        self.save(tr("Setting saved"));
                     }
                     ui.add_space(4.0);
                 });
@@ -1736,8 +1736,8 @@ impl Settings {
                 card(ui, p, |ui| {
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
-                        ui.add_sized([116.0, 16.0], egui::Label::new(RichText::new(tr("Mot-clé")).color(p.sub).size(12.0)));
-                        ui.label(RichText::new(tr("Texte (vide = désactivé)")).color(p.sub).size(12.0));
+                        ui.add_sized([116.0, 16.0], egui::Label::new(RichText::new(tr("Keyword")).color(p.sub).size(12.0)));
+                        ui.label(RichText::new(tr("Text (empty = off)")).color(p.sub).size(12.0));
                     });
                     ui.add_space(4.0);
                     for (i, (k, v)) in snips.iter_mut().enumerate() {
@@ -1754,11 +1754,11 @@ impl Settings {
                         });
                         ui.add_space(6.0);
                     }
-                    if button(ui, p, tr("Ajouter"), false).clicked() {
+                    if button(ui, p, tr("Add"), false).clicked() {
                         snips.push((String::new(), String::new()));
                     }
                     ui.add_space(6.0);
-                    ui.label(RichText::new(tr("{date} et {time} sont remplacés par la date et l'heure.")).color(p.sub).size(12.0));
+                    ui.label(RichText::new(tr("{date} and {time} are replaced by the date and time.")).color(p.sub).size(12.0));
                     ui.add_space(8.0);
                 });
                 if let Some(i) = remove {
@@ -1776,13 +1776,13 @@ impl Settings {
             }
             Page::Sound => {
                 card(ui, p, |ui| {
-                    card_header(ui, p, tr("Son des autres ordinateurs"), tr("Ce que tu entends dans le casque ou les haut-parleurs de cet ordinateur."));
+                    card_header(ui, p, tr("Sound from other computers"), tr("What you hear in this computer's headset or speakers."));
                     ui.add_space(6.0);
                     let mut pick = None;
                     for (key, label) in [
-                        ("follow", tr("Celui de l'ordinateur que je pilote")),
-                        ("always", tr("Tous en même temps")),
-                        ("never", tr("Seulement le son d'ici")),
+                        ("follow", tr("The computer I'm controlling")),
+                        ("always", tr("All at the same time")),
+                        ("never", tr("Only this computer's sound")),
                     ] {
                         if choice_row(ui, p, label, self.cfg.sound_in == key) {
                             pick = Some(key);
@@ -1791,7 +1791,7 @@ impl Settings {
                     }
                     if let Some(k) = pick {
                         self.cfg.sound_in = k.into();
-                        self.save(tr("Réglage enregistré"));
+                        self.save(tr("Setting saved"));
                     }
                     ui.add_space(6.0);
                 });
@@ -1799,10 +1799,10 @@ impl Settings {
                     // Appareils : sortie pour le son des autres, micro envoyé.
                     let mut out_pick = None;
                     let mut mic_pick = None;
-                    let default = tr("Celui du système");
+                    let default = tr("System default");
                     for (label, sub, current, list, id, slot) in [
-                        (tr("Sortie du son des autres"), tr("Casque ou haut-parleurs où arrive le son des autres ordinateurs."), &self.cfg.sound_out_dev, &st.out_devs, "outdev", 0),
-                        (tr("Micro"), tr("Celui qui part vers l'ordinateur que tu pilotes."), &self.cfg.mic_dev, &st.in_devs, "indev", 1),
+                        (tr("Output for other computers' sound"), tr("Headset or speakers where the other computers' sound plays."), &self.cfg.sound_out_dev, &st.out_devs, "outdev", 0),
+                        (tr("Microphone"), tr("The one sent to the computer you're controlling."), &self.cfg.mic_dev, &st.in_devs, "indev", 1),
                     ] {
                         if slot == 0 {
                             mark(ui, p, "sound_out");
@@ -1826,57 +1826,57 @@ impl Settings {
                     }
                     if let Some(d) = out_pick {
                         self.cfg.sound_out_dev = d;
-                        self.save(tr("Réglage enregistré"));
+                        self.save(tr("Setting saved"));
                     }
                     if let Some(d) = mic_pick {
                         self.cfg.mic_dev = d;
-                        self.save(tr("Réglage enregistré"));
+                        self.save(tr("Setting saved"));
                     }
                     let mut flip_mute = false;
-                    row(ui, p, tr("Couper le son d'ici quand il part ailleurs"), Some(tr("Quand le son de cet ordinateur part dans le casque d'un autre, on ne l'entend plus ici.")), |ui| {
+                    row(ui, p, tr("Mute here when the sound goes elsewhere"), Some(tr("When this computer's sound goes to another one's headset, it's no longer heard here.")), |ui| {
                         flip_mute = toggle(ui, p, self.cfg.sound_mute)
                     });
                     if flip_mute {
                         self.cfg.sound_mute = !self.cfg.sound_mute;
-                        self.save(tr("Réglage enregistré"));
+                        self.save(tr("Setting saved"));
                     }
                     separator(ui, p);
                     let mut flip = false;
-                    row(ui, p, tr("Partager le son de cet ordinateur"), Some(tr("Les autres l'entendent quand ils le pilotent (ou tout le temps, selon leur choix).")), |ui| {
+                    row(ui, p, tr("Share this computer's sound"), Some(tr("Others hear it when they control it (or all the time, as they choose).")), |ui| {
                         flip = toggle(ui, p, self.cfg.sound_share)
                     });
                     if flip {
                         self.cfg.sound_share = !self.cfg.sound_share;
-                        self.save(tr("Réglage enregistré"));
+                        self.save(tr("Setting saved"));
                     }
                     separator(ui, p);
                     let mut flip_mic = false;
-                    row(ui, p, tr("Mon micro sert sur l'ordinateur piloté"), Some(tr("L'autre ordinateur a besoin d'un micro virtuel : « Traverse Micro » sur Mac (Réglages › Son), VB-Cable sur Windows.")), |ui| {
+                    row(ui, p, tr("My microphone works on the controlled computer"), Some(tr("The other computer needs a virtual microphone: \"Traverse Micro\" on Mac (Settings › Sound), VB-Cable on Windows.")), |ui| {
                         flip_mic = toggle(ui, p, self.cfg.mic_share)
                     });
                     if flip_mic {
                         self.cfg.mic_share = !self.cfg.mic_share;
-                        self.save(tr("Réglage enregistré"));
+                        self.save(tr("Setting saved"));
                     }
                 });
                 card(ui, p, |ui| {
                     ui.add_space(10.0);
-                    let text = if st.audio.is_empty() { tr("Aucun son ne passe en ce moment.") } else { &st.audio };
+                    let text = if st.audio.is_empty() { tr("No sound is being shared right now.") } else { &st.audio };
                     ui.label(RichText::new(text).color(p.sub).size(13.0));
                     ui.add_space(4.0);
-                    ui.label(RichText::new(tr("Environ 50 ms de décalage : parfait pour la musique, les vidéos et les appels.")).color(p.sub).size(12.0));
+                    ui.label(RichText::new(tr("About 50 ms of delay: perfect for music, videos and calls.")).color(p.sub).size(12.0));
                     ui.add_space(10.0);
                 });
             }
             Page::Update => {
                 card(ui, p, |ui| {
-                    row(ui, p, tr("Version installée"), None, |ui| {
+                    row(ui, p, tr("Installed version"), None, |ui| {
                         ui.label(RichText::new(format!("v{}", env!("CARGO_PKG_VERSION"))).color(p.sub));
                     });
                     separator(ui, p);
                     let mut check = false;
-                    row(ui, p, tr("Mises à jour automatiques"), Some(if st.update.is_empty() { tr("Vérifiées toutes les heures.") } else { &st.update }), |ui| {
-                        check = button(ui, p, tr("Rechercher"), false).clicked();
+                    row(ui, p, tr("Automatic updates"), Some(if st.update.is_empty() { tr("Checked every hour.") } else { &st.update }), |ui| {
+                        check = button(ui, p, tr("Check now"), false).clicked();
                     });
                     if check {
                         cmd("update");
@@ -1884,9 +1884,9 @@ impl Settings {
                     if !st.avail.is_empty() {
                         separator(ui, p);
                         let mut go = false;
-                        let q = crate::i18n::trf("Voulez-vous installer la mise à jour {} ?", &[&st.avail]);
-                        row(ui, p, &q, Some(tr("Traverse redémarre tout seul, ça prend quelques secondes.")), |ui| {
-                            go = button(ui, p, tr("Installer"), true).clicked();
+                        let q = crate::i18n::trf("Do you want to install update {}?", &[&st.avail]);
+                        row(ui, p, &q, Some(tr("Traverse restarts by itself, it only takes a few seconds.")), |ui| {
+                            go = button(ui, p, tr("Install"), true).clicked();
                         });
                         if go {
                             self.installing = Some(Instant::now());
@@ -1895,12 +1895,12 @@ impl Settings {
                     }
                     separator(ui, p);
                     let mut flip_beta = false;
-                    row(ui, p, tr("Versions expérimentales"), Some(tr("Reçois les nouveautés avant tout le monde. Elles peuvent avoir des bugs.")), |ui| {
+                    row(ui, p, tr("Experimental versions"), Some(tr("Get new features before everyone else. They may have bugs.")), |ui| {
                         flip_beta = toggle(ui, p, self.cfg.beta)
                     });
                     if flip_beta {
                         self.cfg.beta = !self.cfg.beta;
-                        self.save(tr("Réglage enregistré"));
+                        self.save(tr("Setting saved"));
                     }
                 });
             }
@@ -1910,29 +1910,29 @@ impl Settings {
                     ui.label(RichText::new("Traverse").family(semibold()).size(17.0));
                     ui.label(RichText::new(crate::i18n::trf("Version {}", &[env!("CARGO_PKG_VERSION")])).color(p.sub));
                     ui.add_space(6.0);
-                    ui.label(tr("Une souris et un clavier pour plusieurs ordinateurs. Pousse la souris contre le bord choisi : elle passe sur l'autre écran."));
+                    ui.label(tr("One mouse and keyboard for several computers. Push the mouse against the chosen edge: it moves to the other screen."));
                     ui.add_space(6.0);
-                    ui.label(RichText::new(crate::i18n::trf("Réglages et journal : {}", &[&config::dir().display().to_string()])).color(p.sub).size(12.0));
+                    ui.label(RichText::new(crate::i18n::trf("Settings and log: {}", &[&config::dir().display().to_string()])).color(p.sub).size(12.0));
                     ui.add_space(12.0);
                 });
                 card(ui, p, |ui| {
                     let mut go = false;
                     if !st.stats.is_empty() {
-                        row(ui, p, tr("Statistiques"), Some(&st.stats), |_| {});
+                        row(ui, p, tr("Statistics"), Some(&st.stats), |_| {});
                         separator(ui, p);
                     }
                     if !st.usage.is_empty() {
                         mark(ui, p, "usage");
-                        row(ui, p, tr("Temps passé sur chaque ordinateur"), Some(&st.usage), |_| {});
+                        row(ui, p, tr("Time spent on each computer"), Some(&st.usage), |_| {});
                         separator(ui, p);
                     }
                     self.profiles_rows(ui, p);
                     separator(ui, p);
                     let (mut exp, mut imp) = (false, false);
-                    row(ui, p, tr("Réglages"), Some(tr("Garde une copie de tes réglages, ou reprends ceux d'un autre ordinateur.")), |ui| {
-                        imp = button(ui, p, tr("Importer…"), false).clicked();
+                    row(ui, p, tr("Settings"), Some(tr("Keep a copy of your settings, or reuse another computer's.")), |ui| {
+                        imp = button(ui, p, tr("Import…"), false).clicked();
                         ui.add_space(6.0);
-                        exp = button(ui, p, tr("Exporter"), false).clicked();
+                        exp = button(ui, p, tr("Export"), false).clicked();
                     });
                     if exp {
                         cmd("export-settings");
@@ -1941,8 +1941,8 @@ impl Settings {
                         cmd("import-settings");
                     }
                     separator(ui, p);
-                    row(ui, p, tr("Désinstaller Traverse"), Some(tr("Retire l'appli de cet ordinateur. Tes réglages sont gardés.")), |ui| {
-                        go = button(ui, p, tr("Désinstaller…"), false).clicked();
+                    row(ui, p, tr("Uninstall Traverse"), Some(tr("Removes the app from this computer. Your settings are kept.")), |ui| {
+                        go = button(ui, p, tr("Uninstall…"), false).clicked();
                     });
                     if go {
                         cmd("uninstall");
@@ -2024,7 +2024,7 @@ fn edge_line(ui: &mut Ui, p: &Pal, edge: &str) -> Option<&'static str> {
     let cur = EDGES.iter().position(|e| *e == edge).unwrap_or(1);
     let mut out = None;
     ui.horizontal(|ui| {
-        if let Some(k) = segmented(ui, p, &[tr("Gauche"), tr("Droite"), tr("Haut"), tr("Bas")], cur) {
+        if let Some(k) = segmented(ui, p, &[tr("Left"), tr("Right"), tr("Top"), tr("Bottom")], cur) {
             out = Some(EDGES[k]);
         }
     });
@@ -2249,7 +2249,7 @@ fn span_editor(ui: &mut Ui, p: &Pal, edge: Edge, span: (f32, f32), id: &str) -> 
     let screen = Rect::from_center_size(area.center(), Vec2::new(170.0, 100.0));
     let painter = ui.painter().clone();
     painter.rect_filled(screen, 8.0, p.sub.gamma_multiply(0.12));
-    painter.text(screen.center(), egui::Align2::CENTER_CENTER, tr("Cet écran"), FontId::proportional(12.0), p.sub);
+    painter.text(screen.center(), egui::Align2::CENTER_CENTER, tr("This screen"), FontId::proportional(12.0), p.sub);
     let vertical = matches!(edge, Edge::Left | Edge::Right);
     let at = |f: f32| -> Pos2 {
         match edge {
@@ -2333,7 +2333,7 @@ fn edge_picker(ui: &mut Ui, p: &Pal, current: Edge, label: &str, id: &str, here:
     ui.painter().rect_filled(me, 8.0, p.ctrl);
     let g = elided(ui, here, FontId::new(13.0, semibold()), p.text, me.width() - 12.0);
     ui.painter().galley(Pos2::new(me.center().x - g.size().x / 2.0, me.center().y - g.size().y + 2.0), g, p.text);
-    ui.painter().text(Pos2::new(me.center().x, me.center().y + 10.0), Align2::CENTER_CENTER, tr("Ordinateur central"), FontId::proportional(11.0), p.sub);
+    ui.painter().text(Pos2::new(me.center().x, me.center().y + 10.0), Align2::CENTER_CENTER, tr("Main computer"), FontId::proportional(11.0), p.sub);
     out
 }
 
@@ -2491,7 +2491,7 @@ impl eframe::App for Transfers {
                     ui.add_space(10.0);
                 }
                 if xfers.len() > 2 {
-                    ui.label(RichText::new(crate::i18n::trf("Et {} autre(s)", &[&(xfers.len() - 2).to_string()])).color(p.sub).size(12.0));
+                    ui.label(RichText::new(crate::i18n::trf("And {} more", &[&(xfers.len() - 2).to_string()])).color(p.sub).size(12.0));
                 }
             });
         ctx.request_repaint_after(Duration::from_millis(200));
@@ -2500,14 +2500,14 @@ impl eframe::App for Transfers {
 
 fn transfer_row(ui: &mut Ui, p: &Pal, x: &crate::bulk::XferView) {
     let head = match (x.sending, x.state) {
-        (true, 0) => tr("Envoi en cours"),
-        (true, 1) => tr("Envoyé"),
-        (false, 0) => tr("Réception en cours"),
-        (false, 1) => tr("Reçu"),
-        _ => tr("Transfert interrompu"),
+        (true, 0) => tr("Sending"),
+        (true, 1) => tr("Sent"),
+        (false, 0) => tr("Receiving"),
+        (false, 1) => tr("Received"),
+        _ => tr("Transfer interrupted"),
     };
     let w = ui.available_width();
-    let name = if x.name.is_empty() { tr("Fichiers").to_string() } else { x.name.clone() };
+    let name = if x.name.is_empty() { tr("Files").to_string() } else { x.name.clone() };
     let reveal = !x.sending && x.state == 1 && !x.path.is_empty();
     ui.horizontal(|ui| {
         ui.label(RichText::new(head).color(if x.state == 2 { RED } else { p.sub }).size(12.0));
@@ -2520,7 +2520,7 @@ fn transfer_row(ui: &mut Ui, p: &Pal, x: &crate::bulk::XferView) {
         let b = Rect::from_min_size(Pos2::new(r.right() - 84.0, r.top() - 2.0), Vec2::new(84.0, 26.0));
         let resp = ui.interact(b, egui::Id::new(("reveal", x.id)), Sense::click());
         ui.painter().rect_filled(b, 7.0, if resp.hovered() { p.hover } else { p.ctrl });
-        ui.painter().text(b.center(), Align2::CENTER_CENTER, tr("Afficher"), FontId::proportional(13.0), p.text);
+        ui.painter().text(b.center(), Align2::CENTER_CENTER, tr("Show"), FontId::proportional(13.0), p.text);
         if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             let mut arg = std::ffi::OsString::from("/select,");
             arg.push(&x.path);
@@ -2547,9 +2547,9 @@ fn transfer_row(ui: &mut Ui, p: &Pal, x: &crate::bulk::XferView) {
         if x.state == 0 && x.rate > 0 {
             let left = x.total.saturating_sub(x.done) / x.rate.max(1);
             let eta = if left >= 60 { format!("{} min", left / 60 + 1) } else { format!("{} s", left.max(1)) };
-            crate::i18n::trf("{} sur {}, {}/s, encore {}", &[&human_size(x.done), &human_size(x.total), &human_size(x.rate), &eta])
+            crate::i18n::trf("{} of {}, {}/s, {} left", &[&human_size(x.done), &human_size(x.total), &human_size(x.rate), &eta])
         } else {
-            crate::i18n::trf("{} sur {}", &[&human_size(x.done), &human_size(x.total)])
+            crate::i18n::trf("{} of {}", &[&human_size(x.done), &human_size(x.total)])
         }
     } else {
         human_size(x.done)
@@ -2792,30 +2792,30 @@ impl eframe::App for Installer {
                 match self.step {
                     0 => {
                         ui.vertical_centered(|ui| {
-                            ui.label(RichText::new(tr("Une souris et un clavier pour tous tes ordinateurs.")).color(p.sub).size(14.0));
+                            ui.label(RichText::new(tr("One mouse and keyboard for all your computers.")).color(p.sub).size(14.0));
                         });
                         ui.add_space(18.0);
                         card(ui, &p, |ui| {
                             let mut a = false;
-                            row(ui, &p, tr("Démarrer avec Windows"), Some(tr("Traverse se lance tout seul à l'ouverture de session.")), |ui| a = toggle(ui, &p, self.autostart));
+                            row(ui, &p, tr("Start with Windows"), Some(tr("Traverse starts by itself when you sign in.")), |ui| a = toggle(ui, &p, self.autostart));
                             if a {
                                 self.autostart = !self.autostart;
                             }
                             separator(ui, &p);
                             let mut d = false;
-                            row(ui, &p, tr("Raccourci sur le Bureau"), None, |ui| d = toggle(ui, &p, self.desktop));
+                            row(ui, &p, tr("Desktop shortcut"), None, |ui| d = toggle(ui, &p, self.desktop));
                             if d {
                                 self.desktop = !self.desktop;
                             }
                         });
                         ui.with_layout(Layout::bottom_up(Align::Center), |ui| {
                             let (r, resp) = ui.allocate_exact_size(Vec2::new(120.0, 26.0), Sense::click());
-                            ui.painter().text(r.center(), Align2::CENTER_CENTER, tr("Annuler"), FontId::proportional(13.0), if resp.hovered() { p.text } else { p.sub });
+                            ui.painter().text(r.center(), Align2::CENTER_CENTER, tr("Cancel"), FontId::proportional(13.0), if resp.hovered() { p.text } else { p.sub });
                             if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                             }
                             ui.add_space(6.0);
-                            if wide_button(ui, &p, tr("Installer")) {
+                            if wide_button(ui, &p, tr("Install")) {
                                 self.step = 1;
                                 self.started = Instant::now();
                                 let (install, result) = (self.install.clone(), self.result.clone());
@@ -2833,11 +2833,11 @@ impl eframe::App for Installer {
                         let finished = self.result.lock().unwrap().is_some();
                         let frac = if finished { k } else { k.min(0.92) };
                         let text = if frac < 0.4 {
-                            tr("Copie de Traverse…")
+                            tr("Copying Traverse…")
                         } else if frac < 0.8 {
-                            tr("Création des raccourcis…")
+                            tr("Creating shortcuts…")
                         } else {
-                            tr("Presque fini…")
+                            tr("Almost done…")
                         };
                         ui.vertical_centered(|ui| ui.label(RichText::new(text).color(p.text).size(14.5)));
                         ui.add_space(14.0);
@@ -2870,12 +2870,12 @@ impl eframe::App for Installer {
                         }
                         ui.add_space(14.0);
                         ui.vertical_centered(|ui| {
-                            ui.label(RichText::new(tr("Traverse est installé")).family(semibold()).size(19.0).color(p.text));
+                            ui.label(RichText::new(tr("Traverse is installed")).family(semibold()).size(19.0).color(p.text));
                             ui.add_space(4.0);
-                            ui.label(RichText::new(tr("Installe-le aussi sur ton autre ordinateur, puis clique sur Connecter.")).color(p.sub).size(13.5));
+                            ui.label(RichText::new(tr("Install it on your other computer too, then click Connect.")).color(p.sub).size(13.5));
                         });
                         ui.with_layout(Layout::bottom_up(Align::Center), |ui| {
-                            if wide_button(ui, &p, tr("Ouvrir Traverse")) {
+                            if wide_button(ui, &p, tr("Open Traverse")) {
                                 (self.launch)();
                                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                             }
@@ -2883,14 +2883,14 @@ impl eframe::App for Installer {
                     }
                     _ => {
                         ui.vertical_centered(|ui| {
-                            ui.label(RichText::new(tr("L'installation n'a pas pu se terminer.")).family(semibold()).size(16.0).color(p.text));
+                            ui.label(RichText::new(tr("The installation could not finish.")).family(semibold()).size(16.0).color(p.text));
                             ui.add_space(6.0);
                             if let Some(Err(e)) = self.result.lock().unwrap().as_ref() {
                                 ui.label(RichText::new(e).color(p.sub).size(12.5));
                             }
                         });
                         ui.with_layout(Layout::bottom_up(Align::Center), |ui| {
-                            if wide_button(ui, &p, tr("Fermer")) {
+                            if wide_button(ui, &p, tr("Close")) {
                                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                             }
                         });
@@ -3120,7 +3120,7 @@ impl eframe::App for Toast {
 
 // ---------------------------------------------------------------- QR code pour le téléphone
 
-const QR_TITLE: &str = "Envoyer au téléphone";
+const QR_TITLE: &str = "Send to phone";
 
 struct QrWin {
     url: String,
@@ -3187,14 +3187,14 @@ impl eframe::App for QrWin {
             .frame(Frame::default().fill(p.bg).inner_margin(Margin { left: 26, right: 26, top: 6, bottom: 22 }))
             .show(ui, |ui| {
                 ui.vertical_centered(|ui| {
-                    ui.label(RichText::new(tr("Scanne avec l'appareil photo du téléphone")).family(semibold()).size(16.0));
+                    ui.label(RichText::new(tr("Scan with your phone's camera")).family(semibold()).size(16.0));
                     ui.add_space(4.0);
                     ctx.request_repaint_after(std::time::Duration::from_secs(1));
                     let left = if self.app { Some(String::new()) } else { qr_left(self.opened) };
                     let (text, color) = match &left {
-                        Some(_) if self.app => (tr("Ouvre la page, puis Partager › Sur l'écran d'accueil. Même Wi-Fi que cet ordinateur.").to_string(), p.sub),
-                        Some(t) => (crate::i18n::trf("Même Wi-Fi que cet ordinateur. Encore {}.", &[t]), p.sub),
-                        None => (tr("Expiré : renvoie depuis le menu de l'icône.").to_string(), p.accent),
+                        Some(_) if self.app => (tr("Open the page, then Share › Add to Home Screen. Same Wi-Fi as this computer.").to_string(), p.sub),
+                        Some(t) => (crate::i18n::trf("Same Wi-Fi as this computer. {} left.", &[t]), p.sub),
+                        None => (tr("Expired: send again from the icon menu.").to_string(), p.accent),
                     };
                     ui.label(RichText::new(text).color(color).size(12.5));
                     ui.add_space(16.0);
@@ -3215,7 +3215,7 @@ impl eframe::App for QrWin {
                     ui.add_space(14.0);
                     ui.label(RichText::new(&self.url).color(p.sub).size(11.5));
                     ui.add_space(12.0);
-                    if button(ui, &p, tr("Fermer"), true).clicked() {
+                    if button(ui, &p, tr("Close"), true).clicked() {
                         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                     }
                 });
@@ -3269,7 +3269,7 @@ fn load_png(path: &std::path::Path) -> Option<egui::ColorImage> {
 pub fn run_viewer(path: &std::path::Path, name: &str) {
     let cfg = Config::load();
     crate::i18n::set_lang(&cfg.lang);
-    let title = crate::i18n::trf("Écran de {}", &[name]);
+    let title = crate::i18n::trf("{}'s screen", &[name]);
     let live = path.extension().is_some_and(|e| e == "jpg");
     let icon = egui::IconData { rgba: APP_ICON_64.to_vec(), width: 64, height: 64 };
     let options = eframe::NativeOptions {
@@ -3368,7 +3368,7 @@ impl eframe::App for Viewer {
                     ui.painter().image(t.id(), r, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
                 }
                 None => {
-                    ui.painter().text(area.center(), Align2::CENTER_CENTER, tr("Connexion à l'écran…"), FontId::proportional(15.0), Color32::from_gray(170));
+                    ui.painter().text(area.center(), Align2::CENTER_CENTER, tr("Connecting to the screen…"), FontId::proportional(15.0), Color32::from_gray(170));
                 }
             }
         });
@@ -3379,7 +3379,7 @@ impl eframe::App for Viewer {
             egui::Area::new(egui::Id::new("barre")).order(egui::Order::Foreground).fixed_pos(r.min).show(&ctx, |ui| {
                 ui.scope_builder(egui::UiBuilder::new().max_rect(bar), |ui| {
                     ui.set_min_size(bar.size());
-                    title_bar_full(ui, &p, false, &format!("{}   ·   {}", self.title, tr("double-clic : plein écran")), true);
+                    title_bar_full(ui, &p, false, &format!("{}   ·   {}", self.title, tr("double-click: full screen")), true);
                 });
             });
         }
@@ -3464,7 +3464,7 @@ impl eframe::App for Clock {
                     ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
                 }
                 let Some((kind, end)) = state else {
-                    ui.label(RichText::new(tr("Minuteur arrêté")).color(p.sub));
+                    ui.label(RichText::new(tr("Timer stopped")).color(p.sub));
                     if self.placed {
                         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                     }
@@ -3476,16 +3476,16 @@ impl eframe::App for Clock {
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 0.0;
-                        let what = if kind == crate::extras::POMO_WORK { tr("Concentration") } else { tr("Pause") };
+                        let what = if kind == crate::extras::POMO_WORK { tr("Focus") } else { tr("Break") };
                         ui.label(RichText::new(what).size(12.0).color(p.sub));
                         ui.label(RichText::new(crate::extras::clock(left)).family(semibold()).size(26.0).color(p.text));
                     });
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if button(ui, &p, "×", false).on_hover_text(tr("Masquer")).clicked() {
+                        if button(ui, &p, "×", false).on_hover_text(tr("Hide")).clicked() {
                             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                         }
                         ui.add_space(4.0);
-                        if button(ui, &p, "■", false).on_hover_text(tr("Arrêter")).clicked() {
+                        if button(ui, &p, "■", false).on_hover_text(tr("Stop")).clicked() {
                             let _ = ctl::request("pomodoro-stop");
                         }
                     });
@@ -3516,7 +3516,7 @@ struct SearchWin {
 pub fn run_search(id: u64, name: &str) {
     let cfg = Config::load();
     crate::i18n::set_lang(&cfg.lang);
-    let title = crate::i18n::trf("Chercher sur {}", &[name]);
+    let title = crate::i18n::trf("Search on {}", &[name]);
     let icon = egui::IconData { rgba: APP_ICON_64.to_vec(), width: 64, height: 64 };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
@@ -3568,13 +3568,13 @@ impl eframe::App for SearchWin {
             .show(ui, |ui| {
                 let mut go = false;
                 ui.horizontal(|ui| {
-                    let r = field(ui, &p, &mut self.query, ui.available_width() - 110.0, tr("Nom du fichier"), false);
+                    let r = field(ui, &p, &mut self.query, ui.available_width() - 110.0, tr("File name"), false);
                     if !self.asked {
                         r.request_focus();
                     }
                     go = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                     ui.add_space(8.0);
-                    go |= button(ui, &p, tr("Chercher"), true).clicked();
+                    go |= button(ui, &p, tr("Search"), true).clicked();
                 });
                 if go && !self.query.trim().is_empty() {
                     cmd(&format!("search={}|{}", self.id, self.query.trim()));
@@ -3584,13 +3584,13 @@ impl eframe::App for SearchWin {
                 ui.add_space(12.0);
                 let (searching, found) = self.snap.clone();
                 let note = if !self.asked {
-                    tr("Tape une partie du nom, puis Entrée.").to_string()
+                    tr("Type part of the name, then Enter.").to_string()
                 } else if searching {
-                    tr("Recherche…").to_string()
+                    tr("Searching…").to_string()
                 } else if found.is_empty() {
-                    tr("Aucun fichier trouvé.").to_string()
+                    tr("No files found.").to_string()
                 } else {
-                    tr("Clique sur Récupérer : le fichier arrive dans Téléchargements.").to_string()
+                    tr("Click Get: the file arrives in Downloads.").to_string()
                 };
                 ui.label(RichText::new(note).color(p.sub).size(12.5));
                 ui.add_space(8.0);
@@ -3603,7 +3603,7 @@ impl eframe::App for SearchWin {
                         let done = self.fetched.contains(path);
                         let mut get = false;
                         row(ui, &p, name, Some(dir), |ui| {
-                            get = button(ui, &p, if done { tr("Demandé") } else { tr("Récupérer") }, !done).clicked();
+                            get = button(ui, &p, if done { tr("Requested") } else { tr("Get") }, !done).clicked();
                         });
                         if get && !done {
                             cmd(&format!("fetch={}|{path}", self.id));
@@ -3634,7 +3634,7 @@ pub fn run_shelf() {
     };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title(tr("Étagère"))
+            .with_title(tr("Shelf"))
             .with_inner_size([300.0, 420.0])
             .with_position([sw - 320.0, (sh - 420.0) / 2.0])
             .with_decorations(false)
@@ -3661,7 +3661,7 @@ impl eframe::App for ShelfWin {
         let p = pal(dark);
         apply_style(&ctx, &p);
         if !self.styled {
-            self.styled = style_window(tr("Étagère"), dark, p.bg, p.text);
+            self.styled = style_window(tr("Shelf"), dark, p.bg, p.text);
         }
         ctx.request_repaint_after(Duration::from_secs(1));
         if self.polled.is_none_or(|t| t.elapsed() > Duration::from_secs(2)) {
@@ -3686,7 +3686,7 @@ impl eframe::App for ShelfWin {
             .resizable(false)
             .show_separator_line(false)
             .frame(Frame::NONE)
-            .show(ui, |ui| title_bar_with(ui, &p, false, tr("Étagère")));
+            .show(ui, |ui| title_bar_with(ui, &p, false, tr("Shelf")));
         resize_edges(ui.ctx());
         egui::CentralPanel::default()
             .frame(Frame::default().fill(p.bg).inner_margin(Margin { left: 14, right: 14, top: 6, bottom: 14 }))
@@ -3694,7 +3694,7 @@ impl eframe::App for ShelfWin {
                 if self.items.is_empty() {
                     ui.add_space(40.0);
                     ui.vertical_centered(|ui| {
-                        ui.label(RichText::new(tr("Glisse des fichiers ici pour les garder sous la main.")).color(p.sub).size(13.0));
+                        ui.label(RichText::new(tr("Drag files here to keep them at hand.")).color(p.sub).size(13.0));
                     });
                     return;
                 }
@@ -3705,15 +3705,15 @@ impl eframe::App for ShelfWin {
                         ui.label(RichText::new(&name).color(p.text).size(13.5));
                         ui.horizontal_wrapped(|ui| {
                             for (code, peer) in &self.peers {
-                                if button(ui, &p, &crate::i18n::trf("Vers {}", &[peer]), true).clicked() {
+                                if button(ui, &p, &crate::i18n::trf("To {}", &[peer]), true).clicked() {
                                     cmd(&format!("shelf-send={code}|{}", path.display()));
                                     self.polled = None;
                                 }
                             }
-                            if button(ui, &p, tr("Ouvrir"), false).clicked() {
+                            if button(ui, &p, tr("Open"), false).clicked() {
                                 crate::platform::open_path(path);
                             }
-                            if button(ui, &p, tr("Retirer"), false).clicked() {
+                            if button(ui, &p, tr("Remove"), false).clicked() {
                                 remove = Some(i);
                             }
                         });

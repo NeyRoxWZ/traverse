@@ -1,0 +1,540 @@
+en	简体中文
+Looking for a device…	正在查找设备…
+Pause	暂停
+Settings…	设置…
+Quit Traverse	退出 Traverse
+Resume Traverse	恢复 Traverse
+Failed: {}	失败：{}
+Allow Traverse: Settings › Privacy › Accessibility	允许 Traverse：设置 › 隐私 › 辅助功能
+“{}” wants to connect to this computer with Traverse.\n\nAccept?	“{}”想要使用 Traverse 连接此电脑。\n\n是否接受？
+Connected to {}	已连接到 {}
+{} declined the connection	{} 拒绝了连接
+Error: the code has 8 characters (e.g. ABCD-EFGH).	错误：代码为 8 个字符（例如 ABCD-EFGH）。
+Error: that's this computer's code. Type the one shown on the other computer.	错误：这是这台电脑的代码。请输入另一台电脑上显示的代码。
+Code saved: connecting…	代码已保存：正在连接…
+Request sent to {}: accept on that computer.	已向 {} 发送请求：请在那台电脑上接受。
+Device not found: try again.	未找到设备：请重试。
+General	通用
+Devices	设备
+Switching	切换
+Updates	更新
+About	关于
+Welcome to Traverse	欢迎使用 Traverse
+One mouse and keyboard for all your computers. A few settings and you're ready.	一套鼠标和键盘，控制你的所有电脑。简单设置几步即可开始。
+Language	语言
+Automatic (system language)	自动（系统语言）
+Choose	选择
+Find your other computer	找到你的另一台电脑
+Install Traverse on the other computer (same Wi-Fi or router), then click Connect and accept over there.	在另一台电脑上安装 Traverse（同一 Wi-Fi 或路由器），然后点击“连接”并在那台电脑上接受。
+Searching…	正在搜索…
+No other computer with Traverse yet.	尚未发现其他装有 Traverse 的电脑。
+Connected	已连接
+Connect	连接
+This computer's code, if needed: {}	此电脑的代码（如有需要）：{}
+Where is it?	它在哪边？
+Click the side of your screen where each computer is. The mouse will cross through that edge.	点击每台电脑所在的屏幕边缘。鼠标会从该边缘移过去。
+No computer connected	未连接电脑
+You can add some later in Settings › Devices.	之后可以在“设置 › 设备”中添加。
+Back	返回
+Finish	完成
+Skip	跳过
+Next	下一步
+Later	稍后
+Press the new combination… (Esc alone to cancel)	请按下新的组合键…（仅按 Esc 可取消）
+From any keyboard: every computer gets its own mouse back.	在任何键盘上按下后：每台电脑都会恢复自己的鼠标。
+Panic key	紧急键
+Cancel	取消
+Change	更改
+Default	默认
+Panic key reset	紧急键已重置
+Error: this key isn't supported.	错误：不支持此按键。
+Error: add at least Ctrl, Alt or Shift to the combination.	错误：请在组合键中至少加入 Ctrl、Alt 或 Shift。
+Panic key saved	紧急键已保存
+Traverse isn't running	Traverse 未运行
+Mouse/keyboard sharing is stopped.	鼠标/键盘共享已停止。
+Start	启动
+Mouse, keyboard, clipboard… Switching it here switches it on the other computer too.	鼠标、键盘、剪贴板…在这里切换也会同时切换另一台电脑。
+Paused: still connected, but nothing goes from one computer to the other.	已暂停：仍保持连接，但电脑之间不再传输任何内容。
+Traverse on	Traverse 已开启
+Traverse paused	Traverse 已暂停
+Initial setup	初始设置
+Go through the first-launch steps again.	重新进行首次启动时的设置步骤。
+Restart	重新开始
+Appearance	外观
+System	系统
+Light	浅色
+Dark	深色
+Appearance saved	外观已保存
+Start with Windows	随 Windows 启动
+Traverse starts with the computer.	Traverse 会随电脑启动。
+This device's name	此设备的名称
+Shown on the other computer.	显示在另一台电脑上。
+Name	名称
+Name saved	名称已保存
+Shared clipboard	共享剪贴板
+Text, images and files copied on one computer can be pasted on the other.	在一台电脑上复制的文本、图片和文件，可以粘贴到另一台电脑上。
+Shared clipboard on	共享剪贴板已开启
+Shared clipboard off	共享剪贴板已关闭
+Synced lock and sleep	锁定与睡眠同步
+Locking or sleeping one computer does the same on the other.	锁定或让一台电脑进入睡眠时，另一台也会执行相同操作。
+Sync on	同步已开启
+Sync off	同步已关闭
+Drag files	拖拽文件
+A file dragged against the edge lands in Downloads on the other computer.	将文件拖到边缘，它就会传到另一台电脑的“下载”文件夹。
+Setting saved	设置已保存
+Drag links	拖拽链接
+A link, or the padlock in the address bar, dragged against the edge opens the page on the other computer.	将链接或地址栏中的锁形图标拖到边缘，即可在另一台电脑上打开该页面。
+Status	状态
+My computers	我的电脑
+None yet	暂无
+Connect a computer from the list below (up to 4, one per side of the screen).	从下方列表连接一台电脑（最多 4 台，屏幕每边一台）。
+Connected. Choose which side of the screen it's on.	已连接。请选择它位于屏幕的哪一边。
+Offline	离线
+Forget	忘记
+Left	左侧
+Right	右侧
+Top	上方
+Bottom	下方
+Position saved (on the other computer too)	位置已保存（另一台电脑上也会保存）
+Computer forgotten	已忘记该电脑
+On this network	在此网络上
+No other computer found	未找到其他电脑
+Start Traverse on the other computer (same Wi-Fi or router).	在另一台电脑上启动 Traverse（同一 Wi-Fi 或路由器）。
+{}. Click Connect, then accept on that computer.	{}。点击“连接”，然后在那台电脑上接受。
+This device's code	此设备的代码
+To type on the other computer.	在另一台电脑上输入。
+Copy	复制
+Code copied	代码已复制
+New code	新代码
+Devices already paired will need to type the code again.	已配对的设备需要重新输入代码。
+Generate	生成
+New code generated	已生成新代码
+Other way: type the code shown in its settings, Devices tab.	其他方法：输入其设置中“设备”选项卡所显示的代码。
+Another computer's code	另一台电脑的代码
+Add	添加
+Optional, if the computers don't find each other.	可选，如果电脑无法自动找到彼此。
+Optional, if the computers don't find each other. This computer: {}	可选，如果电脑无法自动找到彼此。此电脑：{}
+Other device's IP address	另一台设备的 IP 地址
+Address saved	地址已保存
+Invalid address (e.g. 192.168.1.20)	地址无效（例如 192.168.1.20）
+Side of each computer	每台电脑所在的一侧
+Set in Devices › My computers.	在“设备 › 我的电脑”中设置。
+Open	打开
+Push time	推移时长
+How long to push against the edge before switching (0.2 to 10 s).	切换到另一台电脑前，鼠标需推住边缘的时长（0.2 至 10 秒）。
+Duration saved	时长已保存
+Games	游戏
+Disabled when a game hides or locks the mouse.	当游戏隐藏或锁定鼠标时禁用。
+Translated shortcuts	已转换的快捷键
+Using a PC keyboard on a Mac (or the other way round), shortcuts do the same thing.	在 Mac 上使用 PC 键盘（或反过来）时，快捷键的作用相同。
+No switching in fullscreen	全屏时不切换
+Fullscreen games (Roblox, Valorant…) and videos: the mouse never switches computers.	全屏游戏（Roblox、Valorant…）和全屏视频时：鼠标绝不会切换到其他电脑。
+Excluded apps	排除的应用
+Never switch while one of them is in front. Names separated by commas.	其中任一应用位于前台时永不切换。多个名称用逗号分隔。
+Excluded apps saved	排除的应用已保存
+Installed version	已安装版本
+Automatic updates	自动更新
+Checked every 6 hours.	每 6 小时检查一次。
+Check now	立即检查
+Version {}	版本 {}
+One mouse and keyboard for several computers. Push the mouse against the chosen edge: it moves to the other screen.	一套鼠标和键盘，控制多台电脑。将鼠标推向所选边缘：它会移到另一块屏幕。
+Settings and log: {}	设置和日志：{}
+This screen	此屏幕
+No device connected	未连接设备
+Paused (connected to {})	已暂停（已连接到 {}）
+You're controlling {}	你正在控制 {}
+Controlled by {}	正被 {} 控制
+Uninstall Traverse from this computer?	要从这台电脑卸载 Traverse 吗？
+Traverse has been uninstalled.	Traverse 已卸载。
+Installation failed: {}	安装失败：{}
+Network unavailable (port {} in use?): {}	网络不可用（端口 {} 被占用？）：{}
+Decline	拒绝
+Accept	接受
+Win + Shift + S	Win + Shift + S
+Cmd + Shift + 4	Cmd + Shift + 4
+Print Screen	打印屏幕
+Cmd + Shift + 3	Cmd + Shift + 3
+Ctrl + Shift + Esc	Ctrl + Shift + Esc
+Cmd + Option + Esc	Cmd + Option + Esc
+Cmd + Space	Cmd + 空格
+Cmd + Option + Space	Cmd + Option + 空格
+Cmd + Shift + Z	Cmd + Shift + Z
+Option + ← →	Option + ← →
+Home / End	Home / End
+Error: that's this device's code. Type the one shown on the other computer.	错误：这是此设备的代码。请输入另一台电脑上显示的代码。
+Error: add at least Ctrl, Option or Shift to the combination.	错误：请在组合键中至少加入 Ctrl、Option 或 Shift。
+Return	回车
+Esc	Esc
+Backspace	退格键
+Space	空格
+Home	Home
+Page Up	Page Up
+Delete	Delete
+End	End
+Page Down	Page Down
+Key {}	按键 {}
+Shift	Shift
+Option	Option
+Open Settings	打开设置
+Permissions	权限
+macOS needs your OK. Turn Traverse on in both lists (if Traverse is already there, remove it with − and add it back with +).	macOS 需要你的确认。请在两个列表中开启 Traverse（如果 Traverse 已在列表中，请用 − 移除，再用 + 重新添加）。
+Accessibility (required)	辅助功能（必需）
+To move the mouse and type on this Mac.	移动鼠标并在此 Mac 上打字。
+Screen Recording (recommended)	屏幕录制（推荐）
+Only for the distortion animation when switching. Without it, a simple glow is shown.	仅用于切换时的变形动画。没有此权限时，只会显示简单光晕。
+Open at login	登录时打开
+Traverse starts with the Mac.	Traverse 随 Mac 启动。
+Save	保存
+Shown on the other computer. Click the field to change it.	显示在另一台电脑上。点击该字段即可修改。
+None yet. Connect a computer from the list below (up to 4, one per side of the screen).	暂无。从下方列表连接一台电脑（最多 4 台，屏幕每侧一台）。
+On	已开启
+Distortion effect	变形效果
+The screen bends when switching from one computer to the other.	在一台电脑切换到另一台电脑时，画面会弯曲变形。
+Needs the “Screen Recording” permission for Traverse. Otherwise, a simple glow is shown.	需要为 Traverse 授予“屏幕录制”权限。否则只会显示简单光晕。
+Disabled when an app hides the mouse.	当应用隐藏鼠标时禁用。
+Converted shortcuts	已转换的快捷键
+Step {} of {}	第 {} 步，共 {} 步
+Folder for received files	接收文件的文件夹
+Choose…	选择…
+Desktop	桌面
+Downloads	下载
+Where should received files go?	接收的文件应保存到哪里？
+Folder saved	文件夹已保存
+Traverse has been updated (v{}).	Traverse 已更新（v{}）。
+Connect a computer in Devices first.	请先在“设备”中连接一台电脑。
+No answer from {}. Make sure Traverse is up to date there, then try again.	{} 没有响应。请确认该设备上的 Traverse 已是最新版本，然后重试。
+Send files…	发送文件…
+Sending {} item(s) to {}…	正在发送 {} 个项目到 {}…
+Received: {}	已接收：{}
+{} items received	已接收 {} 个项目
+Files to send to the other computer	要发送到另一台电脑的文件
+Send	发送
+Checked every hour.	每小时检查一次。
+Uninstall Traverse	卸载 Traverse
+Uninstall…	卸载…
+Removes the app from this computer. Your settings are kept.	从此电脑移除该应用。您的设置会保留。
+Allow	允许
+Never sleep	永不睡眠
+This computer no longer goes to sleep and the screen no longer turns off on its own.	此电脑不再进入睡眠状态，屏幕也不会自动关闭。
+Your options	您的选项
+Choose what Traverse shares. You can change everything later in settings.	选择 Traverse 共享的内容。之后可在设置中随时更改。
+Sending	发送中
+Sent	已发送
+Receiving	接收中
+Received	已接收
+Transfer interrupted	传输中断
+Files	文件
+Show	显示
+{} of {}	{} / {}
+{} of {}, {}/s, {} left	{} / {}，{}/s，剩余 {}
+And {} more	另有 {} 个
+{} and {} more	{}，另有 {} 个
+Transfers	传输
+On all your computers	在所有电脑上
+Changed here, changed on every connected computer.	在此更改，所有已连接的电脑都会同步更改。
+On this computer only	仅此电脑
+Each computer keeps its own choice.	每台电脑保留各自的选择。
+Main computer	主电脑
+{} has an older version of Traverse ({}): update it to {} so they work together.	{} 上的 Traverse 版本较旧（{}）：请将其更新到 {}，以便它们协同工作。
+{} has a newer version of Traverse ({}): update this computer so they work together.	{} 上的 Traverse 版本较新（{}）：请更新此电脑，以便它们协同工作。
+A Traverse update is available ({}).\n\nDo you want to install it now?	有可用的 Traverse 更新（{}）。\n\n是否立即安装？
+Version {} available.	版本 {} 可用。
+Up to date (v{})	已是最新（v{}）
+Installing, please wait…	正在安装，请稍候…
+Traverse will restart by itself in a few seconds.	Traverse 将在几秒后自动重启。
+Install	安装
+Do you want to install update {}?	是否安装更新 {}？
+Traverse restarts by itself, it only takes a few seconds.	Traverse 会自动重启，只需几秒钟。
+Experimental versions	实验性版本
+Get new features before everyone else. They may have bugs.	抢先体验新功能。可能会有 Bug。
+One mouse and keyboard for all your computers.	一套鼠标和键盘，控制所有电脑。
+Traverse starts by itself when you sign in.	登录时 Traverse 会自动启动。
+Desktop shortcut	桌面快捷方式
+Copying Traverse…	正在复制 Traverse…
+Creating shortcuts…	正在创建快捷方式…
+Almost done…	即将完成…
+Traverse is installed	Traverse 已安装
+Install it on your other computer too, then click Connect.	请也在另一台电脑上安装，然后点击“连接”。
+Open Traverse	打开 Traverse
+The installation could not finish.	安装未能完成。
+Close	关闭
+Sound	声音
+Sound from other computers	来自其他电脑的声音
+What you hear in this computer's headset or speakers.	您在此电脑的耳机或扬声器中听到的声音。
+The computer I'm controlling	我正在控制的电脑
+All at the same time	全部同时
+Only this computer's sound	仅此电脑的声音
+Share this computer's sound	共享此电脑的声音
+Others hear it when they control it (or all the time, as they choose).	其他人在控制这台电脑时会听到（或按他们的选择一直听到）。
+My microphone works on the controlled computer	我的麦克风在受控电脑上使用
+The other computer needs a virtual microphone: "Traverse Micro" on Mac (Settings › Sound), VB-Cable on Windows.	另一台电脑需要虚拟麦克风：Mac 上使用“Traverse Micro”（设置 › 声音），Windows 上使用 VB-Cable。
+No sound is being shared right now.	当前没有共享任何声音。
+About 50 ms of delay: perfect for music, videos and calls.	约 50 毫秒延迟：非常适合音乐、视频和通话。
+Installed	已安装
+Install…	安装…
+"Traverse Micro" virtual microphone	“Traverse Micro”虚拟麦克风
+The microphone of the computer controlling this one arrives here: pick "Traverse Micro" as the microphone in Discord, Zoom, FaceTime…	控制此电脑的那台电脑的麦克风会传到这里：在 Discord、Zoom、FaceTime 等应用中选择“Traverse Micro”作为麦克风。
+You're hearing {}	您正在收听 {}
+This computer's sound goes to {}	此电脑的声音发送到 {}
+Your microphone goes to {}	您的麦克风发送到 {}
+"Traverse Micro" is installed: pick it as the microphone in your apps.	“Traverse Micro”已安装：请在您的应用中选择它作为麦克风。
+Settings	设置
+Export	导出
+Import…	导入…
+Wake up	唤醒
+Wake-up signal sent	已发送唤醒信号
+Synced light/dark theme	浅色/深色主题同步
+Switch one computer to dark mode: the others follow.	将一台电脑切换到深色模式：其他电脑会跟随。
+Keep a copy of your settings, or reuse another computer's.	保留一份设置的副本，或沿用另一台电脑的设置。
+Settings exported to Downloads	设置已导出到“下载”
+Export failed	导出失败
+Settings imported: reopen the settings window to see them.	设置已导入：请重新打开设置窗口查看。
+Import failed: {}	导入失败：{}
+This computer's address is unknown: it must have been connected at least once.	未知此电脑的地址：该电脑必须至少连接过一次。
+Battery {}%, charged	电池 {}%，已充满
+Battery {}%, charging (full in {})	电池 {}%，充电中（{} 后充满）
+Battery {}%, charging	电池 {}%，充电中
+Battery {}%, {} left	电池 {}%，剩余 {}
+Battery {}%	电池 {}%
+Update Traverse on {}	更新 {} 上的 Traverse
+Update Traverse on this computer	更新此电脑上的 Traverse
+Shared note…	共享笔记…
+Recent clipboard	最近的剪贴板
+Image ({} KB)	图片（{} KB）
+{} files	{} 个文件
+Note shared between your computers. Save it: it arrives on the others.\n	在您的电脑之间共享的笔记。保存后，它会出现在其他电脑上。\n
+OK	确定
+Uninstall	卸载
+Documents	文稿
+Pictures	图片
+Videos	视频
+Music	音乐
+Drive	磁盘
+Choose this folder	选择此文件夹
+Empty folder	空文件夹
+No file chosen (Ctrl to choose several)	未选择文件（按住 Ctrl 可选择多个）
+{} item(s) chosen	已选择 {} 个项目
+Automatic game mode	自动游戏模式
+Fullscreen game or video: shared clipboard and pop-ups paused.	全屏游戏或视频：共享剪贴板和弹出通知会暂停。
+Game mode: clipboard paused	游戏模式：剪贴板已暂停
+Statistics	统计
+{} switches between computers · {} shared copies · {} files sent	{} 次电脑切换 · {} 次共享复制 · {} 个文件已发送
+Pomodoro	番茄钟
+Timer stopped	计时器已停止
+Focus (25 min)	专注（25 分钟）
+Break (5 min)	休息（5 分钟）
+Stop	停止
+Focus: {} min left	专注：剩余 {} 分钟
+Break: {} min left	休息：剩余 {} 分钟
+25 minutes of focus: take a 5-minute break.	专注 25 分钟：休息 5 分钟。
+Break's over: back to it!	休息结束：继续吧！
+Other computers	其他电脑
+Screenshot	屏幕截图
+Open an app	打开应用
+Screenshot requested: it will arrive in Downloads.	已请求截图：将保存到“下载”。
+Text shortcuts	文本快捷方式
+Type ;mail then space: replaced by your address, in every app. The same on all your computers.	输入 ;mail 后按空格：会替换为您的邮箱地址，适用于所有应用。在您的所有电脑上都相同。
+Prefix	前缀
+What you type before the keyword.	在关键词之前输入的内容。
+Replace after a space	空格后替换
+Replace right away	立即替换
+keyword	关键词
+text (empty = off)	文本（留空 = 关闭）
+{date} and {time} are replaced by the date and time.	{date} 和 {time} 会替换为日期和时间。
+Shortcuts saved (on your other computers too)	快捷方式已保存（其他电脑也会同步）
+Replace	替换
+Send to phone	发送到手机
+Files…	文件…
+The clipboard	剪贴板
+Scan with your phone's camera	用手机摄像头扫描
+Same Wi-Fi as this computer. Valid for 10 minutes.	与此电脑连接同一 Wi-Fi。有效期 10 分钟。
+The clipboard is empty.	剪贴板为空。
+Copied	已复制
+Copy text	复制文本
+Sent from your computer.	已从您的电脑发送。
+Image	图片
+Shared folder	共享文件夹
+Traverse Shared	Traverse 共享
+What you put in "Traverse Shared" (your home folder) is copied to your other computers.	您放入“Traverse 共享”（您的个人文件夹）中的内容会复制到您的其他电脑。
+View its screen	查看其屏幕
+{}'s screen	{} 的屏幕
+Connecting to the screen…	正在连接屏幕…
+{} is viewing your screen	{} 正在查看你的屏幕
+Microphone	麦克风
+Focus	专注
+Break	休息
+Hide	隐藏
+Listen	聆听
+File…	文件…
+System default	系统默认
+Output for other computers' sound	其他电脑声音的输出
+Headset or speakers where the other computers' sound plays.	其他电脑的声音播放到的耳机或扬声器。
+The one sent to the computer you're controlling.	发送到你正在控制的电脑的那一个。
+Mute here when the sound goes elsewhere	声音发往别处时在此静音
+When this computer's sound goes to another one's headset, it's no longer heard here.	当这台电脑的声音传到另一台电脑的耳机时，这里就听不到了。
+Focus time is over: take a break.	专注时间结束：休息一下吧。
+Focus (minutes)	专注（分钟）
+Break (minutes)	休息（分钟）
+Start it from the icon menu. The time left is shown live.	从图标菜单启动。剩余时间会实时显示。
+End sound	结束音效
+Pomodoro end sound	番茄钟结束音效
+Keyword	关键词
+Text (empty = off)	文本（留空 = 关闭）
+What's new	新功能
+Set up	设置
+Got it	知道了
+Traverse {}: here's what changed.	Traverse {}：以下是变化内容。
+What's new page	新功能页面
+After an update, here's what changed, with a shortcut to each setting.	更新之后，这里是变化内容，并附有每个设置的快捷入口。
+More complete first-time setup	更完整的首次设置
+One quick last step: sound, microphone, your address for ;mail, the shared folder.	最后快速一步：声音、麦克风、用于 ;mail 的地址、共享文件夹。
+More reliable browser windows	更可靠的浏览器窗口
+Drag a browser window against the edge: its page opens on the other computer.	将浏览器窗口拖到边缘：它的页面会在另一台电脑上打开。
+Sound: only the computer you control	声音：仅限你控制的电脑
+The apps of the computer you're on go quiet while you control another one.	当你控制另一台电脑时，你当前电脑上的应用会静音。
+Choose the sound output and microphone	选择声音输出和麦克风
+Choose where other computers' sound plays and which microphone is sent.	选择其他电脑的声音在哪里播放，以及发送哪个麦克风。
+Live, adjustable Pomodoro	实时、可调节的番茄钟
+Live time left, your own durations and end sound.	实时剩余时间，自定义时长和结束音效。
+Type ;mail then space: replaced by your text, in every app.	输入 ;mail 再按空格：会在所有应用中替换为你的文本。
+Icon menu: files or the clipboard, with a QR code to scan.	图标菜单：文件或剪贴板，带有可扫描的二维码。
+"Traverse Shared" is the same on all your computers.	“Traverse 共享”在你的所有电脑上保持一致。
+View another computer's screen	查看另一台电脑的屏幕
+Icon menu › Other computers: a small live window.	图标菜单 › 其他电脑：一个小型实时窗口。
+Pomodoro, statistics, game mode	番茄钟、统计、游戏模式
+A shared timer, your usage numbers, and game mode in fullscreen.	共享计时器、你的使用数据，以及全屏游戏模式。
+Remote screenshot and apps	远程截图和应用
+Icon menu › Other computers: take a screenshot or open one of its apps.	图标菜单 › 其他电脑：截取屏幕截图或打开它的某个应用。
+Battery and wake-up	电池与唤醒
+Every computer's battery, and a button to wake up one that's asleep.	每台电脑的电池，以及一个唤醒休眠电脑的按钮。
+Synced theme	同步主题
+Recent clipboard and shared note	最近剪贴板与共享笔记
+In the icon menu: your latest copies and a shared note.	在图标菜单中：你最近的复制内容和一个共享笔记。
+Export and import settings	导出和导入设置
+Shared sound and microphone	共享声音和麦克风
+One computer's sound in the headset plugged into the other, and your microphone too.	一台电脑的声音传到插在另一台电脑上的耳机，你的麦克风也一样。
+Windows from one screen to another	在屏幕间移动窗口
+Browser and document windows move to the other computer.	浏览器和文档窗口会移动到另一台电脑。
+Get new features before everyone else.	抢先体验新功能。
+Final touches	最后润色
+Already set up for you: change anything, or click Finish.	已为你设置好：可以更改任何内容，或点击“完成”。
+In your headset, you hear	在你的耳机中，你会听到
+Other computers' sound plays on this one.	其他电脑的声音会在这台电脑上播放。
+The computer I control	我控制的电脑
+The ;mail shortcut	;mail 快捷方式
+Type ;mail then space: your address types itself. Optional.	输入 ;mail 再按空格：你的地址会自动填入。可选。
+your.address@example.com	your.address@example.com
+"Traverse Shared" the same on all your computers.	“Traverse 共享”在你的所有电脑上保持一致。
+Today: {} — 7 days: {}	今天：{} — 7 天：{}
+Today and over 7 days, in About.	在“关于”中查看今天和 7 天的数据。
+With “lock together”, unlocking one computer wakes the others' screens.	启用“一起锁定”后，解锁一台电脑会唤醒其他电脑的屏幕。
+Batteries, sound, timer and transfers of all your computers, at a glance.	一眼看清所有电脑的电池、声音、计时器和传输。
+Unlocking wakes the other screens	解锁会唤醒其他屏幕
+Sending {}: {} %	正在发送 {}：{} %
+Receiving {}: {} %	正在接收 {}：{} %
+Here: {}	此处：{}
+Icon menu › History › Pin latest copy: your favourite texts, on all your computers.	图标菜单 › 历史记录 › 固定最新复制内容：你的收藏文本，在所有电脑上同步。
+Edit list…	编辑列表…
+Where's my mouse?	我的鼠标在哪？
+Pinned clipboard	已固定的剪贴板
+Shortcut saved	快捷方式已保存
+Shortcut to switch computer	切换电脑的快捷方式
+Shake the mouse: a circle shows where it is.	摇晃鼠标：一个圆圈会显示它的位置。
+Only copied text can be pinned.	只有复制的文本才能被固定。
+Time spent on each computer	每台电脑的使用时间
+Everything at a glance in the icon menu	在图标菜单中一览全部状态
+A key combination of your choice: press once to go to the other computer, again to come back.	自选组合键：按一次切换到另一台电脑，再按一次返回。
+Once: you go to the other computer. Again: you come back.	一次：前往另一台电脑。再次：返回。
+Pin latest copy	固定最新复制内容
+Pinned	已固定
+Same Wi-Fi as this computer. {} left.	与这台电脑使用相同的 Wi-Fi。还剩 {}。
+Expired: send again from the icon menu.	已过期：请从图标菜单重新发送。
+Ctrl + wheel	Ctrl + 滚轮
+The right characters, whatever the keyboard	无论什么键盘，输入正确的字符
+- _ @ # { } [ ] | and other symbols now type the right character between PC and Mac keyboards.	- _ @ # { } [ ] | 等符号在 PC 和 Mac 键盘之间现在能输入正确的字符。
+More shortcuts translated	更多快捷方式已翻译
+Ctrl+Tab, Win+Tab, Win+L, Win+↓, Ctrl+Win+← →, F5, Ctrl+wheel… and their Mac equivalents.	Ctrl+Tab、Win+Tab、Win+L、Win+↓、Ctrl+Win+← →、F5、Ctrl+滚轮…及其在 Mac 上的对应按键。
+Trackpad gestures on the PC	PC 上的触控板手势
+Pinch to zoom, swipe with several fingers to switch desktops or see all windows.	双指捏合缩放，多指滑动切换桌面或查看所有窗口。
+QR code: live time left	二维码：实时剩余时间
+The phone window shows how long the address stays valid.	手机窗口会显示该地址的有效时长。
+Alignment: drag the handles to choose which part of the edge leads to this computer.	对齐：拖动控制柄选择边缘的哪一部分指向这台电脑。
+Alignment saved	对齐已保存
+Phone app	手机应用
+Phone app…	手机应用…
+Apply	应用
+Last applied	最后应用的
+Long-press the text to copy it	长按文本以复制
+No files found.	未找到文件。
+Search	搜索
+Search on {}	在 {} 上搜索
+Find a file…	查找文件…
+Choose photos or files	选择照片或文件
+Click Get: the file arrives in Downloads.	点击“获取”：文件会保存到“下载”文件夹。
+Copy its clipboard	复制它的剪贴板
+Into the Explorer or Finder window, or onto the desktop, under the mouse. Otherwise: the folder below.	保存到资源管理器或 Finder 窗口、桌面或鼠标下方。否则：使用下面的文件夹。
+Requested	已请求
+From the computer	来自电脑
+Drop where I release	拖放到松开的位置
+Save your current settings under a name, then come back to them in one click.	用名称保存当前设置，然后一键恢复。
+Send text	发送文本
+Send to the computer	发送到电脑
+Drag files here to keep them at hand.	将文件拖到这里以便随时取用。
+Manage profiles…	管理配置文件…
+Printing {}…	正在打印 {}…
+Print a file here…	在此打印文件…
+File name	文件名
+Profile name	配置名称
+Open the page, then Share › Add to Home Screen. Same Wi-Fi as this computer.	打开页面，然后选择“分享” › “添加到主屏幕”。与这台电脑使用相同的 Wi-Fi。
+No local network	无本地网络
+Couldn't apply profile: {}	无法应用配置：{}
+Profile “{}” applied	已应用配置“{}”
+Profile “{}” saved	已保存配置“{}”
+Profiles	配置
+QR code	二维码
+Remove	移除
+Received from phone: {}	已从手机接收：{}
+Getting {}…	正在获取 {}…
+Get	获取
+Type part of the name, then Enter.	输入部分名称，然后按 Enter。
+Text	文本
+Text received from phone: it's in the clipboard.	已从手机接收文本：它已在剪贴板中。
+A page on the phone's home screen: send photos, files and text to this computer.	手机主屏幕上的一个页面：将照片、文件和文本发送到这台电脑。
+To {}	到 {}
+Type or paste here…	在此输入或粘贴…
+Shelf	暂存架
+A dragged file lands in the folder or on the desktop where you release it.	拖动的文件会落在你释放时所在的文件夹或桌面上。
+Find a file on the other computer	在另一台电脑上查找文件
+Icon menu › Other computers: search by name, then get it.	图标菜单 › 其他电脑：按名称搜索，然后获取。
+Print on the other computer	在另一台电脑上打印
+Icon menu › Other computers › Print a file here.	图标菜单 › 其他电脑 › 在此打印文件。
+Set files aside on the edge of the screen, send them whenever you like.	将文件暂存到屏幕边缘，随时发送。
+Screen alignment	屏幕对齐
+Choose which part of the edge leads to each computer.	选择边缘的哪一部分通向每台电脑。
+Sound follows the headset	声音跟随耳机
+Plug or unplug a headset: the other computers' sound and the mic follow.	插入或拔出耳机：其他电脑的声音和麦克风会随之切换。
+Live, light	实时，轻量
+Live, normal	实时，普通
+Live, high quality	实时，高质量
+Live screen	实时屏幕
+Simple preview (one image per second)	简单预览（每秒一帧）
+Icon menu › Other computers › View its screen: pick Live light, normal or high quality, then share the window in Discord.	图标菜单 › 其他电脑 › 查看其屏幕：选择实时轻量、普通或高质量，然后在 Discord 中共享该窗口。
+double-click: full screen	双击：全屏
+Use its camera	使用其摄像头
+Stop its camera	停止其摄像头
+Share my camera	共享我的摄像头
+On your PC: icon menu › Other computers › Use its camera. On only while the PC uses it (green light).	在你的 PC 上：图标菜单 › 其他电脑 › 使用其摄像头。仅在 PC 使用它时开启（绿灯）。
+Camera off: on the Mac, turn on "Share my camera" in Settings › General.	摄像头关闭：在 Mac 上，前往“设置” › “通用”开启“共享我的摄像头”。
+macOS blocks the camera: on the Mac, allow Traverse in System Settings › Privacy › Camera.	macOS 阻止了摄像头：在 Mac 上，前往“系统设置” › “隐私与安全性” › “摄像头”中允许 Traverse。
+This computer has no usable camera.	这台电脑没有可用的摄像头。
+{} asks for your camera. To accept: Settings › General › Share my camera.	{} 正在请求使用你的摄像头。要接受：设置 › 通用 › 共享我的摄像头。
+{} is using your camera	{} 正在使用你的摄像头
+For Discord to see the Mac's camera, this PC needs OBS Studio (free). Install it once, no need to open it, then try again.	要让 Discord 看到 Mac 的摄像头，这台 PC 需要 OBS Studio（免费）。安装一次即可，无需打开，然后重试。
+Open obsproject.com	打开 obsproject.com
+OBS is already using its virtual camera: stop it in OBS, then try again.	OBS 已在使用其虚拟摄像头：请在 OBS 中停止它，然后重试。
+Camera ready: in Discord, pick "OBS Virtual Camera".	摄像头已就绪：在 Discord 中选择“OBS Virtual Camera”。
+Mac camera on the PC	在 PC 上使用 Mac 摄像头
+On the PC: icon menu › Other computers › Use its camera. Discord sees it as "OBS Virtual Camera".	在 PC 上：图标菜单 › 其他电脑 › 使用其摄像头。Discord 会将它识别为“OBS Virtual Camera”。
+Del	Delete
+Insert	Insert
+Key	按键

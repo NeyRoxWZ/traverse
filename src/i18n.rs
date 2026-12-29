@@ -1,63 +1,115 @@
-//! Traductions. Une seule table pour Windows et Mac : i18n/strings.tsv (une ligne par texte,
-//! colonnes fr, en, es, de, pt, it ; le français sert de clé). Les réglages SwiftUI du Mac
-//! lisent le même fichier, copié dans l'appli.
+//! Traductions. Un fichier par langue dans `i18n/<code>.tsv` ; `i18n/langs.tsv` donne la liste
+//! et l'ordre (`code<TAB>nom`). La clé est le texte anglais ; chaque fichier contient des lignes
+//! `anglais<TAB>traduction` (`\n` pour les retours à la ligne). Les réglages SwiftUI du Mac
+//! lisent les mêmes fichiers, copiés dans `Contents/Resources/i18n/`.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::OnceLock;
 
-pub const LANGS: [(&str, &str); 6] =
-    [("fr", "Français"), ("en", "English"), ("es", "Español"), ("de", "Deutsch"), ("pt", "Português"), ("it", "Italiano")];
+include!(concat!(env!("OUT_DIR"), "/i18n_embedded.rs"));
 
-const TSV: &str = include_str!("../i18n/strings.tsv");
-
-/// Langue en cours (index dans LANGS). Anglais par défaut.
-static LANG: AtomicUsize = AtomicUsize::new(1);
-
-fn table() -> &'static HashMap<&'static str, Vec<&'static str>> {
-    static T: OnceLock<HashMap<&'static str, Vec<&'static str>>> = OnceLock::new();
-    T.get_or_init(|| {
-        TSV.lines()
-            .skip(1)
-            .filter(|l| !l.trim().is_empty())
-            .filter_map(|l| {
-                // "\n" dans le fichier = retour à la ligne.
-                let cols: Vec<&'static str> =
-                    l.split('\t').map(|c| if c.contains("\\n") { &*Box::leak(c.replace("\\n", "\n").into_boxed_str()) } else { c }).collect();
-                Some((*cols.first()?, cols))
+/// Langues déclarées dans `i18n/langs.tsv` (`code<TAB>nom`).
+pub fn langs() -> &'static [(&'static str, &'static str)] {
+    static L: OnceLock<Vec<(&'static str, &'static str)>> = OnceLock::new();
+    L.get_or_init(|| {
+        LANGS_TSV
+            .lines()
+            .filter_map(|line| {
+                let mut it = line.splitn(2, '\t');
+                let code = it.next()?.trim();
+                if code.is_empty() {
+                    return None;
+                }
+                let name = it.next().map(str::trim).filter(|n| !n.is_empty()).unwrap_or(code);
+                Some((code, name))
             })
             .collect()
     })
 }
 
+/// Convertit un nom de locale BCP-47 ("zh-Hant-TW", "fr-FR"…) en code de langue.
+pub fn code_from_locale(locale: &str) -> String {
+    let l = locale.to_ascii_lowercase();
+    if l.starts_with("zh") {
+        if l.contains("hant") || l.contains("-tw") || l.contains("-hk") || l.contains("-mo") {
+            return "zh-Hant".into();
+        }
+        return "zh-Hans".into();
+    }
+    let code: String = l.chars().take(2).collect();
+    if code.len() == 2 && code.chars().all(|c| c.is_ascii_alphabetic()) {
+        code
+    } else {
+        "en".into()
+    }
+}
+
+/// Langue en cours (index dans `langs()`). `usize::MAX` = langue par défaut (anglais).
+static LANG: AtomicUsize = AtomicUsize::new(usize::MAX);
+
+fn default_lang_index() -> usize {
+    langs().iter().position(|(c, _)| *c == "en").unwrap_or(0)
+}
+
+fn lang_index() -> usize {
+    let i = LANG.load(Ordering::Relaxed);
+    if i == usize::MAX { default_lang_index() } else { i }
+}
+
 /// "auto" = langue du système (anglais si elle n'est pas proposée).
 pub fn set_lang(code: &str) {
     let code = if code == "auto" || code.is_empty() { crate::platform::system_language() } else { code.to_string() };
-    let i = LANGS.iter().position(|(c, _)| *c == code).unwrap_or(1);
+    let i = langs().iter().position(|(c, _)| *c == code).unwrap_or_else(default_lang_index);
     LANG.store(i, Ordering::Relaxed);
 }
 
 /// Code de la langue en cours ("fr", "en"…).
 pub fn current_lang() -> &'static str {
-    LANGS[LANG.load(Ordering::Relaxed)].0
+    langs()[lang_index()].0
 }
 
-/// Texte traduit (clé = texte français). Repli : anglais, puis français.
-pub fn tr(fr: &'static str) -> &'static str {
-    let i = LANG.load(Ordering::Relaxed);
-    if i == 0 {
-        return fr;
+/// `code` est une langue déclarée (sans "auto").
+pub fn is_supported(code: &str) -> bool {
+    langs().iter().any(|(c, _)| *c == code)
+}
+
+fn unescape(s: &str) -> String {
+    s.replace("\\n", "\n")
+}
+
+fn file_table(text: &str) -> HashMap<&'static str, &'static str> {
+    let mut map = HashMap::new();
+    for line in text.lines().skip(1).filter(|l| !l.trim().is_empty()) {
+        let mut it = line.splitn(2, '\t');
+        let (Some(en), Some(tr)) = (it.next(), it.next()) else { continue };
+        let en: &'static str = Box::leak(unescape(en).into_boxed_str());
+        let tr: &'static str = Box::leak(unescape(tr).into_boxed_str());
+        map.insert(en, tr);
     }
-    match table().get(fr) {
-        Some(cols) => cols.get(i).filter(|s| !s.is_empty()).or_else(|| cols.get(1).filter(|s| !s.is_empty())).copied().unwrap_or(fr),
-        None => fr,
+    map
+}
+
+fn table() -> &'static HashMap<&'static str, &'static str> {
+    static T: OnceLock<Vec<HashMap<&'static str, &'static str>>> = OnceLock::new();
+    let all = T.get_or_init(|| EMBEDDED.iter().map(|(_, text)| file_table(text)).collect());
+    let i = lang_index();
+    let code = langs()[i].0;
+    EMBEDDED.iter().position(|(c, _)| *c == code).map_or(&all[i], |p| &all[p])
+}
+
+/// Texte traduit (clé = texte anglais). Repli : la clé elle-même.
+pub fn tr(key: &'static str) -> &'static str {
+    if langs().get(lang_index()).is_some_and(|(c, _)| *c == "en") {
+        return key;
     }
+    table().get(key).map(|s| &**s).unwrap_or(key)
 }
 
 /// Texte traduit avec des trous `{}` remplis dans l'ordre.
-pub fn trf(fr: &'static str, args: &[&str]) -> String {
+pub fn trf(key: &'static str, args: &[&str]) -> String {
     let mut out = String::new();
-    let mut parts = tr(fr).split("{}");
+    let mut parts = tr(key).split("{}");
     if let Some(first) = parts.next() {
         out.push_str(first);
     }
@@ -73,29 +125,65 @@ mod tests {
     use super::*;
 
     #[test]
-    fn table_is_well_formed() {
-        for (n, l) in TSV.lines().enumerate().skip(1).filter(|(_, l)| !l.trim().is_empty()) {
-            let cols: Vec<&str> = l.split('\t').collect();
-            assert_eq!(cols.len(), 6, "ligne {} : {} colonnes ({l})", n + 1, cols.len());
-            let holes = cols[0].matches("{}").count();
-            for c in &cols[1..] {
-                assert_eq!(c.matches("{}").count(), holes, "ligne {} : trous {{}} différents ({c})", n + 1);
+    fn files_match_languages() {
+        assert!(is_supported("en"));
+        assert_eq!(EMBEDDED.len(), langs().len());
+        let mut files: Vec<&str> = EMBEDDED.iter().map(|(c, _)| *c).collect();
+        let mut declared: Vec<&str> = langs().iter().map(|(c, _)| *c).collect();
+        files.sort_unstable();
+        declared.sort_unstable();
+        assert_eq!(files, declared, "un fichier i18n/<code>.tsv par langue déclarée");
+        for (_, text) in EMBEDDED {
+            assert!(text.lines().next().unwrap().starts_with("en\t"), "en-tête en<TAB>nom");
+        }
+    }
+
+    #[test]
+    fn keys_are_unique_and_holes_match() {
+        for (code, text) in EMBEDDED {
+            let mut seen = HashMap::new();
+            for (n, l) in text.lines().enumerate().skip(1).filter(|(_, l)| !l.trim().is_empty()) {
+                let cols: Vec<&str> = l.splitn(2, '\t').collect();
+                assert_eq!(cols.len(), 2, "{code} ligne {} : 2 colonnes", n + 1);
+                assert!(seen.insert(cols[0], ()).is_none(), "{code} : clé en double : {}", cols[0]);
+                if *code != "en" {
+                    assert_eq!(cols[1].matches("{}").count(), cols[0].matches("{}").count(), "{code} ligne {} : trous {{}} différents ({})", n + 1, cols[1]);
+                    assert!(!cols[1].is_empty(), "{code} ligne {} : traduction vide ({})", n + 1, cols[0]);
+                }
             }
         }
     }
 
     #[test]
-    fn translates() {
+    fn locale_to_language() {
+        assert_eq!(code_from_locale("fr-FR"), "fr");
+        assert_eq!(code_from_locale("zh-CN"), "zh-Hans");
+        assert_eq!(code_from_locale("zh-Hant-TW"), "zh-Hant");
+        assert_eq!(code_from_locale("zh-TW"), "zh-Hant");
+        assert_eq!(code_from_locale(""), "en");
+    }
+
+    #[test]
+    fn translates_from_english_keys() {
         set_lang("en");
-        assert_eq!(tr("Connecter"), "Connect");
-        assert_eq!(trf("Tu pilotes {}", &["MacBook"]), "You're controlling MacBook");
-        assert!(trf("« {} » veut se connecter à cet ordinateur avec Traverse.\n\nAccepter ?", &["PC"]).contains("\n\nAccept?"));
-        set_lang("de");
-        assert_eq!(tr("Gauche"), "Links");
+        assert_eq!(tr("Connect"), "Connect");
+        assert_eq!(trf("You're controlling {}", &["MacBook"]), "You're controlling MacBook");
+        assert_eq!(tr("Untranslated text"), "Untranslated text");
+
         set_lang("fr");
-        assert_eq!(tr("Gauche"), "Gauche");
+        assert_eq!(tr("Left"), "Gauche");
+        assert_eq!(tr("Connect"), "Connecter");
+        assert_eq!(tr("Untranslated text"), "Untranslated text");
+
+        set_lang("zh-Hans");
+        assert_eq!(tr("Language"), "语言");
+        // Clé de constante / tableau (résolue à la volée, pas au démarrage)
+        let key = if true { "Connect" } else { "Left" };
+        set_lang("de");
+        assert_eq!(tr(key), "Verbinden");
+
         set_lang("xx");
-        assert_eq!(tr("Gauche"), "Left", "langue inconnue → anglais");
-        assert_eq!(tr("Texte sans traduction"), "Texte sans traduction");
+        assert_eq!(current_lang(), "en");
+        assert_eq!(tr("Left"), "Left");
     }
 }

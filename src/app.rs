@@ -45,7 +45,7 @@ pub fn start_control() {
             let before = std::mem::replace(&mut rt.engine.cfg.last_version, now.into());
             rt.engine.cfg.save();
             if !before.is_empty() {
-                let msg = crate::i18n::trf("Traverse a été mis à jour (v{}).", &[now]);
+                let msg = crate::i18n::trf("Traverse has been updated (v{}).", &[now]);
                 config::log(&format!("mis à jour {before} → {now}"));
                 ctl::STATUS.lock().unwrap().update = msg.clone();
                 platform::notify(&msg);
@@ -158,7 +158,7 @@ pub fn check_update(ask: bool) {
             return;
         }
         if !ask {
-            st.update = crate::i18n::tr("Recherche…").into();
+            st.update = crate::i18n::tr("Searching…").into();
         }
     }
     let text = match update::check() {
@@ -167,9 +167,9 @@ pub fn check_update(ask: bool) {
             let first = std::mem::replace(&mut *ASKED_UPDATE.lock().unwrap(), tag.clone()) != tag;
             if ask && first {
                 platform::ask_choice(
-                    crate::i18n::trf("Une mise à jour de Traverse est disponible ({}).\n\nVoulez-vous l'installer maintenant ?", &[&tag]),
-                    crate::i18n::tr("Installer"),
-                    crate::i18n::tr("Plus tard"),
+                    crate::i18n::trf("A Traverse update is available ({}).\n\nDo you want to install it now?", &[&tag]),
+                    crate::i18n::tr("Install"),
+                    crate::i18n::tr("Later"),
                     |yes| {
                         if yes {
                             install_update_in_background();
@@ -177,13 +177,13 @@ pub fn check_update(ask: bool) {
                     },
                 );
             }
-            crate::i18n::trf("Version {} disponible.", &[&tag])
+            crate::i18n::trf("Version {} available.", &[&tag])
         }
         Ok(None) => {
             ctl::STATUS.lock().unwrap().avail.clear();
-            crate::i18n::trf("À jour (v{})", &[env!("CARGO_PKG_VERSION")])
+            crate::i18n::trf("Up to date (v{})", &[env!("CARGO_PKG_VERSION")])
         }
-        Err(e) => crate::i18n::trf("Impossible : {}", &[&e]),
+        Err(e) => crate::i18n::trf("Failed: {}", &[&e]),
     };
     config::log(&format!("mise à jour : {text}"));
     ctl::STATUS.lock().unwrap().update = text;
@@ -201,7 +201,7 @@ pub fn install_update_in_background() {
             return;
         }
         st.updating = true;
-        st.update = crate::i18n::tr("Installation en cours, veuillez patienter…").into();
+        st.update = crate::i18n::tr("Installing, please wait…").into();
         st.avail.clone()
     };
     std::thread::spawn(move || {
@@ -209,7 +209,7 @@ pub fn install_update_in_background() {
             config::log(&format!("mise à jour impossible : {e}"));
             let mut st = ctl::STATUS.lock().unwrap();
             st.updating = false;
-            st.update = crate::i18n::trf("Impossible : {}", &[&e]);
+            st.update = crate::i18n::trf("Failed: {}", &[&e]);
         }
     });
 }
@@ -293,7 +293,7 @@ impl<B: Backend> Runtime<B> {
         {
             let who = self.engine.peers().iter().find(|p| p.id == from).map(|p| p.name.clone()).unwrap_or_default();
             if !self.engine.cfg.cam_share {
-                platform::notify(&crate::i18n::trf("{} demande ta caméra. Pour accepter : Réglages › Général › Partager ma caméra.", &[&who]));
+                platform::notify(&crate::i18n::trf("{} asks for your camera. To accept: Settings › General › Share my camera.", &[&who]));
                 return deny(&self.engine.net, 1);
             }
             *CAM_FOR.lock().unwrap() = Some((from, std::time::Instant::now()));
@@ -304,7 +304,7 @@ impl<B: Backend> Runtime<B> {
                 CAM_RUNNING.store(false, Ordering::SeqCst);
                 return;
             };
-            platform::notify(&crate::i18n::trf("{} utilise ta caméra", &[&who]));
+            platform::notify(&crate::i18n::trf("{} is using your camera", &[&who]));
             std::thread::spawn(move || {
                 let wanted = move || CAM_FOR.lock().unwrap().is_some_and(|(id, t)| id == from && t.elapsed() < std::time::Duration::from_secs(4));
                 let r = crate::camera::send(target, wanted);
@@ -336,8 +336,8 @@ impl<B: Backend> Runtime<B> {
             }
         }
         if !crate::camera::driver_installed() {
-            let text = crate::i18n::tr("Pour que Discord voie la caméra du Mac, il faut OBS Studio (gratuit) sur ce PC. Installe-le une fois, sans l'ouvrir, puis recommence.");
-            platform::ask_choice(text.into(), crate::i18n::tr("Ouvrir obsproject.com"), crate::i18n::tr("Annuler"), |yes| {
+            let text = crate::i18n::tr("For Discord to see the Mac's camera, this PC needs OBS Studio (free). Install it once, no need to open it, then try again.");
+            platform::ask_choice(text.into(), crate::i18n::tr("Open obsproject.com"), crate::i18n::tr("Cancel"), |yes| {
                 if yes {
                     platform::open_url("https://obsproject.com/download");
                 }
@@ -346,13 +346,13 @@ impl<B: Backend> Runtime<B> {
         }
         *CAM_TARGET.lock().unwrap() = Some((id, std::time::Instant::now()));
         crate::camera::start(|| {
-            platform::notify(crate::i18n::tr("OBS utilise déjà sa caméra virtuelle : arrête-la dans OBS, puis recommence."));
+            platform::notify(crate::i18n::tr("OBS is already using its virtual camera: stop it in OBS, then try again."));
             *CAM_TARGET.lock().unwrap() = None;
         });
         if let Some(n) = &self.engine.net {
             n.send_to(id, Msg::CamStart);
         }
-        platform::notify(crate::i18n::tr("Caméra prête : dans Discord, choisis « OBS Virtual Camera »."));
+        platform::notify(crate::i18n::tr("Camera ready: in Discord, pick \"OBS Virtual Camera\"."));
     }
 
     /// À appeler après chaque évènement : répercute l'état dans le menu et les réglages.
@@ -424,10 +424,10 @@ impl<B: Backend> Runtime<B> {
                 text = outdated_short(&name, crate::proto::version_code(&v).unwrap_or(1));
             }
             if crate::extras::game_on() {
-                text = crate::i18n::tr("Mode jeu : presse-papier en pause").into();
+                text = crate::i18n::tr("Game mode: clipboard paused").into();
             }
             if !platform::input_allowed() {
-                text = crate::i18n::tr("Autorise Traverse : Réglages › Confidentialité › Accessibilité").into();
+                text = crate::i18n::tr("Allow Traverse: Settings › Privacy › Accessibility").into();
             }
             let light = match (connected, self.engine.mode()) {
                 (false, _) => Light::Off,
@@ -466,7 +466,7 @@ impl<B: Backend> Runtime<B> {
                 config::log(&format!("demande d'appairage de {name}"));
                 let name2 = name.clone();
                 platform::ask_yes_no(
-                    crate::i18n::trf("« {} » veut se connecter à cet ordinateur avec Traverse.\n\nAccepter ?", &[&name]),
+                    crate::i18n::trf("“{}” wants to connect to this computer with Traverse.\n\nAccept?", &[&name]),
                     move |yes| {
                         platform::run_on_main(move || {
                             ASKING.store(false, Ordering::SeqCst);
@@ -479,7 +479,7 @@ impl<B: Backend> Runtime<B> {
             NetEvent::Paired { id, name, code } => {
                 if crate::proto::normalize_code(&code) == crate::proto::normalize_code(&self.engine.cfg.code) {
                     // Même code que nous : déjà reconnu, rien à ajouter.
-                    ctl::STATUS.lock().unwrap().pair_msg = crate::i18n::trf("Connecté à {}", &[&name]);
+                    ctl::STATUS.lock().unwrap().pair_msg = crate::i18n::trf("Connected to {}", &[&name]);
                     return;
                 }
                 let edge = self.engine.cfg.add_peer(&code, &name, None);
@@ -493,7 +493,7 @@ impl<B: Backend> Runtime<B> {
                 }
                 // Qu'il nous connaisse aussi, et sache où il est.
                 self.introduce(id, &code, true);
-                ctl::STATUS.lock().unwrap().pair_msg = crate::i18n::trf("Connecté à {}", &[&name]);
+                ctl::STATUS.lock().unwrap().pair_msg = crate::i18n::trf("Connected to {}", &[&name]);
                 self.after();
                 return;
             }
@@ -545,7 +545,7 @@ impl<B: Backend> Runtime<B> {
                 return;
             }
             NetEvent::PairRefused { name } => {
-                ctl::STATUS.lock().unwrap().pair_msg = crate::i18n::trf("{} a refusé la connexion", &[&name]);
+                ctl::STATUS.lock().unwrap().pair_msg = crate::i18n::trf("{} declined the connection", &[&name]);
                 return;
             }
             NetEvent::Msg(_, Msg::Clipboard(text)) => {
@@ -627,7 +627,7 @@ impl<B: Backend> Runtime<B> {
                 *PREVIEW_FOR.lock().unwrap() = Some((from, std::time::Instant::now(), q));
                 if first {
                     let who = self.engine.peers().iter().find(|p| p.id == from).map(|p| p.name.clone()).unwrap_or_default();
-                    platform::notify(&crate::i18n::trf("{} regarde ton écran", &[&who]));
+                    platform::notify(&crate::i18n::trf("{} is viewing your screen", &[&who]));
                 }
                 if !PREVIEW_RUNNING.swap(true, Ordering::SeqCst) {
                     if let Some(t) = self.engine.net.as_ref().and_then(|n| n.bulk_target(from)) {
@@ -681,9 +681,9 @@ impl<B: Backend> Runtime<B> {
                     #[cfg(windows)]
                     crate::camera::stop();
                     platform::notify(crate::i18n::tr(match why {
-                        1 => "Caméra coupée : sur le Mac, active « Partager ma caméra » dans Réglages › Général.",
-                        2 => "macOS bloque la caméra : sur le Mac, autorise Traverse dans Réglages Système › Confidentialité › Caméra.",
-                        _ => "Cet ordinateur n'a pas de caméra utilisable.",
+                        1 => "Camera off: on the Mac, turn on \"Share my camera\" in Settings › General.",
+                        2 => "macOS blocks the camera: on the Mac, allow Traverse in System Settings › Privacy › Camera.",
+                        _ => "This computer has no usable camera.",
                     }));
                 }
                 return;
@@ -702,7 +702,7 @@ impl<B: Backend> Runtime<B> {
                 let who = self.engine.peers().iter().find(|p| p.id == from).map(|p| p.name.clone()).unwrap_or_default();
                 config::log(&format!("capture d'écran demandée par {who}"));
                 std::thread::spawn(move || {
-                    let name = format!("{} {}.png", crate::i18n::tr("Capture"), crate::extras::stamp());
+                    let name = format!("{} {}.png", crate::i18n::tr("Screenshot"), crate::extras::stamp());
                     let path = std::env::temp_dir().join(name);
                     if platform::capture_screen(&path) {
                         platform::run_on_main(move || {
@@ -856,7 +856,7 @@ impl<B: Backend> Runtime<B> {
         }
         if yes {
             // Il nous enverra son code (Introduce) : on l'ajoutera alors à la liste.
-            ctl::STATUS.lock().unwrap().pair_msg = crate::i18n::trf("Connecté à {}", &[&name]);
+            ctl::STATUS.lock().unwrap().pair_msg = crate::i18n::trf("Connected to {}", &[&name]);
         }
     }
 
@@ -867,7 +867,7 @@ impl<B: Backend> Runtime<B> {
         let mut lines = Vec::new();
         let here = ctl::STATUS.lock().unwrap().my_battery.clone();
         if !here.is_empty() {
-            lines.push(crate::i18n::trf("Ici : {}", &[&here]));
+            lines.push(crate::i18n::trf("Here: {}", &[&here]));
         }
         for p in self.engine.peers() {
             let bat = crate::extras::info_of(p.id).map(|i| crate::extras::battery_text(&i)).unwrap_or_default();
@@ -885,7 +885,7 @@ impl<B: Backend> Runtime<B> {
         }
         for x in crate::bulk::transfers().iter().filter(|x| x.state == 0) {
             let pct = (x.done * 100).checked_div(x.total).unwrap_or(0);
-            let what = if x.sending { "Envoi de {} : {} %" } else { "Réception de {} : {} %" };
+            let what = if x.sending { "Sending {}: {} %" } else { "Receiving {}: {} %" };
             lines.push(crate::i18n::trf(what, &[&x.name, &pct.to_string()]));
         }
         static SHOWN: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -1290,7 +1290,7 @@ impl<B: Backend> Runtime<B> {
                     platform::print_file(p);
                 }
                 let first = paths.first().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                platform::notify(&crate::i18n::trf("Impression de {}…", &[&first]));
+                platform::notify(&crate::i18n::trf("Printing {}…", &[&first]));
             }
             Incoming::Dropped(paths) => {
                 if !self.engine.cfg.enabled || !self.engine.cfg.drop_files {
@@ -1323,9 +1323,9 @@ impl<B: Backend> Runtime<B> {
         config::log(&format!("{} élément(s) déposé(s) dans {dir}", paths.len()));
         let first = paths.first().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         platform::notify(&if paths.len() == 1 {
-            crate::i18n::trf("Reçu : {}", &[&first])
+            crate::i18n::trf("Received: {}", &[&first])
         } else {
-            crate::i18n::trf("{} éléments reçus", &[&paths.len().to_string()])
+            crate::i18n::trf("{} items received", &[&paths.len().to_string()])
         });
         if let Some(p) = paths.first() {
             platform::reveal(p);
@@ -1399,13 +1399,13 @@ impl<B: Backend> Runtime<B> {
         }
         let peers: Vec<(u64, String)> = self.engine.peers().iter().map(|p| (p.id, p.name.clone())).collect();
         if peers.is_empty() {
-            platform::notify(crate::i18n::tr("Aucun ordinateur connecté"));
+            platform::notify(crate::i18n::tr("No computer connected"));
             return;
         }
         for (id, name) in peers {
             if let Some(t) = self.engine.net.as_ref().and_then(|n| n.bulk_target(id)) {
                 config::log(&format!("envoi de {} élément(s) à {name}", paths.len()));
-                platform::notify(&crate::i18n::trf("Envoi de {} élément(s) à {}…", &[&paths.len().to_string(), &name]));
+                platform::notify(&crate::i18n::trf("Sending {} item(s) to {}…", &[&paths.len().to_string(), &name]));
                 bulk::send_drop(t, paths.clone(), false);
             }
         }
@@ -1421,7 +1421,7 @@ impl<B: Backend> Runtime<B> {
                 config::log(&format!("impression à distance : {} fichier(s)", paths.len()));
                 bulk::send_print(t, paths);
             }
-            None => platform::notify(crate::i18n::tr("Aucun ordinateur connecté")),
+            None => platform::notify(crate::i18n::tr("No computer connected")),
         }
     }
 
@@ -1494,7 +1494,7 @@ impl<B: Backend> Runtime<B> {
             Some(Action::Note) => crate::extras::open_note(),
             Some(Action::PinLatest) => {
                 if !crate::extras::pin_latest() {
-                    platform::notify(crate::i18n::tr("Seul un texte copié peut être épinglé."));
+                    platform::notify(crate::i18n::tr("Only copied text can be pinned."));
                 }
             }
             Some(Action::EditPins) => crate::extras::edit_pins(),
@@ -1523,7 +1523,7 @@ impl<B: Backend> Runtime<B> {
                     };
                     match crate::phone::share(files, text) {
                         Some(url) => platform::show_qr(&url),
-                        None => platform::notify(crate::i18n::tr("Le presse-papier est vide.")),
+                        None => platform::notify(crate::i18n::tr("The clipboard is empty.")),
                     }
                 });
             }
@@ -1576,7 +1576,7 @@ impl<B: Backend> Runtime<B> {
             Some(Action::Shot(id)) => {
                 if let Some(n) = &self.engine.net {
                     n.send_to(id, Msg::Shot);
-                    platform::notify(crate::i18n::tr("Capture demandée : elle arrive dans Téléchargements."));
+                    platform::notify(crate::i18n::tr("Screenshot requested: it will arrive in Downloads."));
                 }
             }
             Some(Action::Launch(id, app)) => {
@@ -1656,10 +1656,10 @@ impl<B: Backend> Runtime<B> {
             c if c.starts_with("play-sound=") => platform::play_sound(&crate::extras::pomo_sound_path(&c[11..])),
             "export-settings" => match crate::extras::export_settings() {
                 Some(p) => {
-                    platform::notify(crate::i18n::tr("Réglages exportés dans Téléchargements"));
+                    platform::notify(crate::i18n::tr("Settings exported to Downloads"));
                     platform::reveal(&p);
                 }
-                None => platform::notify(crate::i18n::tr("Export impossible")),
+                None => platform::notify(crate::i18n::tr("Export failed")),
             },
             "import-settings" => platform::pick_files(|files| {
                 let Some(f) = files.into_iter().next() else { return };
@@ -1668,9 +1668,9 @@ impl<B: Backend> Runtime<B> {
                     match r {
                         Ok(()) => {
                             platform::with_rt(|rt| rt.on_control("reload"));
-                            platform::notify(crate::i18n::tr("Réglages importés : rouvre la fenêtre des réglages pour les voir."));
+                            platform::notify(crate::i18n::tr("Settings imported: reopen the settings window to see them."));
                         }
-                        Err(e) => platform::notify(&crate::i18n::trf("Import impossible : {}", &[&e])),
+                        Err(e) => platform::notify(&crate::i18n::trf("Import failed: {}", &[&e])),
                     }
                 });
             }),
@@ -1680,7 +1680,7 @@ impl<B: Backend> Runtime<B> {
                 let id = self.engine.peers().iter().find(|p| p.code.as_deref().map(crate::proto::normalize_code) == Some(n.clone())).map(|p| p.id);
                 match id {
                     Some(id) => self.send_dropped(id, vec![std::path::PathBuf::from(path)], false),
-                    None => platform::notify(crate::i18n::tr("Aucun ordinateur connecté")),
+                    None => platform::notify(crate::i18n::tr("No computer connected")),
                 }
             }
             "phone-app-qr" => {
@@ -1691,7 +1691,7 @@ impl<B: Backend> Runtime<B> {
                 }
                 match crate::phone::app_url() {
                     Some(url) => platform::show_qr_app(&url),
-                    None => platform::notify(crate::i18n::tr("Pas de réseau local")),
+                    None => platform::notify(crate::i18n::tr("No local network")),
                 }
             }
             c if c.starts_with("search=") => {
@@ -1712,7 +1712,7 @@ impl<B: Backend> Runtime<B> {
                 if let Some(n) = &self.engine.net {
                     n.send_to(id, Msg::Fetch(path.to_string()));
                     let name = std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                    platform::notify(&crate::i18n::trf("Récupération de {}…", &[&name]));
+                    platform::notify(&crate::i18n::trf("Getting {}…", &[&name]));
                 }
             }
             c if c.starts_with("profile-apply=") => {
@@ -1720,14 +1720,14 @@ impl<B: Backend> Runtime<B> {
                 match crate::extras::profile_apply(name) {
                     Ok(()) => {
                         self.on_control("reload");
-                        platform::notify(&crate::i18n::trf("Profil « {} » appliqué", &[name]));
+                        platform::notify(&crate::i18n::trf("Profile “{}” applied", &[name]));
                     }
-                    Err(e) => platform::notify(&crate::i18n::trf("Profil impossible à appliquer : {}", &[&e])),
+                    Err(e) => platform::notify(&crate::i18n::trf("Couldn't apply profile: {}", &[&e])),
                 }
             }
             c if c.starts_with("profile-save=") => {
                 if let Ok(name) = crate::extras::profile_save(&c["profile-save=".len()..]) {
-                    platform::notify(&crate::i18n::trf("Profil « {} » enregistré", &[&name]));
+                    platform::notify(&crate::i18n::trf("Profile “{}” saved", &[&name]));
                 }
             }
             c if c.starts_with("profile-delete=") => crate::extras::profile_delete(&c["profile-delete=".len()..]),
@@ -1736,9 +1736,9 @@ impl<B: Backend> Runtime<B> {
                 match crate::extras::mac_for(&self.engine.cfg, code) {
                     Some(mac) => {
                         std::thread::spawn(move || crate::extras::wake(mac));
-                        platform::notify(crate::i18n::tr("Signal de réveil envoyé"));
+                        platform::notify(crate::i18n::tr("Wake-up signal sent"));
                     }
-                    None => platform::notify(crate::i18n::tr("Adresse de cet ordinateur inconnue : il faut l'avoir vu connecté une fois.")),
+                    None => platform::notify(crate::i18n::tr("This computer's address is unknown: it must have been connected at least once.")),
                 }
             }
             "open-settings" => platform::open_settings(),
@@ -1759,7 +1759,7 @@ impl<B: Backend> Runtime<B> {
             }
             _ if cmd.starts_with("lang=") => {
                 let l = &cmd[5..];
-                if matches!(l, "auto" | "en" | "fr" | "es" | "de" | "pt" | "it") {
+                if l == "auto" || crate::i18n::is_supported(l) {
                     self.engine.cfg.lang = l.into();
                     self.engine.settings_changed();
                     ctl::STATUS.lock().unwrap().lang = l.into();
@@ -1780,14 +1780,14 @@ impl<B: Backend> Runtime<B> {
             _ if cmd.starts_with("peer-add=") => {
                 let code = crate::proto::normalize_code(&cmd["peer-add=".len()..]);
                 ctl::STATUS.lock().unwrap().pair_msg = if code.len() != 8 {
-                    crate::i18n::tr("Erreur : le code fait 8 caractères (ex. ABCD-EFGH).").into()
+                    crate::i18n::tr("Error: the code has 8 characters (e.g. ABCD-EFGH).").into()
                 } else if code == crate::proto::normalize_code(&self.engine.cfg.code) {
-                    crate::i18n::tr("Erreur : c'est le code de cet ordinateur. Tape celui affiché sur l'autre.").into()
+                    crate::i18n::tr("Error: that's this computer's code. Type the one shown on the other computer.").into()
                 } else {
                     let e = self.engine.cfg.add_peer(&code, "", None);
                     self.engine.settings_changed();
                     config::log(&format!("code ajouté à la main, placé à {e:?}"));
-                    crate::i18n::tr("Code enregistré : connexion en cours…").into()
+                    crate::i18n::tr("Code saved: connecting…").into()
                 };
             }
             _ if cmd.starts_with("peer-edge=") => {
@@ -1838,8 +1838,8 @@ impl<B: Backend> Runtime<B> {
                 *PAIR_ASKED.lock().unwrap() = id;
                 let name = id.and_then(|id| self.engine.net.as_ref().and_then(|n| n.request_pair(id)));
                 let msg = match &name {
-                    Some(n) => crate::i18n::trf("Demande envoyée à {} : accepte sur cet ordinateur-là.", &[n]),
-                    None => crate::i18n::tr("Appareil introuvable : réessaie.").into(),
+                    Some(n) => crate::i18n::trf("Request sent to {}: accept on that computer.", &[n]),
+                    None => crate::i18n::tr("Device not found: try again.").into(),
                 };
                 ctl::STATUS.lock().unwrap().pair_msg = msg.clone();
                 if let Some(n) = name {
@@ -1848,7 +1848,7 @@ impl<B: Backend> Runtime<B> {
                         std::thread::sleep(std::time::Duration::from_secs(60));
                         let mut st = ctl::STATUS.lock().unwrap();
                         if st.pair_msg == msg {
-                            st.pair_msg = crate::i18n::trf("Pas de réponse de {}. Vérifie que Traverse est à jour dessus, puis réessaie.", &[&n]);
+                            st.pair_msg = crate::i18n::trf("No answer from {}. Make sure Traverse is up to date there, then try again.", &[&n]);
                         }
                     });
                 }
@@ -1867,21 +1867,21 @@ impl<B: Backend> Runtime<B> {
 /// Version courte, pour le menu de l'icône.
 fn outdated_short(name: &str, their: u16) -> String {
     if their < crate::proto::app_version_code() {
-        crate::i18n::trf("Mets à jour Traverse sur {}", &[name])
+        crate::i18n::trf("Update Traverse on {}", &[name])
     } else {
-        crate::i18n::tr("Mets à jour Traverse sur cet ordinateur").into()
+        crate::i18n::tr("Update Traverse on this computer").into()
     }
 }
 
 fn outdated_message(name: &str, their: u16) -> String {
     if their < crate::proto::app_version_code() {
         crate::i18n::trf(
-            "{} a une ancienne version de Traverse ({}) : mets-la à jour en {} pour qu'ils fonctionnent ensemble.",
+            "{} has an older version of Traverse ({}): update it to {} so they work together.",
             &[name, &crate::proto::version_text(their), env!("CARGO_PKG_VERSION")],
         )
     } else {
         crate::i18n::trf(
-            "{} a une version plus récente de Traverse ({}) : mets à jour cet ordinateur pour qu'ils fonctionnent ensemble.",
+            "{} has a newer version of Traverse ({}): update this computer so they work together.",
             &[name, &crate::proto::version_text(their)],
         )
     }
