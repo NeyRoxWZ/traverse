@@ -136,6 +136,10 @@ pub const HID_RALT: u16 = 0xE6;
 pub const HID_RGUI: u16 = 0xE7;
 
 pub fn hid_from_win(scan: u16) -> Option<u16> {
+    // Windows WH_KEYBOARD_LL met le drapeau LLKHF_EXTENDED sur Maj droit (0xE036 au lieu de 0x36).
+    if scan == 0xE036 {
+        return Some(HID_RSHIFT);
+    }
     // Les deux lignes 0x31/0x32 ont le même scancode : on garde la première.
     TABLE.iter().find(|e| e.1 == scan).map(|e| e.0)
 }
@@ -253,5 +257,14 @@ mod tests {
             assert_eq!(hid_from_mac(m), Some(hid));
         }
         assert_eq!(swap_ctrl_cmd(HID_LCTRL), HID_LGUI);
+    }
+
+    #[test]
+    fn right_shift_maps_standard_and_extended_win_scancode() {
+        assert_eq!(hid_from_win(0x36), Some(HID_RSHIFT));
+        assert_eq!(hid_from_win(0xE036), Some(HID_RSHIFT));
+        assert_eq!(win_from_hid(HID_RSHIFT), Some(0x36));
+        assert_eq!(mac_from_hid(HID_RSHIFT), Some(0x3C));
+        assert_eq!(hid_from_mac(0x3C), Some(HID_RSHIFT));
     }
 }

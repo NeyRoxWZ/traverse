@@ -663,12 +663,6 @@ impl Engine {
         if self.mode != Mode::Sending {
             return false;
         }
-        let bit = keymap::modifier_bit(hid);
-        if down {
-            self.mods |= bit;
-        } else {
-            self.mods &= !bit;
-        }
         let i = (hid & 0xFF) as usize;
         if down {
             self.sent_keys[i] = true;
@@ -676,6 +670,21 @@ impl Engine {
             self.sent_keys[i] = false;
         } else {
             return false;
+        }
+        let bit = keymap::modifier_bit(hid);
+        if bit != 0 {
+            let still_down = match bit {
+                1 => self.sent_keys[keymap::HID_LCTRL as usize] || self.sent_keys[keymap::HID_RCTRL as usize],
+                2 => self.sent_keys[keymap::HID_LALT as usize] || self.sent_keys[keymap::HID_RALT as usize],
+                4 => self.sent_keys[keymap::HID_LSHIFT as usize] || self.sent_keys[keymap::HID_RSHIFT as usize],
+                8 => self.sent_keys[keymap::HID_LGUI as usize] || self.sent_keys[keymap::HID_RGUI as usize],
+                _ => false,
+            };
+            if still_down {
+                self.mods |= bit;
+            } else {
+                self.mods &= !bit;
+            }
         }
         // Raccourci « changer d'ordinateur » : retour ici.
         if self.cfg.switch_on && down && hid == self.cfg.switch_key && self.mods == self.cfg.switch_mods {
@@ -1511,6 +1520,35 @@ mod tests {
         e.on_captured_key(&mut b, 0xE0, true);
         e.on_captured_key(&mut b, 0x06, true);
         assert!(e.outbox.borrow().contains(&Msg::KeyChar { hid: 0x06, ch: 'c', text: false }));
+    }
+
+    #[test]
+    fn right_shift_and_overlapping_shifts_stay_active() {
+        let mut cfg = Config::load();
+        cfg.enabled = true;
+        let mut e = Engine::new(cfg);
+        let mut b = Fake { cur: (500, 400), captured: false, window: None };
+        e.on_net(&mut b, NetEvent::Peers(vec![peer(2, Edge::Right)]));
+        e.cfg.switch_on = true;
+        e.hotkey_switch(&mut b);
+        assert_eq!(e.mode(), Mode::Sending);
+
+        e.outbox.borrow_mut().clear();
+        assert!(e.on_captured_key(&mut b, keymap::HID_RSHIFT, true));
+        assert!(e.on_captured_key(&mut b, 0x04, true));
+        assert!(e.outbox.borrow().contains(&Msg::Key { hid: keymap::HID_RSHIFT, down: true }));
+        assert!(e.outbox.borrow().contains(&Msg::KeyChar { hid: 0x04, ch: 'A', text: true }));
+        e.on_captured_key(&mut b, 0x04, false);
+
+        // Maintenir Maj gauche en plus puis relâcher Maj gauche : Maj droit reste actif.
+        e.on_captured_key(&mut b, keymap::HID_LSHIFT, true);
+        e.on_captured_key(&mut b, keymap::HID_LSHIFT, false);
+        e.outbox.borrow_mut().clear();
+        e.on_captured_key(&mut b, 0x05, true);
+        assert!(e.outbox.borrow().contains(&Msg::KeyChar { hid: 0x05, ch: 'B', text: true }));
+        e.on_captured_key(&mut b, 0x05, false);
+        e.on_captured_key(&mut b, keymap::HID_RSHIFT, false);
+        assert_eq!(e.mods, 0);
     }
 
     fn peer(id: u64, edge: Edge) -> PeerInfo {
